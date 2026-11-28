@@ -6855,24 +6855,28 @@ export function labelBoard({ packers = [] } = {}) {
     </dialog>`;
 
   const style = `
+/* Built to stay smooth on a weak laptop. No backdrop-filter anywhere on the board: a
+   blur over a 66rem dialog and the whole page behind it is re-rendered on every frame
+   anything under it moves, and on integrated graphics that alone made the board crawl.
+   The pulses animate transform and opacity on a pseudo-element (compositor only), never
+   box-shadow, which repainted the dialog twice a second for as long as it was open. */
 .lbw-open{display:inline-flex; align-items:center; gap:.5rem}
-.lbw-open__dot{width:7px; height:7px; border-radius:50%; background:var(--good); box-shadow:0 0 0 0 color-mix(in srgb,var(--good) 55%,transparent);
-  animation:lbwPulse 2.4s var(--ease-out) infinite}
+.lbw-open__dot{position:relative; width:7px; height:7px; border-radius:50%; background:var(--good)}
+.lbw-open__dot::after,.lbw__live[data-state="on"]::after{content:""; position:absolute; inset:0; border-radius:inherit; background:var(--good);
+  opacity:0; pointer-events:none; animation:lbwPulse 2.4s var(--ease-out) infinite}
 .vh{position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap}
 .lbw{width:min(66rem,calc(100vw - 2rem)); height:min(46rem,calc(100dvh - 2rem)); max-height:none; padding:0; overflow:hidden;
-  border:1px solid var(--glass-line); border-radius:24px; color:var(--fg);
-  background:color-mix(in srgb,var(--panel) 92%,transparent);
-  backdrop-filter:blur(24px) saturate(1.4); -webkit-backdrop-filter:blur(24px) saturate(1.4);
+  border:1px solid var(--glass-line); border-radius:24px; color:var(--fg); background:var(--panel); contain:layout paint;
   box-shadow:0 40px 100px -30px rgba(0,0,0,.75), inset 0 1px 0 rgba(255,255,255,.07)}
 .lbw[open]{display:flex; flex-direction:column; animation:pop 320ms var(--ease-out) both}
-.lbw::backdrop{background:color-mix(in srgb,#0A0F0D 62%,transparent); backdrop-filter:blur(6px)}
+.lbw::backdrop{background:color-mix(in srgb,#0A0F0D 72%,transparent)}
 .lbw[open]::backdrop{animation:veil 240ms var(--ease-out) both}
 .lbw__fly{position:absolute; inset:0; pointer-events:none; z-index:5; overflow:hidden; border-radius:inherit}
 .lbw__head{display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; padding:1.4rem 1.5rem .9rem}
 .lbw__h{margin:0; font-size:1.25rem; font-weight:600; letter-spacing:-.02em}
 .lbw__sub{margin:.35rem 0 0; display:flex; align-items:center; gap:.5rem; font-size:.8rem; color:var(--muted); font-variant-numeric:tabular-nums}
-.lbw__live{width:8px; height:8px; border-radius:50%; background:var(--dim); flex:none}
-.lbw__live[data-state="on"]{background:var(--good); animation:lbwPulse 2.4s var(--ease-out) infinite}
+.lbw__live{position:relative; width:8px; height:8px; border-radius:50%; background:var(--dim); flex:none}
+.lbw__live[data-state="on"]{background:var(--good)}
 .lbw__live[data-state="off"]{background:var(--warn)}
 .lbw__x{width:44px; height:44px; flex:none; display:grid; place-items:center; border-radius:12px; cursor:pointer;
   border:1px solid var(--glass-line); background:var(--glass); color:var(--muted); transition:color 160ms, background 160ms}
@@ -6912,14 +6916,15 @@ export function labelBoard({ packers = [] } = {}) {
   color:var(--c); background:color-mix(in srgb,var(--c) 14%,transparent); display:inline-block}
 .lbw__chs{font-size:.72rem; color:var(--dim)}
 .lbw__list{list-style:none; margin:0; padding:.6rem; overflow-y:auto; flex:1; min-height:0; display:flex; flex-direction:column; gap:.45rem;
-  scrollbar-width:thin; scrollbar-color:var(--line) transparent}
+  overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:var(--line) transparent}
 .lbw__list:empty{flex:0; padding:0}
 .lbw__empty[hidden]{display:none}
 .lbw__empty{margin:auto; padding:2rem 1rem; display:flex; flex-direction:column; align-items:center; gap:.6rem; text-align:center; font-size:.84rem; color:var(--dim)}
 .lbw__empty .ico{width:26px; height:26px; color:var(--c); opacity:.8}
 .lbw__card{--pk:var(--brand); position:relative; display:grid; grid-template-columns:34px minmax(0,1fr) auto; align-items:center; gap:.75rem;
   padding:.7rem .8rem; border-radius:14px; border:1px solid var(--glass-line); background:var(--panel);
-  box-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 6px 16px -12px rgba(0,0,0,.5)}
+  box-shadow:0 1px 0 rgba(255,255,255,.03) inset, 0 6px 16px -12px rgba(0,0,0,.5);
+  content-visibility:auto; contain-intrinsic-size:auto 64px}
 .lbw__ava{width:34px; height:34px; border-radius:11px; display:grid; place-items:center; font-size:.82rem; font-weight:700;
   color:var(--pk); background:color-mix(in srgb,var(--pk) 16%,transparent); border:1px solid color-mix(in srgb,var(--pk) 30%,transparent)}
 .lbw__main{min-width:0; display:flex; flex-direction:column; gap:.2rem}
@@ -6957,13 +6962,11 @@ export function labelBoard({ packers = [] } = {}) {
 .lbw__when .ico{width:13px; height:13px}
 .lbw__card.is-done .lbw__when{color:var(--good)}
 .lbw__card.is-landed{animation:lbwLand 1.4s var(--ease-out)}
-.lbw__ghost{position:absolute; margin:0; will-change:transform,filter,opacity; z-index:1;
+.lbw__ghost{position:absolute; margin:0; will-change:transform,opacity; z-index:1; content-visibility:visible;
   box-shadow:0 24px 50px -18px rgba(0,0,0,.7), 0 0 0 1px color-mix(in srgb,var(--good) 35%,transparent)}
-.lbw__n.is-bump{animation:lbwBump 300ms var(--ease-out)}
-@keyframes lbwPulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--good) 55%,transparent)}70%,100%{box-shadow:0 0 0 7px transparent}}
+@keyframes lbwPulse{0%{transform:scale(1); opacity:.55}70%,100%{transform:scale(3); opacity:0}}
 @keyframes lbwLand{0%{box-shadow:0 0 0 2px color-mix(in srgb,var(--good) 70%,transparent), 0 0 24px -4px color-mix(in srgb,var(--good) 55%,transparent);
   background:color-mix(in srgb,var(--good) 12%,var(--panel))}100%{box-shadow:0 0 0 0 transparent; background:var(--panel)}}
-@keyframes lbwBump{0%{transform:scale(1)}40%{transform:scale(1.18)}100%{transform:scale(1)}}
 .lbw__seg{display:none}
 /* Phones: one list at a time, full height, switched by a segmented control. A label
    printed while the waiting tab is open flies into the other tab instead of across. */
@@ -6999,8 +7002,8 @@ export function labelBoard({ packers = [] } = {}) {
 }
 @keyframes lbwSheet{from{transform:translateY(24px); opacity:0}to{transform:none; opacity:1}}
 @media (prefers-reduced-motion:reduce){
-  .lbw-open__dot,.lbw__live[data-state="on"]{animation:none}
-  .lbw[open],.lbw[open]::backdrop,.lbw__card.is-landed,.lbw__n.is-bump{animation:none}
+  .lbw-open__dot::after,.lbw__live[data-state="on"]::after{animation:none}
+  .lbw[open],.lbw[open]::backdrop,.lbw__card.is-landed{animation:none}
   .lbw__tab,.lbw__day{transition:none}
 }`;
 
@@ -7034,6 +7037,7 @@ export function labelBoard({ packers = [] } = {}) {
   var DAY_WORDS = ['hari ini', 'kemarin', 'kemarin lusa'];
   var more = document.getElementById('lbw-more');
   var last = null;     // the last snapshot, so a filter change redraws without waiting
+  var lastSig = '';    // that snapshot as the server sent it, less its clock
   var timer = null;
   var busy = false;
   var fresh = true;    // the first draw after opening or filtering: cards fade in, nothing flies
@@ -7046,16 +7050,27 @@ export function labelBoard({ packers = [] } = {}) {
     for (var i = 0; i < email.length; i++) h = (h * 31 + email.charCodeAt(i)) >>> 0;
     return 'var(' + HUES[h % HUES.length] + ')';
   }
-  // A calendar day in the house clock, as YYYY-MM-DD.
+  // One formatter each, built once. toLocale*String with options builds a fresh
+  // Intl.DateTimeFormat on every call, and the board made thousands per poll.
+  var fmtDay = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });
+  var fmtShort = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: ZONE });
+  var fmtClock = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: ZONE });
+  var fmtSec = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: ZONE });
+  var dayMemo = new Map();
+  // A calendar day in the house clock, as YYYY-MM-DD. Zone offsets move in quarter
+  // hours, so every second of one quarter hour is on the same day.
   function dayOf(sec) {
-    return new Date(sec * 1000).toLocaleDateString('en-CA', { timeZone: ZONE });
+    var q = Math.floor(sec / 900);
+    var d = dayMemo.get(q);
+    if (d === undefined) {
+      if (dayMemo.size > 4000) dayMemo.clear();
+      d = fmtDay.format(new Date(q * 900000));
+      dayMemo.set(q, d);
+    }
+    return d;
   }
-  function shortDate(sec) {
-    return new Date(sec * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', timeZone: ZONE });
-  }
-  function clock(sec) {
-    return new Date(sec * 1000).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: ZONE });
-  }
+  function shortDate(sec) { return fmtShort.format(new Date(sec * 1000)); }
+  function clock(sec) { return fmtClock.format(new Date(sec * 1000)); }
   function ago(sec, now) {
     var d = Math.max(0, now - sec);
     if (d < 60) return 'baru saja';
@@ -7074,8 +7089,15 @@ export function labelBoard({ packers = [] } = {}) {
       + '<div class="lbw__goods" hidden><ul class="lbw__gl"></ul></div>';
     return li;
   }
-  // Text only, through textContent: a buyer's name is typed by a stranger.
+  // Text only, through textContent: a buyer's name is typed by a stranger. A card whose
+  // item, column and minute are what it already shows is left alone.
   function fill(li, item, where, now) {
+    var age = where === 'todo' ? ago(item.assignedAt, now) : '';
+    li._item = item;
+    li._age = age;
+    var sig = where + '|' + age + '|' + JSON.stringify(item);
+    if (li._sig === sig) return;
+    li._sig = sig;
     li.dataset.key = item.key;
     li.style.setProperty('--pk', hue(item.to || ''));
     li.classList.toggle('is-done', where === 'done');
@@ -7174,11 +7196,13 @@ export function labelBoard({ packers = [] } = {}) {
     }
   }
 
+  // Played through the Web Animations API: restarting a CSS animation needs a forced
+  // reflow, and this runs in the middle of a redraw.
   function bump(el, value) {
     if (el.textContent === String(value)) return;
     el.textContent = String(value);
     if (reduced()) return;
-    el.classList.remove('is-bump'); void el.offsetWidth; el.classList.add('is-bump');
+    el.animate([{ transform: 'scale(1)' }, { offset: 0.4, transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 300, easing: EXPO });
   }
 
   // Where a card sits on the dialog, clamped to its column's visible window so a card
@@ -7220,10 +7244,10 @@ export function labelBoard({ packers = [] } = {}) {
     ghost.style.transformOrigin = '0 0';
     var lift = Math.min(28, 10 + Math.abs(dx) * 0.03);
     var move = ghost.animate([
-      { transform: 'translate(0,0) scale(1)', filter: 'blur(0px)', opacity: 1 },
-      { offset: 0.38, transform: 'translate(' + dx * 0.5 + 'px,' + (dy * 0.5 - lift) + 'px) scale(' + (1.04 * sx) + ')', filter: 'blur(1.6px)', opacity: 1 },
-      { offset: 0.82, transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx + ')', filter: 'blur(0px)', opacity: 1 },
-      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx + ')', filter: 'blur(0px)', opacity: 0 }
+      { transform: 'translate(0,0) scale(1)', opacity: 1 },
+      { offset: 0.38, transform: 'translate(' + dx * 0.5 + 'px,' + (dy * 0.5 - lift) + 'px) scale(' + (1.04 * sx) + ')', opacity: 1 },
+      { offset: 0.82, transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx + ')', opacity: 1 },
+      { transform: 'translate(' + dx + 'px,' + dy + 'px) scale(' + sx + ')', opacity: 0 }
     ], { duration: 760, delay: delay, easing: EXPO, fill: 'both' });
     // The real card fades in under the ghost as it settles, so the swap from the pending
     // look to the printed one reads as the card changing, not two cards.
@@ -7247,6 +7271,14 @@ export function labelBoard({ packers = [] } = {}) {
     var a = ghost.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateY(-6px) scale(.97)' }], { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
     var gone = function () { ghost.remove(); };
     a.finished ? a.finished.then(gone, gone) : (a.onfinish = gone);
+  }
+
+  // "12 mnt" becomes "13 mnt" on its own, between snapshots that are otherwise equal.
+  function ages(now) {
+    Object.keys(nodes).forEach(function (key) {
+      var li = nodes[key];
+      if (side[key] === 'todo' && li._item && ago(li._item.assignedAt, now) !== li._age) fill(li, li._item, 'todo', now);
+    });
   }
 
   function draw(data) {
@@ -7275,35 +7307,41 @@ export function labelBoard({ packers = [] } = {}) {
     var still = !reduced();
     var animate = still && !fresh;
 
-    // FIRST: where everything is before the lists change.
+    // FIRST: where everything is before the lists change. Measured only when something
+    // is going to move: a first draw, a filter change or reduced motion reads no layout.
+    var had = {};
     var before = {};
     var ghosts = {};
-    Object.keys(nodes).forEach(function (key) { before[key] = boxOf(nodes[key]); });
+    Object.keys(nodes).forEach(function (key) { had[key] = true; });
+    if (animate) Object.keys(nodes).forEach(function (key) { before[key] = boxOf(nodes[key]); });
     var moving = [];
     var from = {};
     want.done.forEach(function (it) {
       if (side[it.key] === 'todo' && nodes[it.key]) {
         moving.push(it);
-        from[it.key] = boxOf(nodes[it.key], lists.todo);
         // Cloned now, while it still wears the pending look.
         // A card that was not on screen (the other tab) has nowhere to fly from.
-        if (animate && shown(nodes[it.key])) ghosts[it.key] = nodes[it.key].cloneNode(true);
+        if (animate && shown(nodes[it.key])) {
+          from[it.key] = boxOf(nodes[it.key], lists.todo);
+          ghosts[it.key] = nodes[it.key].cloneNode(true);
+        }
       }
     });
 
-    // The lists, rebuilt by key so a card that stays is the same element.
+    // The lists, rebuilt by key so a card that stays is the same element - and left
+    // where it is when it is already in its place, so a quiet poll moves no node.
     var next = {};
     ['todo', 'done'].forEach(function (s) {
-      want[s].forEach(function (it) {
+      var list = lists[s];
+      want[s].forEach(function (it, i) {
         var li = nodes[it.key] || make();
         fill(li, it, s, now);
-        lists[s].appendChild(li);
+        var here = list.children[i];
+        if (here !== li) list.insertBefore(li, here || null);
         next[it.key] = s;
         nodes[it.key] = li;
       });
       empties[s].hidden = want[s].length > 0;
-      bump(counts[s], want[s].length);
-      bump(tabCounts[s], want[s].length);
     });
     Object.keys(nodes).forEach(function (key) {
       if (next[key]) return;
@@ -7312,23 +7350,38 @@ export function labelBoard({ packers = [] } = {}) {
       delete nodes[key];
     });
 
-    // LAST, INVERT, PLAY.
-    var entering = 0;
+    // LAST, INVERT, PLAY. Every read first, then every animation: a read after an
+    // animation has started forces the browser to recompute style once per card.
+    var view = animate ? { todo: boxOf(lists.todo), done: boxOf(lists.done) } : null;
+    var inView = function (b, s) { return b && b.width && view[s] && b.top < view[s].top + view[s].height && b.top + b.height > view[s].top; };
+    var slides = [];
+    var arrivals = [];
     Object.keys(next).forEach(function (key) {
       var li = nodes[key];
-      if (!before[key]) {
-        if (!still) return;
-        li.animate([{ opacity: 0, transform: 'translateY(10px) scale(.98)' }, { opacity: 1, transform: 'none' }],
-          { duration: 420, delay: Math.min(entering++, 8) * 45, easing: EXPO, fill: 'backwards' });
+      if (!had[key]) {
+        // Only the first few arrivals animate; the rest are below the fold anyway, and a
+        // hundred simultaneous animations is what stutters a weak laptop on open.
+        if (still && arrivals.length < 12) arrivals.push(li);
         return;
       }
       if (!animate) return;
       if (side[key] === 'todo' && next[key] === 'done') return; // carried below
-      if (!before[key].width || !shown(li)) return;
+      if (!before[key] || !before[key].width || !shown(li)) return;
       var after = boxOf(li);
+      if (!inView(before[key], side[key]) && !inView(after, next[key])) return;
       var dy = before[key].top - after.top;
-      if (Math.abs(dy) < 1) return;
-      li.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], { duration: 380, easing: EXPO });
+      if (Math.abs(dy) >= 1) slides.push([li, dy]);
+    });
+    ['todo', 'done'].forEach(function (s) {
+      bump(counts[s], want[s].length);
+      bump(tabCounts[s], want[s].length);
+    });
+    arrivals.forEach(function (li, i) {
+      li.animate([{ opacity: 0, transform: 'translateY(10px) scale(.98)' }, { opacity: 1, transform: 'none' }],
+        { duration: 420, delay: Math.min(i, 8) * 45, easing: EXPO, fill: 'backwards' });
+    });
+    slides.forEach(function (m) {
+      m[0].animate([{ transform: 'translateY(' + m[1] + 'px)' }, { transform: 'none' }], { duration: 380, easing: EXPO });
     });
     moving.forEach(function (it, i) {
       if (animate && ghosts[it.key]) carry(ghosts[it.key], from[it.key], nodes[it.key], i * 90);
@@ -7344,7 +7397,7 @@ export function labelBoard({ packers = [] } = {}) {
   function status(ok, at) {
     live.setAttribute('data-state', ok ? 'on' : 'off');
     statusText.textContent = ok
-      ? 'Langsung · diperbarui ' + new Date(at * 1000).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: ZONE })
+      ? 'Langsung · diperbarui ' + fmtSec.format(new Date(at * 1000))
       : 'Koneksi terputus · mencoba lagi';
   }
 
@@ -7353,8 +7406,18 @@ export function labelBoard({ packers = [] } = {}) {
     if (!dialog.open || document.hidden || busy) return;
     busy = true;
     fetch(location.pathname + '?view=labels&board=1', { credentials: 'same-origin', cache: 'no-store' })
-      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
-      .then(function (data) { status(true, data.at); draw(data); })
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.text(); })
+      .then(function (text) {
+        var data = JSON.parse(text);
+        status(true, data.at);
+        // Most polls change nothing but the clock. The snapshot without its "at" says
+        // whether anything else moved; when nothing did, only the waiting times that
+        // read differently now are rewritten, and the lists are not touched.
+        var sig = text.replace(/^\\{"at":\\d+/, '');
+        if (last && sig === lastSig) { last.at = data.at; ages(data.at); return; }
+        lastSig = sig;
+        draw(data);
+      })
       .catch(function () { status(false); })
       .then(function () { busy = false; if (dialog.open) timer = setTimeout(tick, POLL_MS); });
   }
