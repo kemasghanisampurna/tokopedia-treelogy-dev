@@ -1,5 +1,6 @@
 import { svg, escape } from '../dashboard-page.js';
 import { ROLES, MIN_PASSWORD_LENGTH } from '../users.js';
+import { fontHead } from '../assets.js';
 
 /**
  * The page an invitation link opens: the invitee chooses their own password.
@@ -18,9 +19,7 @@ const head = (title) => `<!doctype html><html lang="id"><head>
 <link rel="mask-icon" href="/favicon.svg" color="#526547">
 <meta name="theme-color" content="#1E2A27" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#F3F4EF" media="(prefers-color-scheme: light)">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+${fontHead()}
 <style>
 :root{--bg:#121A18;--bg-2:#1E2A27;--glow:#526547;--accent:#3FB8A4;--panel:#1A2320;--panel-2:#222D29;--line:#2C3934;
   --glass:rgba(255,255,255,.06);--glass-line:rgba(255,255,255,.1);--fg:#F1F3EE;--muted:#A7B3A6;--dim:#839187;

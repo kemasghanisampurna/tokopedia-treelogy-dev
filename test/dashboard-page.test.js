@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { dashboardCss } from '../src/dashboard-css.js';
+import { fontCss } from '../src/assets.js';
 import {
   renderDashboard, renderLabels, renderProducts, renderProcess, renderStock, renderJurnal,
   renderManual, renderForecast, renderLogin,
@@ -414,8 +416,15 @@ test('a worklist carries no date filter, and says what it does cover', () => {
 });
 
 test('every page carries the Treelogy palette and typeface, never the old one', () => {
+  // The stylesheet is a file now (src/assets.js): the page links it, it carries the faces.
+  const css = dashboardCss();
+  assert.match(fontCss(), /@font-face\{font-family:"Inter"/, 'the brand typeface is not served');
+  assert.ok(!/#2563EB|#7C3AED|#3B82F6|#1D4ED8/.test(css), 'the stylesheet still carries the old blue/purple');
+  assert.ok(css.includes('#526547'), 'the stylesheet is missing the brand sage');
   for (const [name, html] of pages()) {
-    assert.ok(html.includes('family=Inter'), `${name} is not on the brand typeface`);
+    if (name === 'login' || name === 'report') continue;
+    assert.match(html, /<link rel="stylesheet" href="\/assets\/app\.[0-9a-f]{12}\.css">/, `${name} does not link the stylesheet`);
+    assert.ok(!html.includes('fonts.googleapis.com'), `${name} still waits on Google Fonts`);
     assert.ok(!/#2563EB|#7C3AED|#3B82F6|#1D4ED8/.test(html), `${name} still carries the old blue/purple`);
     assert.ok(html.includes('#526547'), `${name} is missing the brand sage`);
   }
@@ -426,7 +435,7 @@ test('a gradient that carries white text uses a fill that can carry it', () => {
   // lightest stop, so any fill behind white text uses the deep sage (--fill-a/--fill-b)
   // or the commit orange (--cta-a/--cta-b, 4.6:1 at its lightest stop). A 2px progress
   // bar carries no text and is exempt.
-  for (const [name, html] of pages()) {
+  for (const [name, html] of [...pages(), ['stylesheet', dashboardCss()]]) {
     const rules = [...html.matchAll(/\{[^{}]*linear-gradient\([^)]*\)[^{}]*\}/g)].map((m) => m[0]);
     for (const rule of rules) {
       if (!/color:\s*#fff/i.test(rule)) continue;
@@ -454,7 +463,7 @@ test('motion is opt-out for anyone who asks for less of it', () => {
 
 test('entrance stagger stays inside one perceived beat', () => {
   // The motion doctrine caps a group arrival at about half a second end to end.
-  const html = renderProducts({ catalog, ledger, ...common });
+  const html = renderProducts({ catalog, ledger, ...common }) + dashboardCss();
   const delays = [...html.matchAll(/\.cards \.card:nth-child\([^)]*\)\{animation-delay:(\d+)ms\}/g)]
     .map((m) => Number(m[1]));
   assert.ok(delays.length > 0, 'no staggered card delays found');

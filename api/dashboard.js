@@ -158,6 +158,8 @@ import { notifySyncFailures } from '../src/notify/telegram.js';
 import { ensureReady } from '../src/mekari/setup.js';
 import { isMekariConfigured } from '../src/mekari/client.js';
 import { withFallback } from '../src/snapshot.js';
+import { sendBody } from '../src/compress.js';
+import { speculationRulesHeader } from '../src/assets.js';
 import { SELLING_SOURCES } from '../src/mekari/prefix.js';
 import {
   COOKIE_NAME, isConfigured, login, tokenMatches, parseCookies,
@@ -2248,7 +2250,9 @@ export default async function handler(req, res) {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader('Cache-Control', 'no-store');
     for (const [name, value] of Object.entries(headers)) res.setHeader(name, value);
-    res.end(html);
+    // Pages prefetch the menu link under the pointer (rules in src/assets.js).
+    if (String(res.getHeader('Content-Type')).startsWith('text/html')) res.setHeader('Speculation-Rules', speculationRulesHeader());
+    sendBody(req, res, html);
   };
   const redirect = (location, headers = {}) => {
     res.statusCode = 303;
