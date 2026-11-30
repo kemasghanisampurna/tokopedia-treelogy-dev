@@ -28,7 +28,13 @@ import { cachedPages, rememberPages, aheadOfTime, resolvers } from '../src/label
 // Selections are posted as "channel:id" pairs; anything else is ignored rather than trusted.
 // Shopify names an order "#10926", so the id charset carries the hash it prints with.
 const SELECTION = /^(tokopedia|tiktok_shop|shopee|shopify|manual):([A-Za-z0-9_#-]{1,64})$/;
-const MAX_LABELS = 100;
+/*
+ * A guard against one runaway job, not a working limit. It was 100 when this ran on
+ * Vercel with a 180-second function budget; on the VPS a request may take ten minutes,
+ * Shopee documents go 50 to a call three calls at a time and TikTok six at a time, so
+ * a busy day's whole backlog (140 on 30 Nov 2026) prints as one batch.
+ */
+const MAX_LABELS = 300;
 
 /*
  * A label sent to a phone's own printer is not printed until the phone says so.

@@ -274,7 +274,7 @@ const AWAITING_AWB = new Set(['to_ship', 'shipping']);
 /** Stages whose carrier waybill can exist; mirrors PRINTABLE_STAGES in labels.js. */
 const PRINTABLE = new Set(['to_ship', 'shipping']);
 /** Mirrors MAX_LABELS in api/labels.js; the button must not offer more than the server takes. */
-const MAX_PRESELECT = 100;
+const MAX_PRESELECT = 300;
 /** Mirrors ID_SEARCH_MIN in db/orders.js: shorter than this, the server does not search. */
 const ID_SEARCH_MIN = 4;
 

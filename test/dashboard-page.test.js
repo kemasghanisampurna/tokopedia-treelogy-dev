@@ -173,10 +173,18 @@ test('the reprint view offers only documents that can still be fetched', () => {
 });
 
 test('the list never offers more rows than one print run accepts', () => {
-  const many = Array.from({ length: 130 }, (_, i) => labelOrder('shopee', 'PROCESSED', `SN${i}`));
+  const many = Array.from({ length: 330 }, (_, i) => labelOrder('shopee', 'PROCESSED', `SN${i}`));
   const html = labelPage(many);
-  assert.equal((html.match(/class="pick"/g) ?? []).length, 100);
-  assert.ok(html.includes('>100</span> label'));
+  assert.equal((html.match(/class="pick"/g) ?? []).length, 300);
+  assert.ok(html.includes('>300</span> label'));
+});
+
+test('a busy day of 140 labels prints as one batch, every row ticked', () => {
+  // 30 Nov 2026: 140 waiting, and the button offered 100 - the old Vercel-era cap.
+  const many = Array.from({ length: 140 }, (_, i) => labelOrder('shopee', 'PROCESSED', `SN${i}`));
+  const html = labelPage(many);
+  assert.equal((html.match(/class="pick"/g) ?? []).length, 140);
+  assert.ok(html.includes('>140</span> label'));
 });
 
 test('the product list groups by the master catalogue and links each row', async () => {
