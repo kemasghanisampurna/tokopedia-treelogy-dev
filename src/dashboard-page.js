@@ -365,12 +365,20 @@ function channelLabel(order) {
 const carrierOf = (order) => String(order.carrier ?? '').trim();
 /**
  * The product a row is filtered by: its one product, in the catalogue name, when that is
- * all the parcel holds - any quantity of it. A parcel with two products or more has none,
- * so picking "Moringa Capsules 270 caps" lists only parcels of nothing but 270 caps, and
- * a protocol bundle counts as the bundle, not as the jars inside it.
+ * all the parcel holds - any quantity of it. Free gifts (the pouch, the 3 ml oil, anything
+ * the catalogue marks as a gift) ride along in most parcels and are not counted, so three
+ * jars of 270 caps with a pouch still read as "Moringa Capsules 270 caps". A parcel of two
+ * products or more has none, and a protocol bundle counts as the bundle, not its jars.
  */
+const GIFT_TITLE = /free gift|do not order|hadiah|gratis/i;
+function isGiftGood(g) {
+  const product = findProduct(g.sku);
+  return product ? product.gift === true : GIFT_TITLE.test(g.name);
+}
 function soleProductOf(order) {
-  const names = new Set(boardGoods(order.lines).map((g) => [g.name, g.variant].filter(Boolean).join(' ')));
+  const goods = boardGoods(order.lines);
+  const sold = goods.filter((g) => !isGiftGood(g));
+  const names = new Set((sold.length ? sold : goods).map((g) => [g.name, g.variant].filter(Boolean).join(' ')));
   return names.size === 1 ? [...names][0] : '';
 }
 
