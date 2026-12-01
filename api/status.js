@@ -3,6 +3,7 @@ import { loadTokenBundle } from '../src/token-store.js';
 import { isSupabaseConfigured } from '../src/db/client.js';
 import { readCoverage, dbStats } from '../src/db/orders.js';
 import { activeSources } from '../src/orders-source.js';
+import { catalogPublishState } from '../src/db/catalog.js';
 
 /**
  * Deployment health check. Reports whether the environment is wired up and whether a
@@ -79,6 +80,8 @@ export default async function handler(req, res) {
         },
         tokens: { state: tokenState, saved_at: savedAt, shop: shopName },
         database,
+        // This process's last catalogue publish to Supabase - read from memory, no call.
+        catalog: catalogPublishState(),
       },
       null,
       2,

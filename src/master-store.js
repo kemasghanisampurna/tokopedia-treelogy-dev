@@ -1,5 +1,6 @@
 import { readDoc, updateDoc } from './store/index.js';
 import { applyMasterOverlay, findProduct, isBaseProduct, CATEGORIES } from './master.js';
+import { requestCatalogPublish } from './db/catalog.js';
 
 /**
  * The dashboard's changes to the product catalogue, kept in the state store.
@@ -90,6 +91,8 @@ export async function saveMasterProduct({ sku, entry }) {
     return next;
   }, structuredClone(EMPTY));
   applyMasterOverlay(doc);
+  // Finance reads aliases and bundle parts from Supabase; the save is done either way.
+  void requestCatalogPublish(`produk ${sku} disimpan`);
   return doc;
 }
 
@@ -110,6 +113,7 @@ export async function setMasterRemoved(sku, removed) {
     return next;
   }, structuredClone(EMPTY));
   applyMasterOverlay(doc);
+  void requestCatalogPublish(`produk ${sku} ${removed ? 'dihapus' : 'dikembalikan'}`);
   return doc;
 }
 
@@ -124,5 +128,7 @@ export async function dropAddedProduct(sku) {
     return next;
   }, structuredClone(EMPTY));
   applyMasterOverlay(doc);
+  // Gone from the snapshot, so its row is marked removed rather than left looking live.
+  void requestCatalogPublish(`produk ${sku} dibuang`);
   return doc;
 }

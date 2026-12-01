@@ -245,6 +245,40 @@ create index if not exists shipment_tracking_first_seen_idx on public.shipment_t
 create index if not exists shipment_tracking_status_idx     on public.shipment_tracking (status);
 
 -- ---------------------------------------------------------------------------
+-- Katalog produk (dibaca aplikasi Finance)
+-- ---------------------------------------------------------------------------
+
+-- Cermin katalog master (src/master.js + perubahan dari halaman Produk) dan isi gudang
+-- (src/warehouse.js + "Atur isi produk" di halaman Stok), ditulis oleh server ini lewat
+-- src/db/catalog.js: saat server mulai, setiap produk/isi produk disimpan, dan tiap 10
+-- menit. Aplikasi Finance (repo lain, database yang sama) membaca alias dan rinciannya
+-- dari sini. Baris tidak pernah dihapus; yang hilang dari katalog ditandai removed.
+create table if not exists public.catalog_products (
+  sku        text        primary key,
+  name       text        not null,
+  variant    text        not null default '',
+  family     text        not null default '',
+  category   text        not null default '',
+  aliases    text[]      not null default '{}',
+  -- Isi bundle dalam SKU master: [{"sku":"OMP-45-001","qty":1}]; [] bila bukan bundle.
+  components jsonb       not null default '[]',
+  -- Yang diambil satu unit dari rak, bundle sudah diurai: {"M-036": 3}; null bila tidak ada.
+  recipe     jsonb,
+  gift       boolean     not null default false,
+  removed    boolean     not null default false,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.catalog_shelf_items (
+  code       text        primary key,
+  name       text        not null,
+  unit       text        not null default 'PCS',
+  grp        text        not null default 'goods',
+  removed    boolean     not null default false,
+  updated_at timestamptz not null default now()
+);
+
+-- ---------------------------------------------------------------------------
 -- Hak akses
 -- ---------------------------------------------------------------------------
 
@@ -255,6 +289,9 @@ alter table public.orders          enable row level security;
 alter table public.order_lines     enable row level security;
 alter table public.ingest_coverage enable row level security;
 alter table public.shipment_tracking enable row level security;
+-- Hanya kunci rahasia (service role) yang menulis katalog; RLS tanpa policy, sama seperti orders.
+alter table public.catalog_products    enable row level security;
+alter table public.catalog_shelf_items enable row level security;
 
 revoke all on public.orders          from anon, authenticated;
 revoke all on public.order_lines     from anon, authenticated;

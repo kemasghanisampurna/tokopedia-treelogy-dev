@@ -5,6 +5,7 @@ import { invalidate } from './cache.js';
 import { printedLabels } from './shopify/label.js';
 import { sourceShips } from './mekari/prefix.js';
 import { ordersInRange } from './db/orders.js';
+import { requestCatalogPublish } from './db/catalog.js';
 
 /**
  * The first time each order's label came out of the printer, onto the order. Read from
@@ -119,6 +120,9 @@ export async function saveRecipe(input, { now = Date.now(), update = updateDoc }
     return out.doc;
   }, emptyWarehouse());
   invalidate('warehouse');
+  // The effective recipe is what Finance books cost of goods by. Never awaited: the
+  // recipe is saved, and a Supabase that is down must not say otherwise.
+  if (out.changed) void requestCatalogPublish(`isi produk ${input?.sku ?? ''} diubah`.trim());
   return out;
 }
 
