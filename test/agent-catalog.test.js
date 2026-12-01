@@ -247,6 +247,8 @@ test('the storefront read keeps only the whitelisted handles and the fields the 
   const fetchImpl = async (url, init) => {
     assert.equal(url, 'https://treelogy.com/products.json?limit=250');
     assert.equal(init.timeout, 5000);
+    // Node's default client is answered 429 by the storefront's edge; ours is not.
+    assert.match(init.headers['User-Agent'], /^Treelogy-Catalog\//);
     return { ok: true, json: async () => ({ products: [{ handle: 'bamboo-whisk', body_html: '<p>x</p>', images: [1], variants: [{ id: 1, title: 'Bamboo Whisk', price: '290000.00', compare_at_price: null, available: true, sku: 'W' }] }, { handle: 'mystery-gift', variants: [] }] }) };
   };
   const products = await fetchStorefrontProducts({ fetchImpl });

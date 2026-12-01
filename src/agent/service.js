@@ -16,6 +16,15 @@ import { loadAgentConfig, defaultConfig } from './config-store.js';
 
 export const STOREFRONT_FEED = `${STOREFRONT}/products.json?limit=250`;
 const FEED_TIMEOUT_MS = 5_000;
+/*
+ * Our own name on the request, not Node's.
+ *
+ * On 1 Dec 2026 treelogy.com (Shopify behind Cloudflare) answered Node's default fetch
+ * with 429 "retry after 60" every time, while curl from the same box got 200 - the block
+ * follows the client, not the IP. The bot read catalog_unavailable for over an hour.
+ * With a User-Agent of our own the same request is answered 200.
+ */
+export const FEED_USER_AGENT = 'Treelogy-Catalog/1.0 (+https://api.treelogy-services.my.id)';
 const FEED_TTL_MS = 60_000;
 const FEED_STALE_MS = 10 * 60_000;
 const WANTED = new Set(VARIANT_MAP.map((row) => row.handle));
@@ -29,7 +38,10 @@ const slim = (product) => ({
 });
 
 export async function fetchStorefrontProducts({ fetchImpl = fetchWithTimeout } = {}) {
-  const response = await fetchImpl(STOREFRONT_FEED, { timeout: FEED_TIMEOUT_MS, headers: { Accept: 'application/json' } });
+  const response = await fetchImpl(STOREFRONT_FEED, {
+    timeout: FEED_TIMEOUT_MS,
+    headers: { Accept: 'application/json', 'User-Agent': FEED_USER_AGENT },
+  });
   if (!response.ok) throw new Error(`products.json HTTP ${response.status}`);
   const data = await response.json();
   if (!Array.isArray(data?.products)) throw new Error('products.json tanpa daftar produk');
