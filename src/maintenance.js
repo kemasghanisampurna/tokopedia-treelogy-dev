@@ -14,7 +14,7 @@
  * calls 127.0.0.1:3000 directly without it, so a deploy can still prove the pages work.
  */
 
-export const MAINTENANCE_ON = true;
+export const MAINTENANCE_ON = false;
 
 /** The pages people open. Everything else is a machine's door and stays open. */
 export const CLOSED_PATHS = new Set([
