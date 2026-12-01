@@ -72,6 +72,12 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === '/api/events') req.setTimeout(0);
 
   try {
+    // Maintenance: the pages people open answer 503; webhooks, deploy and health stay up.
+    const maintenance = await import('./src/maintenance.js');
+    if (maintenance.shouldServeMaintenance(req, url.pathname)) {
+      maintenance.sendMaintenance(req, res, url.pathname);
+      return;
+    }
     // Hashed stylesheet and typefaces: cached by the browser for a year (src/assets.js).
     if ((req.method === 'GET' || req.method === 'HEAD') && url.pathname.startsWith('/assets/')) {
       const { serveAsset } = await import('./src/assets.js');

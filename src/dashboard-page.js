@@ -1276,6 +1276,12 @@ ${can(user, 'orders') ? `(function () {
   src.addEventListener('alert', function (e) {
     try { show(JSON.parse(e.data)); } catch (err) {}
   });
+  // The dashboard was closed for maintenance (src/maintenance.js): leave for the closed
+  // page at once, so nobody keeps clicking a screen that no longer saves anything.
+  src.addEventListener('maintenance', function () {
+    try { src.close(); } catch (err) {}
+    location.replace('/');
+  });
 })();` : ''}
 </script>
 ${script ? `<script>
