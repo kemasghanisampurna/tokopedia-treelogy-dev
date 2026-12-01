@@ -364,17 +364,14 @@ function channelLabel(order) {
 /** The courier a row is filtered by: as the platform names it, or none yet. */
 const carrierOf = (order) => String(order.carrier ?? '').trim();
 /**
- * The products a row is filtered by, in catalogue names, once each. A bundle counts as
- * itself and as each of its parts: looking for the 180 capsules finds the protocol that
- * has them inside too, because that is a jar off the same shelf.
+ * The product a row is filtered by: its one product, in the catalogue name, when that is
+ * all the parcel holds - any quantity of it. A parcel with two products or more has none,
+ * so picking "Moringa Capsules 270 caps" lists only parcels of nothing but 270 caps, and
+ * a protocol bundle counts as the bundle, not as the jars inside it.
  */
-function productsOf(order) {
-  const out = new Set();
-  for (const g of boardGoods(order.lines)) {
-    out.add([g.name, g.variant].filter(Boolean).join(' '));
-    for (const part of g.parts) out.add([part.name, part.variant].filter(Boolean).join(' '));
-  }
-  return [...out];
+function soleProductOf(order) {
+  const names = new Set(boardGoods(order.lines).map((g) => [g.name, g.variant].filter(Boolean).join(' ')));
+  return names.size === 1 ? [...names][0] : '';
 }
 
 /** Escaped: a marketplace order at what it pays out, anything else at its own total. */
@@ -4440,7 +4437,7 @@ function labelRowHtml({ order: o, readiness, entry = null, assigned = null }, { 
   const isShort = short.length > 0;
   if (held || isShort) on = false;
   const why = [extra || (readiness.unavailable ? 'label tidak bisa dicetak ulang setelah pickup' : ''), held ? `dicetak oleh ${heldBy} - lepas tugasnya dulu untuk mencetak sendiri` : ''].filter(Boolean).join(' · ');
-  return `<tr data-id="${escape(String(o.id).toLowerCase())}" data-ch="${escape(channelLabel(o))}" data-carrier="${escape(carrierOf(o))}" data-products="${escape(`|${productsOf(o).join('|')}|`)}"${batchKey ? ` data-batch="${escape(batchKey)}"` : ''}${out ? ' data-out="1" hidden' : ''}>
+  return `<tr data-id="${escape(String(o.id).toLowerCase())}" data-ch="${escape(channelLabel(o))}" data-carrier="${escape(carrierOf(o))}" data-products="${escape(soleProductOf(o))}"${batchKey ? ` data-batch="${escape(batchKey)}"` : ''}${out ? ' data-out="1" hidden' : ''}>
       <td>${gone ? '' : `<input class="pick" type="checkbox" name="order" value="${escape(o.channel)}:${escape(o.id)}"${on ? ' checked' : ''}${held ? ` data-held="${escape(heldBy)}"` : ''}${isShort ? ' data-short="1"' : ''}${stock}
         ${batchKey ? `data-batch="${escape(batchKey)}"` : ''}${out ? ' disabled' : ''} aria-label="Cetak label ${escape(o.id)}">`}</td>
       <td>${channelTag(o)}</td>
@@ -6485,7 +6482,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
             <thead><tr>
               <th><input type="checkbox" id="head" checked aria-label="Pilih semua"></th>
               ${showReprints ? '<th>Kanal</th><th>Pesanan</th>' : `<th>${tableFilter('ch', 'Kanal', 'Semua kanal', candidates.map(({ order }) => channelLabel(order)))}</th>
-              <th><span class="lbf__row">Pesanan ${tableFilter('carrier', 'Kurir', 'Semua kurir', candidates.map(({ order }) => carrierOf(order)), 'Belum ada kurir', '')}${tableFilter('products', 'Produk', 'Semua produk', candidates.flatMap(({ order }) => productsOf(order)), '', '')}</span></th>`}<th>Pembeli</th><th>Ditugaskan</th><th>Label</th>
+              <th><span class="lbf__row">Pesanan ${tableFilter('carrier', 'Kurir', 'Semua kurir', candidates.map(({ order }) => carrierOf(order)), 'Belum ada kurir', '')}${tableFilter('products', 'Produk', 'Semua produk', candidates.map(({ order }) => soleProductOf(order)).filter(Boolean), '', '')}</span></th>`}<th>Pembeli</th><th>Ditugaskan</th><th>Label</th>
             </tr></thead>
             <tbody id="lb-rows">${rows}</tbody>
             <tbody id="lbq-more"></tbody>
@@ -6813,8 +6810,9 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
       return filters.every(function (f) {
         if (f.value === '*') return true;
         var key = f.getAttribute('data-filter'), have = row.getAttribute('data-' + key) || '';
-        // A row holds several products: it passes when the one picked is among them.
-        return key === 'products' ? have.indexOf('|' + f.value + '|') !== -1 : have === f.value;
+        // A product passes only the parcels that hold nothing else (data-products is empty
+        // for a mixed parcel), so the picked rows can be packed off one shelf.
+        return have === f.value;
       });
     }
     filters.forEach(function (f) {

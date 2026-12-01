@@ -345,14 +345,20 @@ test('the label table filters by channel and by courier from its headings', () =
   assert.match(html, /&& passes\(row\)/, 'applied with the search, so hidden rows are not printed');
 });
 
-test('the label table filters by product too, a bundle counting for its parts', () => {
+test('the label product filter lists only parcels holding that product and nothing else', () => {
   const mk = (id, lines) => ({ ...order(id, 'W'), lines });
-  const orders = [mk('#1', [{ sku: 'OMC90', qty: 1 }, { sku: 'Oil-3ml', qty: 1 }]), mk('#2', [{ sku: 'Inside-Out-60-Protocol180+30', qty: 1 }])];
-  const html = renderLabels({ ...base, arranged: { '#1': 1, '#2': 1 }, user: agas, orders, assignments: null, packers: [packer] });
-  assert.match(html, /<tr data-id="#1"[^>]*data-products="\|Moringa Capsules 90 caps\|Moringa Seed Oil 3 ml\|"/, 'catalogue names, whatever the channel spelled');
-  assert.match(html, /<tr data-id="#2"[^>]*data-products="\|Inside Out Protocol 60 Days Caps 180 \+ Oil 30ml\|Moringa Capsules 180 caps\|Moringa Seed Oil 30 ml\|"/);
-  assert.match(html, /data-filter="products"[^>]*><option value="\*">Semua produk<\/option><option value="Inside Out Protocol/, 'listed by name');
-  assert.match(html, /key === 'products' \? have\.indexOf\('\|' \+ f\.value \+ '\|'\) !== -1/);
+  const orders = [
+    mk('#1', [{ sku: 'OMC90', qty: 1 }, { sku: 'Oil-3ml', qty: 1 }]),
+    mk('#2', [{ sku: 'Inside-Out-60-Protocol180+30', qty: 1 }]),
+    mk('#3', [{ sku: 'OMC90', qty: 3 }]),
+  ];
+  const html = renderLabels({ ...base, arranged: { '#1': 1, '#2': 1, '#3': 1 }, user: agas, orders, assignments: null, packers: [packer] });
+  assert.match(html, /<tr data-id="#1"[^>]*data-products=""/, 'a mixed parcel matches no single product');
+  assert.match(html, /<tr data-id="#2"[^>]*data-products="Inside Out Protocol 60 Days Caps 180 \+ Oil 30ml"/, 'a bundle is the bundle, not its jars');
+  assert.match(html, /<tr data-id="#3"[^>]*data-products="Moringa Capsules 90 caps"/, 'catalogue name, any quantity');
+  assert.match(html, /data-filter="products"[^>]*><option value="\*">Semua produk<\/option><option value="Inside Out Protocol[^"]*">[^<]*\(1\)<\/option><option value="Moringa Capsules 90 caps">Moringa Capsules 90 caps \(1\)<\/option><\/select>/,
+    'counted by single-product parcels; the oil from the mixed parcel is not offered');
+  assert.match(html, /return have === f\.value;/, 'exact match, not "contains"');
 });
 
 test('the label size is not asked any more: every print goes out at the default, A6', () => {
