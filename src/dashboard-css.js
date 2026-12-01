@@ -627,6 +627,28 @@ tr.grp .grp__sel{display:inline-flex; align-items:center; gap:.5rem; cursor:poin
 .lbf__s{position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; font:inherit; text-transform:none}
 .lbf__w::after{content:attr(data-pick); margin-left:.4rem; text-transform:none; letter-spacing:0; font-weight:600; color:var(--brand)}
 .lbf.is-on{background:color-mix(in srgb,var(--brand) 12%,transparent); color:var(--fg)}
+/* Produk: the same heading pill, opening a list of checkboxes. The summary is the whole
+   pill, so a click anywhere on it opens the list. */
+.lbm{padding:0}
+.lbm > summary{display:block; padding:.3rem 1.6rem .3rem .5rem; list-style:none; cursor:pointer; border-radius:9px}
+.lbm > summary::-webkit-details-marker{display:none}
+.lbm > summary:focus-visible{outline:2px solid var(--brand); outline-offset:1px}
+.lbm:focus-within{outline:none}
+.lbm__pop{position:fixed; z-index:80; font-size:1rem; min-width:17rem; max-width:min(24rem,calc(100vw - 1rem)); overflow:auto;
+  padding:.4rem; border-radius:14px; border:1px solid var(--line); background:var(--panel); color:var(--fg);
+  box-shadow:0 24px 60px -20px rgba(0,0,0,.6); text-transform:none; letter-spacing:0; font-weight:400; cursor:default}
+.lbm__o{display:flex; align-items:center; gap:.65rem; min-height:40px; padding:.45rem .6rem; border-radius:9px; cursor:pointer; font-size:.86rem}
+.lbm__o:hover{background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.lbm__c{width:17px; height:17px; margin:0; flex:none; accent-color:var(--brand); cursor:pointer}
+.lbm__t{flex:1; min-width:0}
+.lbm__t small{display:block; font-size:.72rem; color:var(--dim)}
+.lbm__n{font-weight:500; color:var(--muted); font-variant-numeric:tabular-nums}
+.lbm__pop[hidden]{display:none}
+.lbm__o--other{margin-top:.3rem; border-top:1px solid var(--line); border-radius:0 0 9px 9px}
+.lbm__clr{display:block; width:100%; margin-top:.3rem; min-height:38px; font:inherit; font-size:.8rem; font-weight:600;
+  border-radius:9px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer}
+.lbm__clr:hover{color:var(--fg); background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.lbm__clr:focus-visible{outline:2px solid var(--brand); outline-offset:1px}
 .rpf__hint{margin:0 .15rem 1rem; font-size:.78rem; color:var(--dim)}
 .xp__c{display:inline-block; padding:.12rem .5rem; border-radius:999px; font-size:.78rem;
   color:var(--act); background:color-mix(in srgb,var(--act) 14%,transparent);

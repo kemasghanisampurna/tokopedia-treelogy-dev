@@ -360,9 +360,17 @@ test('the label product filter lists only parcels holding that product and nothi
   assert.match(html, /<tr data-id="#1"[^>]*data-products=""/, 'two products sold: a mixed parcel matches no single product');
   assert.match(html, /<tr data-id="#2"[^>]*data-products="Inside Out Protocol 60 Days Caps 180 \+ Oil 30ml"/, 'a bundle is the bundle, not its jars');
   assert.match(html, /<tr data-id="#3"[^>]*data-products="Moringa Capsules 90 caps"/, 'catalogue name, any quantity');
-  assert.match(html, /data-filter="products"[^>]*><option value="\*">Semua produk<\/option><option value="Inside Out Protocol[^"]*">[^<]*\(1\)<\/option><option value="Moringa Capsules 90 caps">Moringa Capsules 90 caps \(2\)<\/option><option value="Travel Pouch">Travel Pouch \(1\)<\/option><\/select>/,
-    'counted by single-product parcels; nothing from the mixed parcel is offered');
-  assert.match(html, /return have === f\.value;/, 'exact match, not "contains"');
+  const pop = html.match(/<details class="lbf lbm" data-multi="products">[\s\S]*?<\/details>/)?.[0] ?? '';
+  assert.ok(pop, 'the product heading is a list of checkboxes');
+  const boxes = [...pop.matchAll(/<input type="checkbox" class="lbm__c" value="([^"]*)"><span class="lbm__t">([^<]*)(?:<small>[^<]*<\/small>)?<\/span><b class="lbm__n">(\d+)<\/b>/g)].map((m) => [m[1], m[2], Number(m[3])]);
+  assert.deepEqual(boxes, [
+    ['Inside Out Protocol 60 Days Caps 180 + Oil 30ml', 'Inside Out Protocol 60 Days Caps 180 + Oil 30ml', 1],
+    ['Moringa Capsules 90 caps', 'Moringa Capsules 90 caps', 2],
+    ['Travel Pouch', 'Travel Pouch', 1],
+    ['', 'Lainnya', 1],
+  ], 'counted by single-product parcels, and Lainnya takes the mixed one: together they cover all five');
+  assert.doesNotMatch(pop, /name=/, 'the boxes are never posted with the print form');
+  assert.match(html, /want\.indexOf\(row\.getAttribute\('data-' \+ x\.m\.getAttribute\('data-multi'\)\) \|\| ''\) !== -1/, 'exact match against any ticked box, not "contains"');
 });
 
 test('the label size is not asked any more: every print goes out at the default, A6', () => {

@@ -382,6 +382,28 @@ function soleProductOf(order) {
   return names.size === 1 ? [...names][0] : '';
 }
 
+/**
+ * The Produk heading: checkboxes rather than one pick, so the 270 and the 180 can be
+ * packed in one go. Each product counts the parcels holding only it (gifts aside), and
+ * "Lainnya" is every parcel none of them matches - the mixed ones - so the boxes between
+ * them cover the whole list. Nothing ticked is everything. The boxes carry no name, so
+ * the print form never posts them.
+ */
+function productFilter(orders) {
+  const counts = new Map();
+  let mixed = 0;
+  for (const order of orders) {
+    const product = soleProductOf(order);
+    if (product) counts.set(product, (counts.get(product) ?? 0) + 1);
+    else mixed += 1;
+  }
+  if (counts.size + (mixed ? 1 : 0) < 2) return 'Produk';
+  const box = (value, text, n, hint = '', extra = '') => `<label class="lbm__o${extra}"><input type="checkbox" class="lbm__c" value="${escape(value)}"><span class="lbm__t">${escape(text)}${hint ? `<small>${escape(hint)}</small>` : ''}</span><b class="lbm__n">${n}</b></label>`;
+  const boxes = [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([v, n]) => box(v, v, n)).join('')
+    + (mixed ? box('', 'Lainnya', mixed, 'Isi lebih dari satu produk', ' lbm__o--other') : '');
+  return `<details class="lbf lbm" data-multi="products"><summary class="lbf__w" aria-label="Saring produk">Produk</summary><div class="lbm__pop" role="group" aria-label="Saring produk">${boxes}<button type="button" class="lbm__clr">Semua produk</button></div></details>`;
+}
+
 /** Escaped: a marketplace order at what it pays out, anything else at its own total. */
 function orderWorth(order) {
   if (!isMarketplace(order)) return escape(rupiah(order.total));
@@ -6490,7 +6512,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
             <thead><tr>
               <th><input type="checkbox" id="head" checked aria-label="Pilih semua"></th>
               ${showReprints ? '<th>Kanal</th><th>Pesanan</th>' : `<th>${tableFilter('ch', 'Kanal', 'Semua kanal', candidates.map(({ order }) => channelLabel(order)))}</th>
-              <th><span class="lbf__row">Pesanan ${tableFilter('carrier', 'Kurir', 'Semua kurir', candidates.map(({ order }) => carrierOf(order)), 'Belum ada kurir', '')}${tableFilter('products', 'Produk', 'Semua produk', candidates.map(({ order }) => soleProductOf(order)).filter(Boolean), '', '')}</span></th>`}<th>Pembeli</th><th>Ditugaskan</th><th>Label</th>
+              <th><span class="lbf__row">Pesanan ${tableFilter('carrier', 'Kurir', 'Semua kurir', candidates.map(({ order }) => carrierOf(order)), 'Belum ada kurir', '')}${productFilter(candidates.map(({ order }) => order))}</span></th>`}<th>Pembeli</th><th>Ditugaskan</th><th>Label</th>
             </tr></thead>
             <tbody id="lb-rows">${rows}</tbody>
             <tbody id="lbq-more"></tbody>
@@ -6812,27 +6834,70 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
       refresh(); syncBatches(); sync(); report(needle);
     }
 
-    // The heading filters (Kanal, Kurir) narrow the list the same way the search does.
+    // The heading filters (Kanal, Kurir, Produk) narrow the list the same way the search does.
     var filters = Array.prototype.slice.call(form.querySelectorAll('.lbf__s'));
+    var multis = Array.prototype.slice.call(form.querySelectorAll('.lbm')).map(function (m) {
+      // The sticky heading has a backdrop blur and the table scrolls sideways; either
+      // would trap and clip a list hung inside it. So the list lives on <body>, is shown
+      // while its heading is open, and sits under it, closing when the page moves.
+      var pop = m.querySelector('.lbm__pop');
+      document.body.appendChild(pop);
+      pop.hidden = true;
+      return { m: m, pop: pop, head: m.querySelector('summary') };
+    });
+    function ticked(x) {
+      return Array.prototype.filter.call(x.pop.querySelectorAll('.lbm__c'), function (c) { return c.checked; });
+    }
     function passes(row) {
       return filters.every(function (f) {
         if (f.value === '*') return true;
         var key = f.getAttribute('data-filter'), have = row.getAttribute('data-' + key) || '';
-        // A product passes only the parcels that hold nothing else (data-products is empty
-        // for a mixed parcel), so the picked rows can be packed off one shelf.
         return have === f.value;
+      }) && multis.every(function (x) {
+        // A row's product is its one product, or empty for a mixed parcel - which is what
+        // "Lainnya" carries - so a row passes when its value is among the ticked ones.
+        var want = ticked(x).map(function (c) { return c.value; });
+        if (!want.length) return true;
+        return want.indexOf(row.getAttribute('data-' + x.m.getAttribute('data-multi')) || '') !== -1;
       });
     }
-    filters.forEach(function (f) {
-      f.addEventListener('change', function () {
-        var on = f.value !== '*';
-        var label = f.closest('.lbf');
-        label.classList.toggle('is-on', on);
-        var opt = f.options[f.selectedIndex];
-        label.querySelector('.lbf__w').setAttribute('data-pick', on && opt ? opt.text.slice(0, opt.text.lastIndexOf(' (')) : '');
+    function shut(x) { x.m.open = false; }
+    multis.forEach(function (x) {
+      var m = x.m, pop = x.pop, head = x.head;
+      function mark() {
+        var on = ticked(x);
+        m.classList.toggle('is-on', on.length > 0);
+        head.setAttribute('data-pick', on.length === 1 ? on[0].parentNode.querySelector('.lbm__t').firstChild.textContent
+          : on.length ? on.length + ' pilihan' : '');
         apply();
+      }
+      m.addEventListener('toggle', function () {
+        pop.hidden = !m.open;
+        if (!m.open) return;
+        multis.forEach(function (other) { if (other !== x) shut(other); });
+        var r = head.getBoundingClientRect();
+        pop.style.top = (r.bottom + 6) + 'px';
+        pop.style.maxHeight = Math.max(160, window.innerHeight - r.bottom - 18) + 'px';
+        pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - pop.offsetWidth - 8)) + 'px';
       });
+      pop.addEventListener('change', mark);
+      pop.querySelector('.lbm__clr').addEventListener('click', function () {
+        ticked(x).forEach(function (c) { c.checked = false; });
+        mark();
+        shut(x);
+        head.focus();
+      });
+      pop.addEventListener('keydown', function (e) { if (e.key === 'Escape') { shut(x); head.focus(); } });
+      m.addEventListener('keydown', function (e) { if (e.key === 'Escape' && m.open) shut(x); });
     });
+    if (multis.length) {
+      document.addEventListener('click', function (e) {
+        multis.forEach(function (x) { if (x.m.open && !x.m.contains(e.target) && !x.pop.contains(e.target)) shut(x); });
+      });
+      var shutAll = function () { multis.forEach(shut); };
+      window.addEventListener('scroll', shutAll, { passive: true });
+      window.addEventListener('resize', shutAll);
+    }
 
     // The clear cross inside a search field and a paste fire input and not keyup, and
     // input covers typing too - one listener, so one search per change.
