@@ -468,3 +468,27 @@ test('a label the order has outgrown asks the packer before it prints again: whi
   const fresh = renderLabels({ ...base, arranged: { '#1': 1 }, user: packer, isPacker: true, orders: [order('#1', 'W')], assignments: applyAssign(null, ['shopify:#1'], packer, agas), packers: [packer] });
   assert.doesNotMatch(fresh, /data-changed=/, 'a first print is not asked about');
 });
+
+test('the hand-out board lists a packer\'s parcels in the very order their own page does (2 Dec 2026)', async () => {
+  const { boardSnapshot } = await import('../src/label-board.js');
+  // Worklist order deliberately not alphabetical, and one "Tugaskan" of several parcels
+  // in the same millisecond - the tie the board used to break by the alphabet.
+  const ids = ['#7', '#3', '#9', '#1', '#5', '#2'];
+  const worklist = ids.map((id, i) => order(id, `Pembeli ${i}`));
+  const t0 = 1_796_187_896_212;
+  let handed = applyAssign(null, ['shopify:#5', 'shopify:#2'], packer, agas, t0 - 60_000);
+  handed = applyAssign(handed, ['shopify:#7', 'shopify:#3', 'shopify:#9', 'shopify:#1'], packer, agas, t0);
+  // Same second, later millisecond: must follow the earlier ones, as on the packer's page.
+  handed = applyAssign(handed, ['shopify:#3'], packer, agas, t0 + 400);
+  const arranged = Object.fromEntries(ids.map((id) => [id, 1]));
+
+  const html = renderLabels({ ...base, arranged, user: packer, isPacker: true, orders: worklist, assignments: handed, packers: [packer] });
+  const todo = html.slice(html.indexOf('id="pq-todo"'), html.indexOf('id="pq-e-todo"'));
+  const pageOrder = [...todo.matchAll(/class="pq__row[^"]*" data-key="([^"]+)"/g)].map((m) => m[1]);
+
+  const board = boardSnapshot({ assignments: handed, printed: {}, outstanding: worklist, arranged, now: Math.floor(t0 / 1000) + 10 });
+  const boardOrder = board.pending.filter((c) => c.to === packer.email).map((c) => c.key);
+
+  assert.deepEqual(pageOrder, ['shopify:#5', 'shopify:#2', 'shopify:#7', 'shopify:#9', 'shopify:#1', 'shopify:#3']);
+  assert.deepEqual(boardOrder, pageOrder);
+});

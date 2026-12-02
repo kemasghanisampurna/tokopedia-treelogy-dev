@@ -14,8 +14,8 @@ export { shelfNames } from './warehouse.js';
  * those two documents looked at side by side, so it can never disagree with the
  * packer's own page.
  *
- * Left: still to print, oldest hand-out first - the parcel waiting longest is the one
- * somebody should ask about. Right: printed, newest first, over the last few days; the
+ * Left: still to print, in the order the packer's own page lists them - oldest hand-out
+ * first, the parcel waiting longest is the one somebody should ask about. Right: printed, newest first, over the last few days; the
  * dialog narrows both to one day (today, yesterday, the day before).
  */
 
@@ -95,6 +95,10 @@ export function boardGoods(lines, images = {}) {
  */
 export function boardSnapshot({ assignments, printed = {}, outstanding = [], arranged = {}, known = {}, people = {}, images = {}, now = Math.floor(Date.now() / 1000) }) {
   const open = new Map(outstanding.map((o) => [`${o.channel}:${o.id}`, o]));
+  // Where each parcel sits on the worklist: the packer's page breaks a tie between
+  // hand-outs of the same moment (one "Tugaskan" of 43 parcels) by this, so the board does.
+  const place = new Map(outstanding.map((o, i) => [`${o.channel}:${o.id}`, i]));
+  const handedAt = new Map();
   const nameOf = (email) => (email ? people[email] || email : null);
   const since = now - BOARD_PRINTED_WINDOW_SEC;
   const pending = [];
@@ -124,10 +128,19 @@ export function boardSnapshot({ assignments, printed = {}, outstanding = [], arr
     }
     // Not printed: on the left only while the worklist still has it to print. Cancelled,
     // refunded or shipped some other way, it is nobody's job any more.
-    if (order && labelReadiness(order, printed, arranged).state === 'needsPrint') pending.push(card);
+    if (order && labelReadiness(order, printed, arranged).state === 'needsPrint') { pending.push(card); handedAt.set(key, Number(a.at) || 0); }
   }
 
-  pending.sort((x, y) => x.assignedAt - y.assignedAt || x.key.localeCompare(y.key));
+  /*
+   * The packer's own order, exactly (2 Dec 2026: the board and Yusa's iPad disagreed).
+   * The packer page sorts by the hand-out's time in milliseconds and breaks a tie by the
+   * parcel's place on the worklist (src/dashboard-page.js, renderLabels `isPacker`). The
+   * board used seconds and the alphabet, so the 43 parcels of one "Tugaskan" came out in
+   * a different order on each screen.
+   */
+  pending.sort((x, y) => (handedAt.get(x.key) - handedAt.get(y.key))
+    || ((place.get(x.key) ?? Infinity) - (place.get(y.key) ?? Infinity))
+    || x.key.localeCompare(y.key));
   done.sort((x, y) => y.printedAt - x.printedAt || x.key.localeCompare(y.key));
   return {
     at: now,
