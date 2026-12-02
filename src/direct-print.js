@@ -140,15 +140,41 @@ export function inkBands(mono, { blank = 0xff, gap = 8 } = {}) {
 }
 
 /**
+ * The byte columns that carry ink, as [left, right) - the whole width when nothing does.
+ * A label drawn at 70% of the paper leaves the outer 30% of every row white (2 Dec 2026:
+ * 70 of 100 bytes on a Shopee waybill), and over Bluetooth every byte costs time.
+ */
+export function inkColumns(mono, { blank = 0xff } = {}) {
+  const { bytes, widthBytes, height } = mono;
+  let left = widthBytes;
+  let right = -1;
+  for (let y = 0; y < height; y += 1) {
+    const row = y * widthBytes;
+    for (let b = 0; b < left; b += 1) { if (bytes[row + b] !== blank) { left = b; break; } }
+    for (let b = widthBytes - 1; b > right; b -= 1) { if (bytes[row + b] !== blank) { right = b; break; } }
+  }
+  return right < 0 ? [0, widthBytes] : [left, right + 1];
+}
+
+/**
  * One TSPL label: the size, then one BITMAP per band of ink, then PRINT. TSPL's BITMAP
- * prints a dot where the bit is 0, so the image is packed with `black: 0`.
+ * prints a dot where the bit is 0, so the image is packed with `black: 0`. Each BITMAP
+ * covers only the columns that carry ink, placed at their own x, so the dots land where
+ * they would have with the full width.
  */
 export function tsplJob(mono, { widthMm = 100, heightMm = 150, gapMm = 2, rotate = false, blank = 0xff, speed = null, density = null } = {}) {
   const tuning = `${speed ? `SPEED ${speed}\r\n` : ''}${density ? `DENSITY ${density}\r\n` : ''}`;
   const parts = [ascii(`SIZE ${widthMm} mm,${heightMm} mm\r\nGAP ${gapMm} mm,0 mm\r\n${tuning}DIRECTION ${rotate ? 1 : 0}\r\nCLS\r\n`)];
+  const [left, right] = inkColumns(mono, { blank });
+  const span = right - left;
   for (const [from, to] of inkBands(mono, { blank })) {
-    parts.push(ascii(`BITMAP 0,${from},${mono.widthBytes},${to - from},0,`));
-    parts.push(mono.bytes.subarray(from * mono.widthBytes, to * mono.widthBytes));
+    parts.push(ascii(`BITMAP ${left * 8},${from},${span},${to - from},0,`));
+    if (span === mono.widthBytes) parts.push(mono.bytes.subarray(from * mono.widthBytes, to * mono.widthBytes));
+    else {
+      const rows = new Uint8Array(span * (to - from));
+      for (let y = from; y < to; y += 1) rows.set(mono.bytes.subarray(y * mono.widthBytes + left, y * mono.widthBytes + right), (y - from) * span);
+      parts.push(rows);
+    }
     parts.push(ascii('\r\n'));
   }
   parts.push(ascii('PRINT 1,1\r\n'));
@@ -357,7 +383,7 @@ export function directPrintScript(printer) {
       var job = printing;
       // Put on record only what the printer took: the server is told the verdict, and
       // a row turns "dicetak" only once that is written down.
-      if (job) job.verified = !!m.verified;
+      if (job) { job.verified = !!m.verified; job.link = m.link || null; }
       var verdict = job ? confirmPrint(job, !m.error, m.error) : Promise.resolve(null);
       if (m.error) {
         busy = false; progressOff(); printing = null;
@@ -393,6 +419,7 @@ export function directPrintScript(printer) {
     body.set('csrf', form ? (form.elements.csrf && form.elements.csrf.value) || '' : '');
     body.set('format', 'confirm'); body.set('ticket', job.ticket || ''); body.set('ok', ok ? '1' : '0'); body.set('verified', job.verified ? '1' : '0');
     if (error) body.set('error', String(error).slice(0, 200));
+    if (job.link) body.set('link', [job.link.bytes, job.link.ms, job.link.chunk, job.link.steps, job.link.acked ? 1 : 0].join(','));
     job.orders.forEach(function (o) { body.append('order', o); });
     for (var t = 0; t < 3; t++) {
       try {
@@ -506,6 +533,7 @@ export function hostScript(printer) {
   var ascii = ${ascii.toString()};
   var join = ${join.toString()};
   var inkBands = ${inkBands.toString()};
+  var inkColumns = ${inkColumns.toString()};
   var tsplJob = ${tsplJob.toString()};
   var placePage = ${placePage.toString()};
 
@@ -783,31 +811,59 @@ export function hostScript(printer) {
     var buf = part.slice(0).buffer;
     if (resp) await ch.writeValue(buf); else await ch.writeValueWithoutResponse(buf);
   }
+  /*
+   * The size outside Chrome Android is found again for every print, never kept for the
+   * page's life (2 Dec 2026). It used to be probed once per page load, and one refused
+   * write - a hiccup on the link - stepped it 180 -> 100 -> 20 within a tenth of a second
+   * and left it there: a 47 KB label went from 260 writes to 2,350, from ~9 s to ~60 s,
+   * for the rest of the shift (29 Nov 13:23 until the page was reloaded at 13:40; on
+   * 2 Dec from the first print). A refused write is now tried once more at the same size
+   * after a pause before the size steps down, and the next print starts large again.
+   */
   var sessionChunk = 0;
+  async function writeWithRetry(part, resp) {
+    try { await writeChunk(part, resp); }
+    catch (e) {
+      if (device && device.gatt && !device.gatt.connected) throw new Error('sambungan ke printer terputus saat mengirim');
+      await sleep(300);
+      await writeChunk(part, resp);
+    }
+  }
   async function probeChunk(p) {
     var known = p.remember ? prefs.chunk : sessionChunk;
     if (known) return known;
     var size = p.sizes[p.sizes.length - 1];
     for (var i = 0; i < p.sizes.length; i++) {
-      try { await writeChunk(ascii('\\r\\n'.padEnd(p.sizes[i], ' ')), p.resp); size = p.sizes[i]; break; } catch (e) {}
+      try { await writeWithRetry(ascii('\\r\\n'.padEnd(p.sizes[i], ' ')), p.resp); size = p.sizes[i]; break; }
+      catch (e) { if (device && device.gatt && !device.gatt.connected) throw e; }
     }
     if (p.remember) { prefs.chunk = size; store.set('dp.chunk', size); } else sessionChunk = size;
     return size;
   }
+  // What a print cost on the link, reported with its confirmation so the server log shows
+  // the packet size and the time - the next "lama banget" is read, not guessed.
+  var tally = null;
   async function send(bytes, onProgress) {
     var p = plan();
+    var started = Date.now();
     var size = await probeChunk(p);
+    var smallest = size, steps = 0;
     for (var at = 0; at < bytes.length; at += size) {
-      try { await writeChunk(bytes.subarray(at, at + size), p.resp); }
+      try { await writeWithRetry(bytes.subarray(at, at + size), p.resp); }
       catch (e) {
+        if (device && device.gatt && !device.gatt.connected) throw e;
         var smaller = p.sizes.filter(function (s) { return s < size; })[0];
         if (!smaller) throw e;
-        size = smaller;
+        size = smaller; smallest = Math.min(smallest, size); steps += 1;
         if (p.remember) { prefs.chunk = size; store.set('dp.chunk', size); } else sessionChunk = size;
         await sleep(50); at -= size; continue;
       }
       if (!p.resp && !careful && ((at / size) & 3) === 3) await sleep(2);
       if (onProgress) onProgress(Math.min(1, (at + size) / bytes.length));
+    }
+    if (tally) {
+      tally.bytes += bytes.length; tally.ms += Date.now() - started; tally.steps += steps;
+      tally.chunk = tally.chunk ? Math.min(tally.chunk, smallest) : smallest; tally.acked = p.resp;
     }
   }
 
@@ -866,6 +922,10 @@ export function hostScript(printer) {
   // drawn on the phone. PDFs are the old road, kept for a server that sends them.
   async function print(groups, tspl) {
     await hold();
+    // Every print finds its packet size afresh (see send): a step down stays with the
+    // print that needed it.
+    sessionChunk = 0;
+    tally = { bytes: 0, ms: 0, chunk: 0, steps: 0, acked: false };
     var jobs;
     if (tspl && tspl.length) jobs = tspl.map(fromBase64);
     else {
@@ -954,12 +1014,13 @@ export function hostScript(printer) {
       busy = true; ready();
       try {
         progress(0, 'Mengirim ke printer…');
+        tally = null;
         var pages = await print(m.groups || [], m.tspl || null);
         say('Siap · ' + (device.name || printer.model) + ' · ' + pages + (lastVerified ? ' label tercetak' : ' label terkirim'), 'is-on');
-        reply({ type: 'dp:done', pages: pages, verified: lastVerified, id: m.id || null });
+        reply({ type: 'dp:done', pages: pages, verified: lastVerified, id: m.id || null, link: tally });
       } catch (err) {
         say('Gagal: ' + err.message, 'is-off');
-        reply({ type: 'dp:done', error: err.message, id: m.id || null });
+        reply({ type: 'dp:done', error: err.message, id: m.id || null, link: tally });
       } finally { busy = false; progressOff(); ready(); }
     });
   });

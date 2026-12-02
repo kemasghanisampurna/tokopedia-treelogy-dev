@@ -4892,6 +4892,7 @@ const PACKER_SCRIPT = `
         paintButtons();
       } else if (m.type === 'dp:done' && pending) {
         var p = pending; pending = null;
+        p.link = m.link || null;
         if (m.error) {
           // Nothing came out: said so, logged as a failure, and the parcel stays to print.
           confirmPrint(p, false, m.error);
@@ -5103,6 +5104,8 @@ const PACKER_SCRIPT = `
   async function confirmPrint(p, ok, error) {
     var body = new URLSearchParams({ csrf: root.getAttribute('data-csrf'), format: 'confirm', ticket: p.ticket || '', ok: ok ? '1' : '0', order: p.key, verified: p.verified ? '1' : '0' });
     if (error) body.set('error', String(error).slice(0, 200));
+    // What the Bluetooth link cost: bytes, ms, packet size, step-downs, acknowledged.
+    if (p.link) body.set('link', [p.link.bytes, p.link.ms, p.link.chunk, p.link.steps, p.link.acked ? 1 : 0].join(','));
     for (var t = 0; t < 3; t++) {
       try {
         var r = await fetch('/api/labels', { method: 'POST', body: body, credentials: 'same-origin' });

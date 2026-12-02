@@ -337,6 +337,22 @@ export async function recordBenchJob(job, { ok, error = null, ip = null } = {}) 
   }).catch(() => {});
 }
 
+/**
+ * What the phone says the Bluetooth link cost, for the log line: "bytes,ms,packet,
+ * step-downs,acknowledged" -> " (35.8 KB, 7.9 dtk, 180 B/kirim)". On 2 Dec 2026 a print
+ * took a minute because the packet had dropped to 20 bytes, and only a long dig through
+ * timestamps showed it; now the line says so. Anything malformed says nothing.
+ */
+export function linkNote(raw) {
+  const parts = String(raw ?? '').split(',').map(Number);
+  if (parts.length !== 5 || parts.some((n) => !Number.isFinite(n) || n < 0)) return '';
+  const [bytes, ms, chunk, steps, acked] = parts;
+  if (!bytes || !chunk) return '';
+  const kb = (bytes / 1024).toFixed(1);
+  const secs = (ms / 1000).toFixed(1);
+  return ` (${kb} KB, ${secs} dtk, ${chunk} B/kirim${acked ? '' : ' tanpa balasan'}${steps ? `, turun ${steps}x` : ''})`;
+}
+
 async function confirmPrint(form, user, req, res, fail) {
   const ok = form.get('ok') === '1';
   // The printer itself said it finished (its status, asked after the last byte), or only
@@ -362,7 +378,7 @@ async function confirmPrint(form, user, req, res, fail) {
     if (unrecorded) { fail(502, 'Label tercetak, tapi gagal dicatat', unrecorded); return; }
     void warehouseSweep();
   }
-  console.log(`labels: HP ${user.email} ${ok ? 'mencetak' : 'gagal mencetak'} ${keys.length} label${ok ? '' : ` - ${reason}`}`);
+  console.log(`labels: HP ${user.email} ${ok ? 'mencetak' : 'gagal mencetak'} ${keys.length} label${linkNote(form.get('link'))}${ok ? '' : ` - ${reason}`}`);
   await recordActivity({
     actor: user, ip: callerIp(req), menu: 'labels', action: 'print_labels', verb: 'print',
     target: `${keys.length} pesanan`,

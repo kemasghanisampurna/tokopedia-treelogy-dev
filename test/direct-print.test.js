@@ -206,3 +206,47 @@ test('the host keeps reaching for a printer it once had, instead of waiting to b
   assert.match(js, /gattserverdisconnected[\s\S]*keepLink\(dev\)/, 'a drop is chased at once');
   assert.match(js, /Math\.min\(10000/, 'never more than ten seconds between tries');
 });
+
+test('only the inked columns are sent, each BITMAP placed at its own x (2 Dec 2026)', async () => {
+  const { inkColumns } = await import('../src/direct-print.js');
+  // 32 px wide (4 bytes), 6 rows: ink only in byte columns 1 and 2.
+  const rgba = new Uint8Array(32 * 6 * 4).fill(255);
+  const dotAt = (x, y) => rgba.set([0, 0, 0, 255], (y * 32 + x) * 4);
+  dotAt(9, 1); dotAt(22, 4);
+  const mono = packMono(rgba, 32, 6, { black: 0 });
+  assert.deepEqual(inkColumns(mono), [1, 3]);
+  const job = tsplJob(mono);
+  const text = Buffer.from(job).toString('latin1');
+  assert.match(text, /BITMAP 8,1,2,4,0,/);
+  // The dots land where the full-width image had them: rebuild the page from the job.
+  const head = 'BITMAP 8,1,2,4,0,';
+  const at = text.indexOf(head) + head.length;
+  const sent = [...job.subarray(at, at + 8)];
+  const full = [...mono.bytes];
+  const expected = [];
+  for (let y = 1; y < 5; y += 1) expected.push(full[y * 4 + 1], full[y * 4 + 2]);
+  assert.deepEqual(sent, expected);
+  assert.ok(text.endsWith('\r\nPRINT 1,1\r\n'));
+  // Fewer bytes than the full width.
+  assert.ok(job.length < Buffer.from(`BITMAP 0,1,4,4,0,`).length + 16 + 80);
+});
+
+test('a page with no ink keeps the whole width and sends no bitmap', async () => {
+  const { inkColumns } = await import('../src/direct-print.js');
+  const white = packMono(new Uint8Array(16 * 3 * 4).fill(255), 16, 3, { black: 0 });
+  assert.deepEqual(inkColumns(white), [0, 2]);
+  assert.doesNotMatch(Buffer.from(tsplJob(white)).toString('latin1'), /BITMAP/);
+});
+
+test('every print finds its packet size afresh, and one refused write is tried again before stepping down', () => {
+  const script = hostScript({ model: 'OKAY D100', widthMm: 100, heightMm: 150, dotsPerMm: 8, gapMm: 2 });
+  assert.match(script, /async function print\(groups, tspl\) \{\s*await hold\(\);[\s\S]*?sessionChunk = 0;/);
+  assert.match(script, /async function writeWithRetry\(part, resp\)/);
+  assert.match(script, /await sleep\(300\);\s*await writeChunk\(part, resp\);/);
+  // The cost of the link goes back with the verdict, success or failure.
+  assert.match(script, /type: 'dp:done', pages: pages, verified: lastVerified, id: m.id \|\| null, link: tally/);
+  assert.match(script, /type: 'dp:done', error: err.message, id: m.id \|\| null, link: tally/);
+  assert.match(script, /var inkColumns = function inkColumns/);
+  // The script still parses.
+  assert.doesNotThrow(() => new Function(script));
+});
