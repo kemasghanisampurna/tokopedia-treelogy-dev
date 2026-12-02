@@ -334,18 +334,28 @@ test('every packer chip keeps its count whichever chip is pressed', () => {
   assert.match(html, /Cici &middot; 0</);
 });
 
-test('the label table filters by channel and by courier from its headings', () => {
+test('the label table filters by channel, courier and product from checkbox lists in its headings', () => {
   const mk = (id, channel, carrier) => ({ ...order(id, 'W'), channel, carrier });
   const orders = [mk('#1', 'shopify', 'JNE REG'), mk('#2', 'shopify', 'J&T Express'), mk('#3', 'shopify', '')];
   const html = renderLabels({ ...base, arranged: { '#1': 1, '#2': 1, '#3': 1 }, user: agas, orders, assignments: null, packers: [packer] });
   assert.match(html, /<tr data-id="#1" data-ch="Shopify" data-carrier="JNE REG"/);
-  assert.match(html, /data-filter="carrier"[^>]*><option value="\*">Semua kurir<\/option>/);
-  assert.match(html, /<option value="">Belum ada kurir \(1\)<\/option>/, 'a parcel with no courier yet can be picked out too');
-  assert.doesNotMatch(html, /data-filter="ch"/, 'one channel on the list: a plain heading');
-  assert.match(html, /&& passes\(row\)/, 'applied with the search, so hidden rows are not printed');
+  for (const [key, word, all] of [['ch', 'Kanal', 'Semua kanal'], ['carrier', 'Kurir', 'Semua kurir'], ['products', 'Produk', 'Semua produk']]) {
+    const list = html.match(new RegExp(`<details class="lbf lbm" data-multi="${key}"[\\s\\S]*?</details>`))?.[0] ?? '';
+    assert.match(list, new RegExp(`<summary class="lbf__w" aria-label="Saring ${word.toLowerCase()}">${word}</summary>`), key);
+    assert.match(list, new RegExp(`<button type="button" class="lbm__clr">${all}</button>`), key);
+    assert.doesNotMatch(list, /name=/, `${key}: the boxes are never posted with the print form`);
+  }
+  assert.match(html, /data-multi="carrier" data-blank="Belum ada kurir"/, 'a parcel with no courier yet can be picked out too');
+  assert.match(html, /data-multi="products" data-blank="Lainnya" data-hint="Isi lebih dari satu produk" data-sort="name"/);
+  assert.doesNotMatch(html, /<select class="lbf__s"/, 'no single-pick dropdowns left');
+  // The page combines them: every ticked list must match, each counted against the others.
+  assert.match(html, /return multis\.every\(function \(x\) \{ return x === skip \|\| passesOne\(row, x\); \}\);/);
+  assert.match(html, /if \(passes\(row, x\)\) here\[k\] = \(here\[k\] \|\| 0\) \+ 1;/, 'counts skip their own list');
+  assert.match(html, /var hit = searched\(row, needle\) && passes\(row\);/, 'applied with the search, so hidden rows are not printed');
+  assert.match(html, /recount\(needle\);/, 'recounted on every change');
 });
 
-test('the label product filter lists only parcels holding that product and nothing else', () => {
+test('the label product of a row is its one product, gifts aside; a mixed parcel has none', () => {
   const mk = (id, lines) => ({ ...order(id, 'W'), lines });
   const orders = [
     mk('#1', [{ sku: 'OMC90', qty: 1 }, { sku: 'OMC180', qty: 1 }]),
@@ -355,22 +365,11 @@ test('the label product filter lists only parcels holding that product and nothi
     mk('#5', [{ sku: 'Travel-Pouch', qty: 1 }]),
   ];
   const html = renderLabels({ ...base, arranged: { '#1': 1, '#2': 1, '#3': 1, '#4': 1, '#5': 1 }, user: agas, orders, assignments: null, packers: [packer] });
-  assert.match(html, /<tr data-id="#4"[^>]*data-products="Moringa Capsules 90 caps"/, 'free gifts riding along are not counted');
-  assert.match(html, /<tr data-id="#5"[^>]*data-products="Travel Pouch"/, 'a parcel of only a gift is that gift');
-  assert.match(html, /<tr data-id="#1"[^>]*data-products=""/, 'two products sold: a mixed parcel matches no single product');
+  assert.match(html, /<tr data-id="#1"[^>]*data-products=""/, 'two products sold: Lainnya');
   assert.match(html, /<tr data-id="#2"[^>]*data-products="Inside Out Protocol 60 Days Caps 180 \+ Oil 30ml"/, 'a bundle is the bundle, not its jars');
   assert.match(html, /<tr data-id="#3"[^>]*data-products="Moringa Capsules 90 caps"/, 'catalogue name, any quantity');
-  const pop = html.match(/<details class="lbf lbm" data-multi="products">[\s\S]*?<\/details>/)?.[0] ?? '';
-  assert.ok(pop, 'the product heading is a list of checkboxes');
-  const boxes = [...pop.matchAll(/<input type="checkbox" class="lbm__c" value="([^"]*)"><span class="lbm__t">([^<]*)(?:<small>[^<]*<\/small>)?<\/span><b class="lbm__n">(\d+)<\/b>/g)].map((m) => [m[1], m[2], Number(m[3])]);
-  assert.deepEqual(boxes, [
-    ['Inside Out Protocol 60 Days Caps 180 + Oil 30ml', 'Inside Out Protocol 60 Days Caps 180 + Oil 30ml', 1],
-    ['Moringa Capsules 90 caps', 'Moringa Capsules 90 caps', 2],
-    ['Travel Pouch', 'Travel Pouch', 1],
-    ['', 'Lainnya', 1],
-  ], 'counted by single-product parcels, and Lainnya takes the mixed one: together they cover all five');
-  assert.doesNotMatch(pop, /name=/, 'the boxes are never posted with the print form');
-  assert.match(html, /want\.indexOf\(row\.getAttribute\('data-' \+ x\.m\.getAttribute\('data-multi'\)\) \|\| ''\) !== -1/, 'exact match against any ticked box, not "contains"');
+  assert.match(html, /<tr data-id="#4"[^>]*data-products="Moringa Capsules 90 caps"/, 'free gifts riding along are not counted');
+  assert.match(html, /<tr data-id="#5"[^>]*data-products="Travel Pouch"/, 'a parcel of only a gift is that gift');
 });
 
 test('the label size is not asked any more: every print goes out at the default, A6', () => {

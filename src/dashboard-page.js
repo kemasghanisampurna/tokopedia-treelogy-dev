@@ -341,19 +341,26 @@ function channelTag(order) {
   return `<span class="tag" style="--accent:${meta.accent}">${escape(channelLabel(order))}</span>`;
 }
 /**
- * A table heading that filters its column: the heading's own word with a dropdown of the
- * values on the list and how many rows carry each - "Kanal" -> Shopee (12), TikTok Shop
- * (8). A plain heading while there is only one value to choose. The page applies it as
- * the search does: rows filtered out are hidden and their checkboxes go quiet, so Cetak
- * and Tugaskan reach exactly what is on screen.
+ * A heading filter on the label table: Kanal, Kurir or Produk, each a list of
+ * checkboxes that opens under its heading. Several can be ticked, and the three combine:
+ * a row shows when it matches every list that has something ticked. The page builds the
+ * choices from the rows themselves and recounts them as the other lists and the search
+ * change, so a number always says how many rows ticking it would add. The boxes carry no
+ * name, so the print form never posts them.
  */
-function tableFilter(key, word, all, values, blank = '', plain = word) {
-  const counts = new Map();
-  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
-  if (counts.size < 2) return escape(plain);
-  const options = [...counts].sort((a, b) => (key === 'products' ? a[0].localeCompare(b[0]) : b[1] - a[1] || a[0].localeCompare(b[0])))
-    .map(([v, n]) => `<option value="${escape(v)}">${escape(v || blank)} (${n})</option>`).join('');
-  return `<label class="lbf"><span class="lbf__w">${escape(word)}</span><select class="lbf__s" data-filter="${escape(key)}" aria-label="Saring ${escape(word.toLowerCase())}"><option value="*">${escape(all)}</option>${options}</select></label>`;
+const MULTI_FILTERS = {
+  ch: { word: 'Kanal', all: 'Semua kanal', blank: 'Tanpa kanal' },
+  carrier: { word: 'Kurir', all: 'Semua kurir', blank: 'Belum ada kurir' },
+  // A parcel of two products or more has no product of its own: that is "Lainnya".
+  products: { word: 'Produk', all: 'Semua produk', blank: 'Lainnya', hint: 'Isi lebih dari satu produk', sort: 'name' },
+};
+function multiFilter(key) {
+  const f = MULTI_FILTERS[key];
+  const said = escape(`Saring ${f.word.toLowerCase()}`);
+  return `<details class="lbf lbm" data-multi="${key}" data-blank="${escape(f.blank)}"${f.hint ? ` data-hint="${escape(f.hint)}"` : ''}${f.sort ? ` data-sort="${f.sort}"` : ''}>`
+    + `<summary class="lbf__w" aria-label="${said}">${escape(f.word)}</summary>`
+    + `<div class="lbm__pop" role="group" aria-label="${said}"><div class="lbm__list"></div><p class="lbm__none" hidden>Tidak ada pilihan</p>`
+    + `<button type="button" class="lbm__clr">${escape(f.all)}</button></div></details>`;
 }
 
 /** What a row's channel chip says: the marketplace, or for a typed-in sale its source. */
@@ -380,28 +387,6 @@ function soleProductOf(order) {
   const sold = goods.filter((g) => !isGiftGood(g));
   const names = new Set((sold.length ? sold : goods).map((g) => [g.name, g.variant].filter(Boolean).join(' ')));
   return names.size === 1 ? [...names][0] : '';
-}
-
-/**
- * The Produk heading: checkboxes rather than one pick, so the 270 and the 180 can be
- * packed in one go. Each product counts the parcels holding only it (gifts aside), and
- * "Lainnya" is every parcel none of them matches - the mixed ones - so the boxes between
- * them cover the whole list. Nothing ticked is everything. The boxes carry no name, so
- * the print form never posts them.
- */
-function productFilter(orders) {
-  const counts = new Map();
-  let mixed = 0;
-  for (const order of orders) {
-    const product = soleProductOf(order);
-    if (product) counts.set(product, (counts.get(product) ?? 0) + 1);
-    else mixed += 1;
-  }
-  if (counts.size + (mixed ? 1 : 0) < 2) return 'Produk';
-  const box = (value, text, n, hint = '', extra = '') => `<label class="lbm__o${extra}"><input type="checkbox" class="lbm__c" value="${escape(value)}"><span class="lbm__t">${escape(text)}${hint ? `<small>${escape(hint)}</small>` : ''}</span><b class="lbm__n">${n}</b></label>`;
-  const boxes = [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([v, n]) => box(v, v, n)).join('')
-    + (mixed ? box('', 'Lainnya', mixed, 'Isi lebih dari satu produk', ' lbm__o--other') : '');
-  return `<details class="lbf lbm" data-multi="products"><summary class="lbf__w" aria-label="Saring produk">Produk</summary><div class="lbm__pop" role="group" aria-label="Saring produk">${boxes}<button type="button" class="lbm__clr">Semua produk</button></div></details>`;
 }
 
 /** Escaped: a marketplace order at what it pays out, anything else at its own total. */
@@ -6511,8 +6496,8 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
           <div class="scroll"><table class="dense">
             <thead><tr>
               <th><input type="checkbox" id="head" checked aria-label="Pilih semua"></th>
-              ${showReprints ? '<th>Kanal</th><th>Pesanan</th>' : `<th>${tableFilter('ch', 'Kanal', 'Semua kanal', candidates.map(({ order }) => channelLabel(order)))}</th>
-              <th><span class="lbf__row">Pesanan ${tableFilter('carrier', 'Kurir', 'Semua kurir', candidates.map(({ order }) => carrierOf(order)), 'Belum ada kurir', '')}${productFilter(candidates.map(({ order }) => order))}</span></th>`}<th>Pembeli</th><th>Ditugaskan</th><th>Label</th>
+              ${showReprints ? '<th>Kanal</th><th>Pesanan</th>' : `<th>${multiFilter('ch')}</th>
+              <th><span class="lbf__row">Pesanan ${multiFilter('carrier')}${multiFilter('products')}</span></th>`}<th>Pembeli</th><th>Ditugaskan</th><th>Label</th>
             </tr></thead>
             <tbody id="lb-rows">${rows}</tbody>
             <tbody id="lbq-more"></tbody>
@@ -6792,12 +6777,11 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
 
     function apply() {
       var needle = box.value.trim().toLowerCase();
+      recount(needle);
       local = { shown: 0, outside: 0, inFilter: 0 };
       rows.forEach(function (row) {
-        // A run outside the date or printer filter only shows when the search finds
-        // something in it; with the box empty the filter decides, as before.
         var out = row.hasAttribute('data-out');
-        var hit = (needle ? row.getAttribute('data-id').indexOf(needle) !== -1 : !out) && passes(row);
+        var hit = searched(row, needle) && passes(row);
         row.hidden = !hit;
         var pick = row.querySelector('.pick');
         if (pick) pick.disabled = !hit;
@@ -6817,7 +6801,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
         var count = group.querySelector('.grp__n');
         if (count) {
           if (!count.dataset.full) count.dataset.full = count.textContent;
-          count.textContent = needle && left !== mine.length
+          count.textContent = (needle || filtering()) && left !== mine.length
             ? left + ' dari ' + count.dataset.full
             : count.dataset.full;
         }
@@ -6834,41 +6818,108 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
       refresh(); syncBatches(); sync(); report(needle);
     }
 
-    // The heading filters (Kanal, Kurir, Produk) narrow the list the same way the search does.
-    var filters = Array.prototype.slice.call(form.querySelectorAll('.lbf__s'));
+    /*
+     * The heading filters: Kanal, Kurir and Produk, each a list of checkboxes. A row shows
+     * when it passes the search and, for every list with something ticked, its value is
+     * among the ticked ones. The choices come from the rows, and each count is the rows
+     * the search and the *other* lists let through - what ticking it would show - so the
+     * numbers move as the rest changes. A choice down to 0 stays, dimmed, rather than
+     * jumping out from under the pointer.
+     *
+     * The sticky heading has a backdrop blur and the table scrolls sideways; either would
+     * trap and clip a list hung inside it. So each list lives on <body>, shows while its
+     * heading is open, sits under it, and closes when the page moves.
+     */
     var multis = Array.prototype.slice.call(form.querySelectorAll('.lbm')).map(function (m) {
-      // The sticky heading has a backdrop blur and the table scrolls sideways; either
-      // would trap and clip a list hung inside it. So the list lives on <body>, is shown
-      // while its heading is open, and sits under it, closing when the page moves.
       var pop = m.querySelector('.lbm__pop');
       document.body.appendChild(pop);
       pop.hidden = true;
-      return { m: m, pop: pop, head: m.querySelector('summary') };
+      return {
+        m: m, pop: pop, head: m.querySelector('summary'), key: m.getAttribute('data-multi'),
+        list: pop.querySelector('.lbm__list'), none: pop.querySelector('.lbm__none'),
+        boxes: {}, order: '',
+      };
     });
+    function valueOf(row, x) { return row.getAttribute('data-' + x.key) || ''; }
     function ticked(x) {
-      return Array.prototype.filter.call(x.pop.querySelectorAll('.lbm__c'), function (c) { return c.checked; });
+      var out = [];
+      for (var k in x.boxes) if (x.boxes[k].input.checked) out.push(x.boxes[k].value);
+      return out;
     }
-    function passes(row) {
-      return filters.every(function (f) {
-        if (f.value === '*') return true;
-        var key = f.getAttribute('data-filter'), have = row.getAttribute('data-' + key) || '';
-        return have === f.value;
-      }) && multis.every(function (x) {
-        // A row's product is its one product, or empty for a mixed parcel - which is what
-        // "Lainnya" carries - so a row passes when its value is among the ticked ones.
-        var want = ticked(x).map(function (c) { return c.value; });
-        if (!want.length) return true;
-        return want.indexOf(row.getAttribute('data-' + x.m.getAttribute('data-multi')) || '') !== -1;
+    function passesOne(row, x) {
+      var want = ticked(x);
+      return !want.length || want.indexOf(valueOf(row, x)) !== -1;
+    }
+    function passes(row, skip) {
+      return multis.every(function (x) { return x === skip || passesOne(row, x); });
+    }
+    function searched(row, needle) {
+      // A run outside the date or printer filter only shows when the search finds
+      // something in it; with the box empty the filter decides, as before.
+      return needle ? row.getAttribute('data-id').indexOf(needle) !== -1 : !row.hasAttribute('data-out');
+    }
+    function filtering() { return multis.some(function (x) { return ticked(x).length > 0; }); }
+    function boxFor(x, value) {
+      var k = 'v:' + value;
+      if (x.boxes[k]) return x.boxes[k];
+      var label = document.createElement('label');
+      label.className = 'lbm__o' + (value === '' ? ' lbm__o--other' : '');
+      var input = document.createElement('input');
+      input.type = 'checkbox';
+      input.className = 'lbm__c';
+      input.value = value;
+      var text = document.createElement('span');
+      text.className = 'lbm__t';
+      text.textContent = value === '' ? x.m.getAttribute('data-blank') : value;
+      var hint = value === '' && x.m.getAttribute('data-hint');
+      if (hint) { var small = document.createElement('small'); small.textContent = hint; text.appendChild(small); }
+      var n = document.createElement('b');
+      n.className = 'lbm__n';
+      label.appendChild(input); label.appendChild(text); label.appendChild(n);
+      x.boxes[k] = { value: value, label: label, input: input, n: n, name: text.firstChild.textContent };
+      return x.boxes[k];
+    }
+    function recount(needle) {
+      multis.forEach(function (x) {
+        var all = {}, here = {};
+        rows.forEach(function (row) {
+          if (!searched(row, needle)) return;
+          var k = 'v:' + valueOf(row, x);
+          all[k] = (all[k] || 0) + 1;
+          if (passes(row, x)) here[k] = (here[k] || 0) + 1;
+        });
+        // A ticked choice stays listed even when the search leaves it nothing.
+        for (var t in x.boxes) if (x.boxes[t].input.checked && !all[t]) all[t] = 0;
+        var keys = Object.keys(all).sort(function (a, b) {
+          if (a === 'v:') return 1;
+          if (b === 'v:') return -1;
+          if (x.m.getAttribute('data-sort') === 'name') return a.localeCompare(b);
+          return all[b] - all[a] || a.localeCompare(b);
+        });
+        keys.forEach(function (k) {
+          var box = boxFor(x, k.slice(2)), n = here[k] || 0;
+          box.n.textContent = n;
+          box.label.classList.toggle('is-zero', n === 0 && !box.input.checked);
+        });
+        // Re-laid only when the choices themselves change (the search), never on a tick,
+        // so the box under the pointer does not move.
+        var order = keys.join('\u0000');
+        if (order !== x.order) {
+          x.order = order;
+          for (var k in x.boxes) if (keys.indexOf(k) === -1) { x.list.removeChild(x.boxes[k].label); delete x.boxes[k]; }
+          keys.forEach(function (k) { x.list.appendChild(x.boxes[k].label); });
+        }
+        x.none.hidden = keys.length > 0;
       });
     }
     function shut(x) { x.m.open = false; }
     multis.forEach(function (x) {
       var m = x.m, pop = x.pop, head = x.head;
       function mark() {
-        var on = ticked(x);
+        var on = [];
+        for (var k in x.boxes) if (x.boxes[k].input.checked) on.push(x.boxes[k].name);
         m.classList.toggle('is-on', on.length > 0);
-        head.setAttribute('data-pick', on.length === 1 ? on[0].parentNode.querySelector('.lbm__t').firstChild.textContent
-          : on.length ? on.length + ' pilihan' : '');
+        head.setAttribute('data-pick', on.length === 1 ? on[0] : on.length ? on.length + ' pilihan' : '');
         apply();
       }
       m.addEventListener('toggle', function () {
@@ -6882,7 +6933,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
       });
       pop.addEventListener('change', mark);
       pop.querySelector('.lbm__clr').addEventListener('click', function () {
-        ticked(x).forEach(function (c) { c.checked = false; });
+        for (var k in x.boxes) x.boxes[k].input.checked = false;
         mark();
         shut(x);
         head.focus();
@@ -6898,6 +6949,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
       window.addEventListener('scroll', shutAll, { passive: true });
       window.addEventListener('resize', shutAll);
     }
+    recount('');
 
     // The clear cross inside a search field and a paste fire input and not keyup, and
     // input covers typing too - one listener, so one search per change.

@@ -624,7 +624,6 @@ tr.grp .grp__sel{display:inline-flex; align-items:center; gap:.5rem; cursor:poin
   transform:rotate(45deg); opacity:.7; pointer-events:none}
 .lbf:hover{background:color-mix(in srgb,var(--fg) 6%,transparent); color:var(--fg)}
 .lbf:focus-within{outline:2px solid var(--brand); outline-offset:1px}
-.lbf__s{position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; font:inherit; text-transform:none}
 .lbf__w::after{content:attr(data-pick); margin-left:.4rem; text-transform:none; letter-spacing:0; font-weight:600; color:var(--brand)}
 .lbf.is-on{background:color-mix(in srgb,var(--brand) 12%,transparent); color:var(--fg)}
 /* Produk: the same heading pill, opening a list of checkboxes. The summary is the whole
@@ -644,6 +643,9 @@ tr.grp .grp__sel{display:inline-flex; align-items:center; gap:.5rem; cursor:poin
 .lbm__t small{display:block; font-size:.72rem; color:var(--dim)}
 .lbm__n{font-weight:500; color:var(--muted); font-variant-numeric:tabular-nums}
 .lbm__pop[hidden]{display:none}
+.lbm__o.is-zero{opacity:.45}
+.lbm__none{margin:.4rem .6rem; font-size:.82rem; color:var(--dim)}
+.lbm__list{display:flex; flex-direction:column}
 .lbm__o--other{margin-top:.3rem; border-top:1px solid var(--line); border-radius:0 0 9px 9px}
 .lbm__clr{display:block; width:100%; margin-top:.3rem; min-height:38px; font:inherit; font-size:.8rem; font-weight:600;
   border-radius:9px; border:1px solid var(--line); background:transparent; color:var(--muted); cursor:pointer}
