@@ -30,6 +30,10 @@ import { LABEL_SIZES, DEFAULT_SIZE, printedEntry } from '../src/labels.js';
 import { printedLabels, markPrinted, markLabelStale, arrangedOrders } from '../src/shopify/label.js';
 import { heldOrders, withHolds } from '../src/shopify/hold.js';
 import { directPrinterFor, directPrintHostPage } from '../src/direct-print.js';
+import { compressionLab } from '../src/print-lab.js';
+
+// Who may run the compression test from the printer bar.
+const PRINT_LAB_ROLES = new Set(['owner', 'admin']);
 import { benchSnapshot } from '../src/print-queue.js';
 import { prefetchLabels } from '../src/label-prefetch.js';
 import { loadAssignments, assignLabels, unassignLabels, assignmentFor, assignedTo, splitPrintable, heldText } from '../src/label-assign.js';
@@ -2411,7 +2415,17 @@ export default async function handler(req, res) {
   if (requestedView === 'printer') {
     const printer = directPrinterFor(user);
     if (!printer) { redirect('?view=labels'); return; }
-    send(200, directPrintHostPage({ printer, go: url.searchParams.get('go') }));
+    const lab = PRINT_LAB_ROLES.has(user.role);
+    // The compression test (src/print-lab.js): three copies of one made-up label, for the
+    // owner and admins only. It reads nothing and writes nothing.
+    if (url.searchParams.get('lab') === 'compress') {
+      const json = (status, body) => send(status, JSON.stringify(body), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      if (!lab) { json(403, { error: 'Tes printer hanya untuk owner dan admin.' }); return; }
+      try { json(200, { steps: await compressionLab({ printer }) }); }
+      catch (error) { json(500, { error: error.message }); }
+      return;
+    }
+    send(200, directPrintHostPage({ printer, go: url.searchParams.get('go'), lab }));
     return;
   }
   // The stock tab was folded into products; old links and bookmarks still land somewhere useful.

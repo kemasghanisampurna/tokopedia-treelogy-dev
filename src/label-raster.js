@@ -1,5 +1,6 @@
 import { createRequire } from 'node:module';
 import { packMono, tsplJob, placePage, OKAY_D100 } from './direct-print.js';
+import { tsplJobCompressed } from './tspl-compress.js';
 
 /**
  * A label PDF, rendered here into the printer's own language.
@@ -48,7 +49,10 @@ export async function rasterizePdf(bytes, printer = OKAY_D100) {
       ctx.restore();
       const px = ctx.getImageData(0, 0, width, height).data;
       const mono = packMono(px, width, height, { black: 0 });
-      jobs.push(tsplJob(mono, { widthMm: printer.widthMm, heightMm: printer.heightMm, gapMm: printer.gapMm, blank: 0xff, speed: printer.speed ?? null, density: printer.density ?? null }));
+      const shape = { widthMm: printer.widthMm, heightMm: printer.heightMm, gapMm: printer.gapMm, blank: 0xff, speed: printer.speed ?? null, density: printer.density ?? null };
+      // `compress` ('A' or 'B') is set on a printer profile only once a test print has
+      // shown that printer unpacks zlib bitmaps (src/tspl-compress.js); off, it is plain.
+      jobs.push(printer.compress ? tsplJobCompressed(mono, { ...shape, polarity: printer.compress }).job : tsplJob(mono, shape));
       page.cleanup();
     }
   } finally {

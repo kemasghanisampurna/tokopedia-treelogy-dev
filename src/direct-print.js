@@ -35,7 +35,10 @@
 // 85%, and shorter); 0.70 is the second measurement, 13 Nov 2026 afternoon.
 // SPEED 6 (inches a second) and DENSITY 10: the head runs faster and a shade darker than
 // its defaults; a printer that cannot do 6 clamps to its best and says nothing.
-export const OKAY_D100 = { model: 'OKAY D100', widthMm: 100, heightMm: 150, gapMm: 2, dotsPerMm: 8, fit: 0.70, speed: 6, density: 10 };
+// compress: null until a test print ("Tes kompres" in the printer bar) shows this printer
+// unpacks zlib bitmaps; then 'A' (or 'B') and every label goes ~6x smaller
+// (src/tspl-compress.js).
+export const OKAY_D100 = { model: 'OKAY D100', widthMm: 100, heightMm: 150, gapMm: 2, dotsPerMm: 8, fit: 0.70, speed: 6, density: 10, compress: null };
 
 /**
  * One phone, one printer (16 Nov 2026). Every person who prints labels gets the direct
@@ -470,7 +473,7 @@ export function directPrintScript(printer) {
  * The host: a bar that owns the printer, and the dashboard in a frame under it. The
  * bar never navigates, so the Bluetooth link outlives every page the frame moves to.
  */
-export function directPrintHostPage({ printer, go, escape = esc }) {
+export function directPrintHostPage({ printer, go, lab = false, escape = esc }) {
   const start = safeGo(go);
   return `<!doctype html><html lang="id"><head>
 <meta charset="utf-8">
@@ -499,6 +502,10 @@ body{display:flex; flex-direction:column}
 iframe{flex:1; width:100%; border:0; background:var(--bg)}
 .nb{padding:.6rem .9rem; border-bottom:1px solid var(--line); font-size:.9rem} .nb__p{margin:.3rem 0; color:var(--muted)} .nb__p b{color:var(--fg)}
 .nb__row{display:flex; flex-wrap:wrap; gap:.4rem; margin:.5rem 0}
+.lab{padding:.6rem .9rem .7rem; border-bottom:1px solid var(--line); font-size:.9rem; flex:none}
+.lab__p{margin:0 0 .5rem; color:var(--muted); max-width:62ch}
+.lab__row{display:flex; flex-wrap:wrap; gap:.4rem}
+.lab__out{margin:.5rem 0 0; min-height:1.2em; font-variant-numeric:tabular-nums}
 .chip{display:inline-flex; align-items:center; min-height:36px; padding:0 .9rem; border-radius:999px; border:1px solid var(--line); background:transparent; color:var(--fg); font:inherit; font-size:.9rem; cursor:pointer; text-decoration:none}
 @media (max-width:480px){.name{display:none} .bar{flex-wrap:wrap; gap:.4rem .6rem; padding:.5rem .8rem} .state{flex:1 1 calc(100% - 1.4rem)}}
 @supports (height: 100dvh){html,body{height:100dvh}}
@@ -510,10 +517,20 @@ iframe{flex:1; width:100%; border:0; background:var(--bg)}
   <span class="name">${escape(printer.model)}</span>
   <span class="state" id="state" role="status" aria-live="polite">Mencari printer…</span>
   <button class="btn" type="button" id="test" hidden title="Cetak penanda di printer yang tersambung">Tes</button>
+  ${lab ? '<button class="btn" type="button" id="lab" hidden aria-expanded="false" aria-controls="lab-panel" title="Uji apakah printer ini bisa membuka label terkompres">Tes kompres</button>' : ''}
   <button class="btn btn--go" type="button" id="connect">Sambungkan</button>
   <button class="leave" type="button" id="leave" title="Keluar dari mode printer">Keluar</button>
 </div>
 <div class="prog" id="prog" hidden><span id="fill"></span></div>
+${lab ? `<div class="lab" id="lab-panel" hidden>
+  <p class="lab__p">Cetak berurutan. Ketiganya label yang sama; bandingkan 2 dan 3 dengan 1 (BIASA): barcode, tulisan kecil dan garis harus sama persis. Yang keluar kosong atau acak berarti printer tidak mendukung cara itu. Kalau itu terjadi, matikan lalu nyalakan printer sebelum lanjut.</p>
+  <div class="lab__row">
+    <button class="btn" type="button" data-lab="plain">1 · Biasa</button>
+    <button class="btn" type="button" data-lab="a">2 · Kompres A</button>
+    <button class="btn" type="button" data-lab="b">3 · Kompres B</button>
+  </div>
+  <p class="lab__out" id="lab-out" role="status" aria-live="polite"></p>
+</div>` : ''}
 <div class="nb" id="nb" hidden></div>
 <iframe id="frame" src="${escape(start)}" title="Dashboard Treelogy"></iframe>
 <script>${hostScript(printer)}</script>
@@ -593,6 +610,11 @@ export function hostScript(printer) {
   function ready() {
     connectBtn.textContent = usable() ? 'Ganti' : 'Sambungkan'; connectBtn.disabled = busy; connectBtn.classList.toggle('btn--go', !usable());
     testBtn.hidden = !(ch && device && device.gatt.connected); testBtn.disabled = busy;
+    var labBtn = $('lab');
+    if (labBtn) {
+      labBtn.hidden = testBtn.hidden; labBtn.disabled = busy;
+      Array.prototype.forEach.call(document.querySelectorAll('[data-lab]'), function (b) { b.disabled = busy || testBtn.hidden; });
+    }
     tell();
   }
   function progress(frac, text) {
@@ -784,6 +806,47 @@ export function hostScript(printer) {
     } catch (e) { progressOff(); say('Tes gagal: ' + e.message, 'is-off'); }
     busy = false; ready();
   });
+
+  /*
+   * "Tes kompres" (owner and admins, 2 Dec 2026): the same made-up label three ways -
+   * plain, zlib A, zlib B (src/print-lab.js) - each sent on its own press so the person
+   * can look at the paper between them, and power the printer off and on if one came out
+   * wrong. The bar shows what each cost on the link; nothing is recorded anywhere.
+   */
+  var labBtn = $('lab'), labPanel = $('lab-panel'), labOut = $('lab-out'), labSteps = null;
+  if (labBtn && labPanel) {
+    labBtn.addEventListener('click', function () {
+      labPanel.hidden = !labPanel.hidden;
+      labBtn.setAttribute('aria-expanded', labPanel.hidden ? 'false' : 'true');
+    });
+    Array.prototype.forEach.call(labPanel.querySelectorAll('[data-lab]'), function (b) {
+      b.addEventListener('click', async function () {
+        if (busy || !device) return;
+        busy = true; ready();
+        var key = b.getAttribute('data-lab');
+        try {
+          if (!labSteps) {
+            labOut.textContent = 'Menyiapkan label tes…';
+            var res = await fetch(HOST + '&lab=compress', { credentials: 'same-origin', cache: 'no-store' });
+            var out = await res.json();
+            if (!res.ok) throw new Error(out.error || ('HTTP ' + res.status));
+            labSteps = out.steps;
+          }
+          var step = labSteps.filter(function (s) { return s.key === key; })[0];
+          if (!step) throw new Error('langkah tes tidak dikenal');
+          await hold();
+          sessionChunk = 0;
+          tally = { bytes: 0, ms: 0, chunk: 0, steps: 0, acked: false };
+          await send(fromBase64(step.tspl), function (f) { progress(f, 'Tes ' + step.title + '…'); });
+          progressOff();
+          var line = step.title + ' terkirim · ' + (tally.bytes / 1024).toFixed(1) + ' KB · ' + (tally.ms / 1000).toFixed(1) + ' dtk · ' + tally.chunk + ' B/kirim';
+          labOut.textContent = line + ' · lihat kertasnya';
+          say(line, 'is-on');
+        } catch (e) { progressOff(); labOut.textContent = 'Gagal: ' + e.message; say('Tes gagal: ' + e.message, 'is-off'); }
+        busy = false; ready();
+      });
+    });
+  }
 
   /* ---- transfer ----
    *
