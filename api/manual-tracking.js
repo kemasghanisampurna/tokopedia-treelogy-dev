@@ -43,6 +43,20 @@ export async function readManualOrders(sinceIso) {
   return rows.map((r) => r.payload).filter(Boolean);
 }
 
+/** Waybills already on an order of another channel, as awb -> "shopify #14950". */
+export async function readTakenAwbs(awbs) {
+  const out = new Map();
+  for (let i = 0; i < awbs.length; i += 100) {
+    const rows = await selectAll('orders', {
+      select: 'channel,id,tracking',
+      channel: 'neq.manual',
+      tracking: `in.(${awbs.slice(i, i + 100).map((a) => `"${a.replace(/"/g, '')}"`).join(',')})`,
+    }, { timeout: 10_000, retries: 1 });
+    for (const r of rows) out.set(String(r.tracking).trim().toUpperCase(), `${r.channel} ${r.id}`);
+  }
+  return out;
+}
+
 export default async function handler(req, res) {
   const json = (status, body) => {
     res.statusCode = status;
@@ -69,6 +83,7 @@ export default async function handler(req, res) {
       by,
       dryRun,
       readOrders: readManualOrders,
+      readTaken: readTakenAwbs,
       save: (orders) => saveOrders(orders, { source: 'receipt-sales' }),
       readBack: ordersByIds,
     });

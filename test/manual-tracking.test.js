@@ -58,14 +58,23 @@ test('only typed-in sources that ship, alive and inside the window, can take a w
   assert.equal(planManualTracking([item()], [dp('RS-1', '081234567890', { source: 'RS' })], { now: NOW })[0].orderId, 'RS-1');
 });
 
-test('a buyer with two open parcels gets one waybill each, oldest first, and the name narrows a shared number', () => {
-  const orders = [dp('DP-NEW', '081234567890', { hoursAgo: 2 }), dp('DP-OLD', '081234567890', { hoursAgo: 30 })];
+test('a buyer with two open parcels gets one waybill each, newest first, and the name narrows a shared number', () => {
+  const orders = [dp('DP-NEW', '081234567890', { hoursAgo: 2 }), dp('DP-OLD', '081234567890', { hoursAgo: 28 * 24 })];
+  const [single] = planManualTracking([item()], orders, { now: NOW });
+  assert.equal(single.orderId, 'DP-NEW', 'a month-old open order is likelier forgotten than this label\'s');
   const plan = planManualTracking([item({ ref: 'a' }), item({ ref: 'b', awb: '11LP1794499838884' })], orders, { now: NOW });
-  assert.deepEqual(plan.map((p) => p.orderId), ['DP-OLD', 'DP-NEW']);
+  assert.deepEqual(plan.map((p) => p.orderId), ['DP-NEW', 'DP-OLD']);
   assert.match(plan[0].note, /2 order terbuka/);
 
   const family = [dp('DP-A', '081234567890', { hoursAgo: 30, customer: 'Budi Santoso' }), dp('DP-B', '081234567890', { hoursAgo: 2, customer: 'Yani Yani' })];
   assert.equal(planManualTracking([item({ name: 'IBU YANI' })], family, { now: NOW })[0].orderId, 'DP-B');
+});
+
+test('a waybill already on a Shopify parcel never lands on a WhatsApp order of the same number', () => {
+  const taken = new Map([['11LP1794499838883', 'shopify #14950']]);
+  const [v] = planManualTracking([item()], [dp('DP-1', '081234567890')], { now: NOW, taken });
+  assert.equal(v.outcome, 'not_found');
+  assert.match(v.note, /shopify #14950/);
 });
 
 test('unusable items are named, never guessed', () => {

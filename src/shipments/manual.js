@@ -61,16 +61,19 @@ export function cleanItem(raw) {
  * - A waybill already on an order is `already` - asking twice (a resend, a second blast)
  *   changes nothing and says so.
  * - Otherwise the open orders (to_ship, no waybill) of that phone number, inside the window.
- *   Several open orders for one number are narrowed by name, then the oldest takes the
- *   waybill - and each order takes at most one waybill per request, so a buyer with two
- *   parcels gets one each.
+ *   Several open orders for one number are narrowed by name, then the NEWEST takes the
+ *   waybill - a label is printed for this week's order, and an open one from a month ago
+ *   is far likelier forgotten than still waiting (DP-261105 vs DP-261202, 3 Dec 2026).
+ *   Each order takes at most one waybill per request, so a buyer with two parcels gets one each.
+ * - A waybill already on an order of another channel (a Shopify parcel) is never attached
+ *   to a WhatsApp order: `taken` lists those.
  * - A number with no open order is `not_found`, with what was seen instead.
  *
  * @param {object[]} items  cleaned items (cleanItem)
  * @param {object[]} orders stored typed-in orders (payloads)
  * @returns {object[]} one verdict per item, in order
  */
-export function planManualTracking(items, orders, { now = Date.now() } = {}) {
+export function planManualTracking(items, orders, { now = Date.now(), taken = new Map() } = {}) {
   const since = Math.floor(now / 1000) - MANUAL_WINDOW_DAYS * 86400;
   const ships = (orders ?? []).filter((o) => o?.channel === 'manual'
     && sourceShips(String(o.source ?? '').toUpperCase())
@@ -85,6 +88,8 @@ export function planManualTracking(items, orders, { now = Date.now() } = {}) {
 
     const holder = byAwb.get(item.awb);
     if (holder) return { ...base, outcome: 'already', orderId: holder.id, stage: holder.stage };
+    const elsewhere = taken.get(item.awb);
+    if (elsewhere) return { ...base, outcome: 'not_found', note: `resi ini milik pesanan ${elsewhere}` };
 
     const samePhone = ships.filter((o) => phoneForCourier(o.buyerPhone) === item.phone && Number(o.createdAt) >= since);
     let open = samePhone.filter((o) => OPEN_STAGES.has(o.stage) && !String(o.tracking ?? '').trim() && !claimed.has(o.id));
@@ -102,9 +107,9 @@ export function planManualTracking(items, orders, { now = Date.now() } = {}) {
     if (open.length > 1) {
       const named = open.filter((o) => namesAgree(item.name, o.customer || o.buyer));
       if (named.length > 0) open = named;
-      if (open.length > 1) note = `${open.length} order terbuka untuk nomor ini, dipasang ke yang paling lama`;
+      if (open.length > 1) note = `${open.length} order terbuka untuk nomor ini, dipasang ke yang terbaru`;
     }
-    const order = [...open].sort((a, b) => Number(a.createdAt) - Number(b.createdAt) || String(a.id).localeCompare(String(b.id)))[0];
+    const order = [...open].sort((a, b) => Number(b.createdAt) - Number(a.createdAt) || String(b.id).localeCompare(String(a.id)))[0];
     claimed.add(order.id);
     // The label is the parcel: its courier wins. A carrier name of the same courier is kept
     // as typed ("JNE" stays "JNE"); a different or empty one is replaced.
@@ -135,13 +140,15 @@ export async function attachManualTracking(rawItems, {
   by = 'receipt-sales',
   dryRun = false,
   readOrders,
+  readTaken = async () => new Map(),
   save,
   readBack,
 }) {
   const items = (rawItems ?? []).slice(0, MAX_ITEMS).map(cleanItem);
   const sinceIso = new Date(now - (MANUAL_WINDOW_DAYS + 7) * 86400_000).toISOString();
-  const orders = await readOrders(sinceIso);
-  const plan = planManualTracking(items, orders, { now });
+  const awbs = [...new Set(items.filter((i) => !i.error).map((i) => i.awb))];
+  const [orders, taken] = await Promise.all([readOrders(sinceIso), awbs.length ? readTaken(awbs) : new Map()]);
+  const plan = planManualTracking(items, orders, { now, taken });
 
   if (dryRun) {
     const results = plan.map(({ order, ...rest }) => rest);
