@@ -121,6 +121,7 @@ function harness({ shipments, fulfillments = {}, rows = new Map(), balance = 100
   const deps = {
     now: NOW,
     readShipments: async () => shipments.map((s) => ({ ...s })),
+    readManual: async () => [],
     readRows: async () => rows,
     saveRows: async (r) => { calls.saves += 1; for (const x of r) byKey.set(`${x.order_id}|${x.awb}`, x); return r.length; },
     readShopify: async (wanted) => {

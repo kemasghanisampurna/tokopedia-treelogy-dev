@@ -2,7 +2,8 @@ import { mapLimit } from '../omni.js';
 import { courierFor } from './couriers.js';
 import { trackWaybill, klikResiBalance, TRACK_PRICE } from './klikresi.js';
 import { readFulfillments, fulfillmentKey, isDeliveredOnShopify, markDelivered } from './shopify.js';
-import { readShopifyShipments, readTrackingRows, saveTrackingRows } from './store.js';
+import { readShopifyShipments, readManualShipments, readTrackingRows, saveTrackingRows } from './store.js';
+import { markManualDelivered } from './manual.js';
 
 /**
  * Once a day (19:00 WIB, treelogy-shipments.timer): where is every Shopify parcel, and has
@@ -72,6 +73,10 @@ export async function syncShipments({
   only = null,
   concurrency = 3,
   readShipments = readShopifyShipments,
+  // WhatsApp / resend parcels whose waybill came from Receipt Sales. No Shopify behind them:
+  // "delivered" is written onto our own order (stage delivered), again believed only on read-back.
+  readManual = readManualShipments,
+  markManual = markManualDelivered,
   readRows = readTrackingRows,
   saveRows = saveTrackingRows,
   readShopify = readFulfillments,
@@ -84,6 +89,7 @@ export async function syncShipments({
   const report = {
     window: sinceIso,
     shipments: 0,
+    manual: 0,
     skipped: { unknownCourier: 0, finished: 0, deliveredOnShopify: 0, noFulfillment: 0, tooFresh: 0, recentlyChecked: 0 },
     toTrack: 0,
     balance: null,
@@ -97,7 +103,9 @@ export async function syncShipments({
     dryRun,
   };
 
-  let shipments = await readShipments(sinceIso);
+  const manual = await readManual(sinceIso);
+  report.manual = manual.length;
+  let shipments = [...await readShipments(sinceIso), ...manual];
   if (only) shipments = shipments.filter((s) => s.awb === only || s.orderId === only);
   report.shipments = shipments.length;
 
@@ -119,12 +127,21 @@ export async function syncShipments({
     open.push({ s, prior });
   }
 
-  // 2. What Shopify already knows - free.
-  const fulfillments = open.length ? await readShopify(open.map(({ s }) => ({ gid: s.gid, awb: s.awb }))) : new Map();
+  // 2. What Shopify already knows - free. Typed-in parcels have no Shopify to ask: what
+  // stands in for a fulfillment is the moment the waybill was attached.
+  const fromShopify = open.filter(({ s }) => s.channel !== 'manual');
+  const fulfillments = fromShopify.length ? await readShopify(fromShopify.map(({ s }) => ({ gid: s.gid, awb: s.awb }))) : new Map();
   const toTrack = [];
   const toMark = [];
   for (const { s, prior } of open) {
-    const f = fulfillments.get(fulfillmentKey(s.gid, s.awb));
+    if (s.channel === 'manual' && s.stage === 'delivered') {
+      report.skipped.finished += 1;
+      put(s, prior, { shopify_status: 'DELIVERED', shopify_marked_at: prior?.shopify_marked_at ?? nowIso, shopify_error: '' });
+      continue;
+    }
+    const f = s.channel === 'manual'
+      ? { id: '', createdAt: s.shippedAt, displayStatus: s.stage ?? '' }
+      : fulfillments.get(fulfillmentKey(s.gid, s.awb));
     if (!f) {
       report.skipped.noFulfillment += 1;
       put(s, prior, { shopify_error: 'resi ini tidak ada di fulfillment Shopify order ini' });
@@ -204,9 +221,11 @@ export async function syncShipments({
   // 4. Tell Shopify, a few at a time, and believe only the read-back.
   await mapLimit(toMark, concurrency, async ({ s, prior, f }) => {
     const latest = out.get(`${s.orderId}|${s.awb}`) ?? prior;
-    const result = await mark(f.id, { happenedAt: latest.delivered_at, message: latest.last_message });
+    const result = s.channel === 'manual'
+      ? await markManual(s.orderId, { awb: s.awb, happenedAt: latest.delivered_at })
+      : await mark(f.id, { happenedAt: latest.delivered_at, message: latest.last_message });
     report.marked[result.outcome] += 1;
-    if (result.outcome !== 'confirmed') report.failures.push({ orderId: s.orderId, awb: s.awb, step: 'shopify', message: result.message });
+    if (result.outcome !== 'confirmed') report.failures.push({ orderId: s.orderId, awb: s.awb, step: s.channel === 'manual' ? 'pesanan' : 'shopify', message: result.message });
     put(s, latest, {
       shopify_fulfillment_id: f.id,
       shopify_status: result.outcome === 'confirmed' ? 'DELIVERED' : (f.displayStatus ?? ''),
@@ -239,6 +258,11 @@ export function shipmentsAlert(report, { day = new Date().toISOString().slice(0,
   if (shopify.length > 0) {
     lines.push(`⚠️ ${shopify.length} paket sudah sampai tapi Shopify belum menampilkan DELIVERED:`);
     for (const f of shopify.slice(0, 6)) lines.push(`• ${esc(f.orderId)} <code>${esc(f.awb)}</code> - ${esc(f.message).slice(0, 120)}`);
+  }
+  const own = report.failures.filter((f) => f.step === 'pesanan');
+  if (own.length > 0) {
+    lines.push(`⚠️ ${own.length} paket WhatsApp sudah sampai tapi pesanannya belum jadi Terkirim:`);
+    for (const f of own.slice(0, 6)) lines.push(`• ${esc(f.orderId)} <code>${esc(f.awb)}</code> - ${esc(f.message).slice(0, 120)}`);
   }
   const lacak = report.failures.filter((f) => f.step === 'lacak');
   if (lacak.length > 0) lines.push(`❗ ${lacak.length} resi gagal dilacak (bukan "belum ditemukan"): ${esc(lacak[0].message).slice(0, 120)}`);

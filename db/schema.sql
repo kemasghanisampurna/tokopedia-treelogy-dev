@@ -211,6 +211,10 @@ $$;
 -- sudah sampai; baris di sini adalah buktinya, dan shopify_marked_at mencatat kapan
 -- Shopify - dibaca balik, bukan diasumsikan - menunjukkan fulfillment-nya DELIVERED.
 --
+-- Baris channel 'manual' (order WhatsApp / kirim ulang, resinya dari Receipt Sales) memakai
+-- kolom shopify_* untuk penandaan pesanan kita sendiri jadi Terkirim (stage delivered) -
+-- tidak ada Shopify di belakangnya.
+--
 -- Terpisah dari orders karena ingest_orders mengganti payload pesanan setiap kali webhook
 -- atau sapuan membacanya; apa pun yang ditulis ke sana akan terhapus pada bacaan berikutnya.
 create table if not exists public.shipment_tracking (

@@ -40,6 +40,8 @@ const ROUTES = {
   '/api/deploy': './api/deploy.js',
   // Machine-to-machine, loopback only: the buyer-facing order editor on this VPS.
   '/api/internal/order-edit': './api/internal/order-edit.js',
+  // Machine-to-machine, bearer token: waybills for WhatsApp parcels from Receipt Sales (HR app).
+  '/api/manual-tracking': './api/manual-tracking.js',
 };
 
 const handlers = new Map();

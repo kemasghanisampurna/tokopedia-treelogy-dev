@@ -24,11 +24,36 @@ export async function readShopifyShipments(sinceIso) {
     .map((r) => ({ channel: 'shopify', orderId: r.id, gid: r.gid, awb: String(r.tracking).trim(), carrier: r.carrier ?? '', createdAt: r.created_at }));
 }
 
-/** Every stored journey first seen on or after `sinceIso`, keyed `${orderId}|${awb}`. */
+/**
+ * Typed-in parcels (WhatsApp / resend) that carry a waybill - attached from Receipt Sales
+ * (src/shipments/manual.js). `shippedAt` (epoch seconds) is when the waybill was attached,
+ * which plays the part a Shopify fulfillment's createdAt plays for the age rule.
+ */
+export async function readManualShipments(sinceIso) {
+  const rows = await selectAll('orders', {
+    select: 'id,created_at,tracking,carrier,stage,shipped_at:payload->>shippedAt',
+    channel: 'eq.manual',
+    tracking: 'neq.',
+    created_at: `gte.${sinceIso}`,
+    order: 'created_at.asc,id.asc',
+  });
+  return rows
+    .filter((r) => r.stage !== 'cancelled' && r.stage !== 'returned')
+    .map((r) => ({
+      channel: 'manual', orderId: r.id, gid: null, awb: String(r.tracking).trim(), carrier: r.carrier ?? '',
+      createdAt: r.created_at, stage: r.stage,
+      shippedAt: Number(r.shipped_at) > 0 ? new Date(Number(r.shipped_at) * 1000).toISOString() : r.created_at,
+    }));
+}
+
+/**
+ * Every stored journey first seen on or after `sinceIso`, keyed `${orderId}|${awb}`.
+ * Shopify ids (#14950) and typed-in codes (DP-...) never collide, so one key space serves both.
+ */
 export async function readTrackingRows(sinceIso) {
   const rows = await selectAll(TABLE, {
     select: '*',
-    channel: 'eq.shopify',
+    channel: 'in.(shopify,manual)',
     first_seen_at: `gte.${sinceIso}`,
   });
   return new Map(rows.map((r) => [`${r.order_id}|${r.awb}`, r]));

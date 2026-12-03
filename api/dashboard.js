@@ -1006,6 +1006,14 @@ export async function handleWrite(form, ip, user, csrf) {
     // having to open the activity log.
     const edited = {
       ...order,
+      // A waybill attached from Receipt Sales (src/shipments/manual.js) belongs to the parcel,
+      // not to the form: rebuilding the order from the form would erase it and put a parcel
+      // already on its way back on the shelf.
+      ...(before.tracking ? {
+        tracking: before.tracking, stage: before.stage, carrier: before.carrier,
+        shippedAt: before.shippedAt, trackingBy: before.trackingBy,
+        ...(before.deliveredAt ? { deliveredAt: before.deliveredAt } : {}),
+      } : {}),
       editedAt: Math.floor(Date.now() / 1000),
       editedBy: user.name || user.email,
       editedTimes: Number(before.editedTimes ?? 0) + 1,

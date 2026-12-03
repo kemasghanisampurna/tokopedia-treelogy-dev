@@ -96,7 +96,7 @@ Usage:
   npm run mekari:retry        Pesanan yang gagal masuk Jurnal & jadwal percobaannya (--now untuk paksa)
   npm run mekari:reconcile    Samakan ledger dengan isi Jurnal sebenarnya (butuh --yes)
   npm run finance:sync        Baca uang yang diterima dari marketplace (--all, --dry)
-  node bin/tts.mjs shipments:track  Lacak resi Shopify via Klik Resi, tandai DELIVERED di Shopify
+  node bin/tts.mjs shipments:track  Lacak resi Shopify + WhatsApp via Klik Resi, tandai DELIVERED/Terkirim
                               (--dry gratis: rencana & biaya; --limit=N; --only=<resi|#order>; --days=N)
   npm run mekari:settle       Lunasi faktur kanal online yang masih terbuka (butuh --yes)
   npm run mekari:recap        Bandingkan pesanan vs faktur per hari, seluruh korpus (mahal kuota)
@@ -1579,7 +1579,7 @@ async function cmdShipmentsTrack(config, args = []) {
   const r = await syncShipments({ dryRun, only, limit: num('limit') ?? Infinity, windowDays: num('days') ?? WINDOW_DAYS });
 
   const s = r.skipped;
-  console.log(`\n  ${r.shipments} order Shopify ber-resi sejak ${r.window.slice(0, 10)}`);
+  console.log(`\n  ${r.shipments} order ber-resi sejak ${r.window.slice(0, 10)} (${r.shipments - r.manual} Shopify, ${r.manual} WhatsApp/manual)`);
   console.log(`  dilewati: ${s.finished} sudah selesai · ${s.deliveredOnShopify} sudah DELIVERED di Shopify · ${s.tooFresh} baru dikirim · ${s.recentlyChecked} sudah dicek hari ini · ${s.noFulfillment} tanpa fulfillment · ${s.unknownCourier} kurir tak dikenal`);
   console.log(`  saldo Klik Resi ${r.balance === null ? '-' : rupiah(r.balance)} · perlu dicek ${r.toTrack}${r.unaffordable ? ` · ${warn(`${r.unaffordable} tak terbayar`)}` : ''}`);
   if (dryRun) {
