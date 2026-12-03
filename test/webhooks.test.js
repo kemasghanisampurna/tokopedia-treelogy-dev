@@ -99,6 +99,13 @@ test('only a retryable failure asks the platform to send again', () => {
   }
 });
 
+test('a push whose order is already stored is answered 200 even when the books fail', () => {
+  // Shopify drops a subscription after 8 failures in a row; ORDERS_UPDATED was lost that
+  // way while Jurnal refused every call, and address edits stopped reaching the dashboard.
+  assert.equal(statusFor({ status: 'failed', stored: true }), 200);
+  assert.equal(statusFor({ status: 'failed', stored: false }), 500);
+});
+
 test('every platform has its own path and the registration constants are the confirmed ones', () => {
   assert.deepEqual(Object.keys(WEBHOOK_PATHS).sort(), ['shopee', 'shopify', 'tiktok']);
   assert.equal(new Set(Object.values(WEBHOOK_PATHS)).size, 3, 'satu URL per platform');

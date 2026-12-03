@@ -88,7 +88,28 @@ async function handleVerifiedPush({ channel, id, gid = null, reason = 'push' }) 
   // sweep. One call per push is what realtime costs.
   const order = await readOrder({ channel, id, gid });
   if (!order) return { status: 'ignored', reason: 'pesanan tidak ditemukan di platform' };
-  await rememberOrder(order, { source: `webhook:${channel}` });
+  const saved = await rememberOrder(order, { source: `webhook:${channel}` });
+  const stored = !saved?.error;
+
+  // Once the order is in the database the push has done what only a push can do. What
+  // follows is bookkeeping, and the sweep retries that from the stored order anyway.
+  //
+  // A bookkeeping failure used to crash the push into a 500. From 28 Nov 2026 every
+  // Shopify push failed that way (first the Jurnal quota counter, then Mekari's 401), and
+  // Shopify deletes a subscription after 8 consecutive failures: ORDERS_UPDATED vanished,
+  // and an address corrected in the admin (#14946, 3 Dec) never reached the dashboard.
+  // `stored` is what lets statusFor answer 200 while still reporting the failure.
+  try {
+    const outcome = await afterStored(order, { channel, reason });
+    return stored ? { ...outcome, stored } : outcome;
+  } catch (error) {
+    if (!stored) throw error;
+    return { status: 'failed', stored, customId: customIdFor(order), error: `pesanan tersimpan, pembukuan gagal: ${error.message}` };
+  }
+}
+
+/** Everything a push does after the order is read and stored: alerts, stock, the books. */
+async function afterStored(order, { channel, reason }) {
 
   // A driver may already be on the way for this one. Raised here, before anything is
   // decided about accounting, because the useful window is minutes and whether the
@@ -227,4 +248,6 @@ async function handleVerifiedPush({ channel, id, gid = null, reason = 'push' }) 
 /** A Shopify order edited in the admin; the topic header is lower-case with a slash. */
 export const isOrderEdit = ({ channel, reason }) => channel === 'shopify' && /^orders\/edited$/i.test(String(reason ?? ''));
 
-export const statusFor = (outcome) => (outcome.status === 'failed' ? 500 : 200);
+// A failure after the order is stored is still a 200: a redelivery would only repeat the
+// failed bookkeeping, and enough non-2xx in a row makes the platform drop the subscription.
+export const statusFor = (outcome) => (outcome.status === 'failed' && !outcome.stored ? 500 : 200);
