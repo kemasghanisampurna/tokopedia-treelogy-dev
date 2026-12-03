@@ -3,6 +3,7 @@ import { ordersByIds } from './db/orders.js';
 import { loadAssignments } from './label-assign.js';
 import { printedLabels } from './shopify/label.js';
 import { shortagesInTurn, shortageText, needsFor } from './warehouse-reserve.js';
+import { withGifts } from './order-gifts.js';
 
 /**
  * Goods that are not on the shelf cannot be packed - so their label is not printed,
@@ -31,7 +32,8 @@ async function readTurn(keys) {
   const holding = Object.keys(assignments.orders ?? {}).filter((k) => !printed[k]);
   const wanted = [...new Set([...holding, ...keys])];
   const rows = wanted.length ? await ordersByIds(wanted.map(toRef)) : [];
-  const list = Array.isArray(rows) ? rows : rows?.orders ?? [];
+  // With their gifts: a gift is goods the packer must find on the shelf too.
+  const list = await withGifts(Array.isArray(rows) ? rows : rows?.orders ?? [], { strict: true });
   return { shelf, assignments, orders: list, printed };
 }
 

@@ -6,6 +6,7 @@ import { printedLabels } from './shopify/label.js';
 import { sourceShips } from './mekari/prefix.js';
 import { ordersInRange } from './db/orders.js';
 import { requestCatalogPublish } from './db/catalog.js';
+import { withGifts } from './order-gifts.js';
 
 /**
  * The first time each order's label came out of the printer, onto the order. Read from
@@ -58,6 +59,9 @@ const LEFT = new Set(['shipping', 'delivered', 'completed']);
  */
 export async function syncWarehouse(orders, { now = Date.now(), update = updateDoc, printed, arranged } = {}) {
   orders = await withPrintTimes(orders, printed);
+  // The shelf remembers what it counted, gifts included; an order read here without its
+  // gifts would look edited and put them back. Unreadable gifts stop the count instead.
+  orders = await withGifts(orders, { strict: true });
   void arranged;
   const ready = onPicklist();
   let moved = [];

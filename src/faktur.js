@@ -4,6 +4,7 @@ import { printableDeep } from './pdf-text.js';
 import { orderCode, customerNote } from './mekari/prefix.js';
 import { termDaysFor, isAutoPaid } from './mekari/sources.js';
 import { zoneForChannel } from './clock.js';
+import { giftLinesOf } from './gift-lines.js';
 
 /**
  * A sales invoice, in the shape the books already print.
@@ -106,7 +107,10 @@ function wrap(font, text, size, width, maxLines = 6) {
 export function fakturLines(order) {
   const priced = order.finance?.lines?.length ? order.finance.lines : null;
   const rows = priced ?? (order.lines ?? []).map((l) => ({ ...l, unitPrice: undefined, unitDiscount: 0 }));
-  return rows.map((line) => {
+  // A gift added on the dashboard goes in the box, so the buyer's invoice names it - at
+  // nothing, which is what it cost them; the totals do not move.
+  const gifts = giftLinesOf(order).map((g) => ({ name: `${[g.name, g.variant].filter(Boolean).join(' ')} (Hadiah)`, qty: g.qty, unitPrice: 0, unitDiscount: 0 }));
+  return [...rows, ...gifts].map((line) => {
     const qty = Number(line.qty) || 0;
     const unitPrice = Number(line.unitPrice) || 0;
     const unitDiscount = Number(line.unitDiscount) || 0;

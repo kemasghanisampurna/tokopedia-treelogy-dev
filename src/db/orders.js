@@ -44,8 +44,11 @@ const iso = (epochSeconds) => new Date(epochSeconds * 1000).toISOString();
  */
 function enrich(order, fetchedAt) {
   const lines = order.finance?.lines ?? [];
+  // Gifts are laid over orders as they are read (src/order-gifts.js); the store document is
+  // their only home, so a copy never rides into the table.
+  const { gifts: _gifts, ...plain } = order;
   return {
-    ...order,
+    ...plain,
     fetchedAt,
     finance: order.finance
       ? {

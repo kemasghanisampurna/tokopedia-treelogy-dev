@@ -3,6 +3,7 @@ import { isSupabaseConfigured } from './db/client.js';
 import { fetchOrdersByIds } from './omni.js';
 import { loadShopeeRecipients, applyShopeeRecipients } from './shopee/recipient.js';
 import { loadReceived, applyReceived } from './received.js';
+import { withGifts, loadGifts } from './order-gifts.js';
 
 /**
  * The orders behind a selection, as fast as they can honestly be had.
@@ -31,11 +32,12 @@ export async function ordersForPrinting(selection, {
   hasDatabase = isSupabaseConfigured,
   readRecipients = loadShopeeRecipients,
   readReceived = loadReceived,
+  readGifts = loadGifts,
 } = {}) {
-  const named = async (orders) => applyReceived(
+  const named = async (orders) => withGifts(applyReceived(
     applyShopeeRecipients(orders, await readRecipients().catch(() => null)),
     await readReceived(orders).catch(() => null),
-  );
+  ), { read: readGifts });
   const wanted = selection
     .map(({ channel, id }) => ({ channel: String(channel ?? ''), id: String(id ?? '') }))
     .filter((row) => row.channel && row.id);

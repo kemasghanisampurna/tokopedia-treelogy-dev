@@ -20,6 +20,8 @@ import { assignmentFor, mayPrint, printedStill } from './label-assign.js';
 import { shortagesFor, shortageText, needsFor } from './warehouse-reserve.js';
 import { boardGoods } from './label-board.js';
 import { packList } from './pack-list.js';
+import { goodsLinesOf, giftLinesOf, GIFT_CHANNELS } from './gift-lines.js';
+import { giftEligibility } from './order-gifts.js';
 import { phoneForCourier } from './phone.js';
 import { assetHead } from './assets.js';
 
@@ -104,6 +106,7 @@ icon.bowl = '<path d="M3 11h18a9 9 0 0 1-5.5 8.3V20a.75.75 0 0 1-.75.75h-5.5A.75
 icon.crate = '<path d="M3.5 9.5h17v9.25a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5V9.5Z"/><path d="M2.75 5.25A1.5 1.5 0 0 1 4.25 3.75h15.5a1.5 1.5 0 0 1 1.5 1.5V9.5H2.75V5.25Z"/><path d="M9.5 13.5h5"/>';
 icon.pouch = '<path d="M7.5 7.5c-2 2.25-3.25 5-3.25 7.75 0 3.5 2.5 5 7.75 5s7.75-1.5 7.75-5c0-2.75-1.25-5.5-3.25-7.75"/><path d="M6.75 7.5h10.5M8 7.5 6.75 3.75h10.5L16 7.5"/>';
 icon.arrow = '<path d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"/>';
+icon.gift = '<path d="M21 11.25v8.25a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 1 0 9.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1 1 14.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"/>';
 icon.user = '<circle cx="12" cy="8" r="3.75"/><path d="M5.25 20.25a6.75 6.75 0 0 1 13.5 0"/>';
 icon.info = '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.75h.01"/>';
 icon.export = '<path d="M12 15V3m0 0L8.5 6.5M12 3l3.5 3.5M20.25 14.25v4.5a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5v-4.5"/>';
@@ -405,11 +408,12 @@ function row(order, index) {
       ? '<span class="await">menunggu</span>'
       : '<span class="dim">&mdash;</span>';
   return `<tr class="row" tabindex="0" role="button" aria-label="Rincian pesanan ${escape(order.id)}"
-    data-detail="od-${index}" data-channel="${order.channel}" data-stage="${order.stage}">
+    data-detail="od-${index}" data-key="${escape(`${order.channel}:${order.id}`)}" data-channel="${order.channel}" data-stage="${order.stage}">
     <td>${channelTag(order)}</td>
     <td class="mono nowrap">${escape(order.id)}</td>
     <td class="nowrap dim">${escape(dateTime(order.createdAt, order.channel))}</td>
-    <td>${escape(order.buyer) || '<span class="dim">&mdash;</span>'}</td>
+    <td>${escape(order.buyer) || '<span class="dim">&mdash;</span>'}${order.gifts?.length
+      ? `<span class="gift-mark" title="${escape(`Hadiah: ${giftLinesOf(order).map((g) => `${g.qty}× ${[g.name, g.variant].filter(Boolean).join(' ')}`).join(', ')}`)}">${svg('gift')}<span class="visually-hidden">Ada hadiah</span></span>` : ''}</td>
     <td class="num mono">${orderWorth(order)}</td>
     <td><span class="pill pill--${stage.tone}">${escape(stage.label)}</span></td>
     <td class="nowrap dim">${escape(order.carrier) || '&mdash;'}</td>
@@ -514,13 +518,110 @@ function discountDetail(applied, discounted) {
 }
 
 /**
+ * The order's gifts, in its popup: what is going into the box besides what was bought,
+ * and - while the parcel is still to be packed - the way to add one. The picker itself is
+ * one template for the whole page (giftPicker); this only says which order it is for.
+ * Nothing here is trusted by the write: it reads the order, the ledgers and the shelf again.
+ */
+function giftSection(order, index, { csrf, back, ctx }) {
+  if (!GIFT_CHANNELS.has(order.channel)) return '';
+  const gifts = giftLinesOf(order);
+  const verdict = ctx ? giftEligibility(order, ctx) : { ok: false, text: '' };
+  const open = Boolean(ctx && csrf && verdict.ok);
+  if (!open && !gifts.length) return '';
+  const key = `${order.channel}:${order.id}`;
+  const units = gifts.reduce((n, g) => n + g.qty, 0);
+  const label = (g) => [g.name, g.variant].filter(Boolean).join(' ');
+  const pic = (sku) => ctx?.bySku?.get(sku)?.img ?? '';
+  const item = (g) => `<li class="gf__i">
+      <span class="gf__img">${pic(g.sku) ? `<img src="${escape(pic(g.sku))}" alt="" width="40" height="40" loading="lazy" decoding="async">` : svg('gift')}</span>
+      <span class="gf__n"><b>${escape(g.name)}</b>${g.variant ? `<small>${escape(g.variant)}</small>` : ''}</span>
+      <span class="gf__q mono">&times;${escape(String(g.qty))}</span>
+      ${open ? `<form class="gf__rm" method="post" data-confirm-text="${escape(`Lepas hadiah ${g.qty}× ${label(g)} dari ${order.id}? Stoknya kembali tersedia.`)}">
+        <input type="hidden" name="csrf" value="${escape(csrf)}">
+        <input type="hidden" name="action" value="gift_remove">
+        <input type="hidden" name="channel" value="${escape(order.channel)}">
+        <input type="hidden" name="order" value="${escape(order.id)}">
+        <input type="hidden" name="sku" value="${escape(g.sku)}">
+        <input type="hidden" name="token" value="${escape(`${ctx.token}-r${index}-${g.sku}`.replace(/[^a-z0-9-]/gi, '').toLowerCase().slice(0, 64))}">
+        <input type="hidden" name="view" value="orders">
+        <input type="hidden" name="back" value="${escape(back)}">
+        <button class="gf__x um__act--bad" type="submit" aria-label="Lepas hadiah ${escape(label(g))}" title="Lepas hadiah">${svg('x')}</button>
+      </form>` : ''}
+    </li>`;
+  return `<section class="gf${gifts.length ? ' gf--has' : ''}" aria-label="Hadiah untuk pesanan ${escape(order.id)}">
+    <header class="gf__h">
+      <span class="gf__ico" aria-hidden="true">${svg('gift')}</span>
+      <span class="gf__t"><b>Hadiah</b><small>Masuk ke paket &middot; tagihan pembeli tidak berubah</small></span>
+      ${units ? `<span class="gf__count mono">${escape(String(units))} item</span>` : ''}
+    </header>
+    ${gifts.length ? `<ul class="gf__list">${gifts.map(item).join('')}</ul>` : ''}
+    ${open
+      ? `<button class="gf__add" type="button" data-gift-open data-channel="${escape(order.channel)}" data-order="${escape(order.id)}" data-key="${escape(key)}" data-back="${escape(back)}" data-token="${escape(`${ctx.token}-a${index}`)}" aria-expanded="false">
+          ${svg('plus')}<span>${gifts.length ? 'Tambah hadiah lain' : 'Tambah produk sebagai hadiah'}</span></button>
+        <div class="gf__slot" data-gift-slot></div>`
+      : `<p class="gf__lock">${svg('lock')}<span>${escape(verdict.text || 'Hadiah tidak bisa diubah lagi')}</span></p>`}
+  </section>`;
+}
+
+/**
+ * The product picker, once per page: every product the shelf can measure, with what it can
+ * still give. A product with nothing left is shown, greyed and unselectable, so "why is
+ * the pouch not there" answers itself. Opened inside an order's popup by giftSection.
+ */
+function giftPicker(ctx, csrf) {
+  if (!ctx || !csrf || !ctx.catalog?.length) return '';
+  const tone = (n) => (n <= 0 ? 'out' : n <= 5 ? 'low' : 'ok');
+  const cards = ctx.catalog.map((p) => {
+    const label = [p.name, p.variant].filter(Boolean).join(' ');
+    const out = p.available <= 0;
+    return `<label class="gp__card${out ? ' is-out' : ''}" data-find="${escape(`${label} ${p.sku}`.toLowerCase())}"${out ? ' aria-disabled="true"' : ''}>
+      <input class="gp__radio" type="radio" name="sku" value="${escape(p.sku)}" required${out ? ' disabled' : ''} data-avail="${escape(String(Math.max(0, p.available)))}" data-label="${escape(label)}">
+      <span class="gp__img">${p.img ? `<img src="${escape(p.img)}" alt="" width="56" height="56" loading="lazy" decoding="async">` : svg('cube')}</span>
+      <span class="gp__name"><b>${escape(p.name)}</b>${p.variant ? `<small>${escape(p.variant)}</small>` : ''}</span>
+      <span class="gp__stock gp__stock--${tone(p.available)}">${out ? 'Stok habis' : `Tersedia <b class="mono">${escape(String(p.available))}</b>`}</span>
+      ${p.gift ? '<span class="gp__tag">Free gift</span>' : ''}
+      <span class="gp__tick" aria-hidden="true">${svg('check')}</span>
+    </label>`;
+  }).join('');
+  const minus = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>';
+  return `<template id="gift-picker">
+    <form class="gp" method="post" data-gift-form data-confirm-text="Tambahkan hadiah ini ke pesanan?">
+      <input type="hidden" name="csrf" value="${escape(csrf)}">
+      <input type="hidden" name="action" value="gift_add">
+      <input type="hidden" name="channel" value="" data-gp-channel>
+      <input type="hidden" name="order" value="" data-gp-order>
+      <input type="hidden" name="token" value="${escape(ctx.token)}">
+      <input type="hidden" name="view" value="orders">
+      <input type="hidden" name="back" value="" data-gp-back>
+      <div class="gp__bar">
+        <label class="gp__search">${svg('search')}<input type="search" placeholder="Cari produk..." autocomplete="off" aria-label="Cari produk untuk hadiah" data-gp-q></label>
+        <button class="gp__only" type="button" aria-pressed="false" data-gp-only>Hanya yang tersedia</button>
+      </div>
+      <div class="gp__grid" role="radiogroup" aria-label="Pilih produk hadiah">${cards}</div>
+      <p class="gp__none" hidden>Tidak ada produk yang cocok.</p>
+      <div class="gp__foot">
+        <p class="gp__sel" data-gp-sel aria-live="polite">Pilih satu produk di atas.</p>
+        <div class="sw__step gp__step">
+          <button class="sw__s" type="button" data-gp-step="-1" aria-label="Kurangi jumlah">${minus}</button>
+          <input class="sw__q mono" name="qty" type="number" min="1" max="20" step="1" value="1" inputmode="numeric" required aria-label="Jumlah hadiah" data-gp-qty>
+          <button class="sw__s" type="button" data-gp-step="1" aria-label="Tambah jumlah">${svg('plus')}</button>
+        </div>
+        <button class="gp__go" type="submit" disabled data-gp-go>${svg('gift')}<span>Tambahkan hadiah</span></button>
+      </div>
+      <p class="gp__hint">${svg('info')}<span>Stok tersedia = di rak dikurangi pesanan yang belum dicetak. Produk yang habis tidak bisa dipilih, dan stok diperiksa lagi saat disimpan.</span></p>
+    </form>
+  </template>`;
+}
+
+/**
  * Everything known about one order, as the popup shows it.
  *
  * Rendered with the list rather than fetched on click: the page already holds the whole
  * order, so opening it costs nothing and works with the network off. Escaping happens
  * here, once, which is why the dialog copies markup instead of parsing a data attribute.
  */
-export function orderDetail(order, index, { csrf = null, back = '' } = {}) {
+export function orderDetail(order, index, { csrf = null, back = '', gifts = null } = {}) {
   const stage = STAGE_META[order.stage];
   const lines = order.finance?.lines?.length ? order.finance.lines : (order.lines ?? []);
   const units = lines.reduce((n, l) => n + (Number(l.qty) || 0), 0);
@@ -584,6 +685,8 @@ export function orderDetail(order, index, { csrf = null, back = '' } = {}) {
       <thead><tr><th>Produk</th><th class="num">Qty</th>${priced ? '<th class="num">Harga</th><th class="num">Subtotal</th>' : ''}</tr></thead>
       <tbody>${items}</tbody>
     </table>` : ''}
+
+    ${giftSection(order, index, { csrf, back, ctx: gifts })}
 
     ${discountDetail(applied, discounted)}
 
@@ -1311,7 +1414,9 @@ ${script}
  */
 export function renderDashboard({
   orders, summary, errors, range, truncated = [], maxPerPlatform, shopeeShop, generatedAt,
-  filter = {}, paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null, flash = null, csrf = null, swap = null }) {
+  filter = {}, paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null, flash = null, csrf = null, swap = null, gifts = null }) {
+  // The popup's picture of each gift comes from the same catalogue the picker shows.
+  const giftCtx = gifts ? { ...gifts, bySku: new Map((gifts.catalog ?? []).map((p) => [p.sku, p])) } : null;
   const { all, byChannel } = summary;
   const inTransit = all.stages.shipping;
   const channel = CHANNELS[filter.channel] || filter.channel === MANUAL_CHANNEL.id ? filter.channel : 'all';
@@ -1397,7 +1502,8 @@ ${orders.fuzzy ? `<div class="alert alert--soft fz" role="status">${svg('search'
         <tbody id="rows">${paged.items.map((o, i) => row(o, i)).join('')}</tbody>
       </table>` : '<p class="empty">Tidak ada pesanan yang cocok dengan filter.</p>'}
     </div>
-    <div id="od-store" hidden>${paged.items.map((o, i) => orderDetail(o, i, { csrf, back: baseQuery })).join('')}</div>
+    <div id="od-store" hidden>${paged.items.map((o, i) => orderDetail(o, i, { csrf, back: baseQuery, gifts: giftCtx })).join('')}</div>
+    ${giftPicker(giftCtx, csrf)}
     <dialog class="od" id="od">
       <button class="od__x" type="button" id="od-close" aria-label="Tutup">${svg('x')}</button>
       <div id="od-body"></div>
@@ -1918,6 +2024,126 @@ a.od__sync__b{text-decoration:none}
 .od__total{margin-left:auto; text-align:right}
 .od__total dd{font-size:1.15rem}
 @media (max-width:640px){ .od{width:calc(100vw - 1rem)} .od>div{padding:1.1rem} }
+/* --- gifts: what goes into the box besides what was bought --- */
+.gift-mark{display:inline-grid; place-items:center; width:22px; height:22px; margin-left:.45rem; vertical-align:-5px;
+  border-radius:7px; color:var(--warn); background:color-mix(in srgb,var(--warn) 14%,transparent);
+  border:1px solid color-mix(in srgb,var(--warn) 30%,transparent)}
+.gift-mark .ico{width:13px; height:13px}
+.od:has(.gp){width:min(42rem,calc(100vw - 2rem))}
+.gf{--gold:var(--warn); position:relative; margin:0 0 1rem; padding:.85rem .9rem .9rem; border-radius:16px;
+  border:1px solid color-mix(in srgb,var(--gold) 26%,var(--line));
+  background:linear-gradient(160deg,color-mix(in srgb,var(--gold) 9%,var(--panel-2)) 0%,var(--panel-2) 55%)}
+.gf__h{display:flex; align-items:center; gap:.7rem}
+.gf__ico{flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:11px; color:var(--gold);
+  background:color-mix(in srgb,var(--gold) 16%,transparent); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--gold) 34%,transparent)}
+.gf__ico .ico{width:19px; height:19px}
+.gf__t{display:grid; gap:.1rem; min-width:0}
+.gf__t b{font-size:.92rem; font-weight:600; letter-spacing:-.005em}
+.gf__t small{font-size:.74rem; color:var(--muted)}
+.gf__count{margin-left:auto; flex:none; white-space:nowrap; padding:.2rem .6rem; border-radius:999px; font-size:.74rem; font-weight:600; color:var(--gold);
+  background:color-mix(in srgb,var(--gold) 14%,transparent)}
+.gf__list{list-style:none; margin:.75rem 0 0; padding:0; display:grid; gap:.4rem}
+.gf__i{display:grid; grid-template-columns:40px minmax(0,1fr) auto auto; align-items:center; gap:.7rem;
+  padding:.45rem .5rem .45rem .45rem; border-radius:12px; background:var(--panel); border:1px solid var(--line);
+  animation:gfIn 220ms var(--ease-out) both}
+.gf__img{display:grid; place-items:center; width:40px; height:40px; border-radius:10px; overflow:hidden; color:var(--dim);
+  background:color-mix(in srgb,var(--fg) 6%,transparent)}
+.gf__img img{width:100%; height:100%; object-fit:cover}
+.gf__img .ico{width:18px; height:18px}
+.gf__n{display:grid; min-width:0; line-height:1.3}
+.gf__n b{font-size:.86rem; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.gf__n small{font-size:.74rem; color:var(--muted)}
+.gf__q{font-size:.95rem; font-weight:600; color:var(--fg)}
+.gf__rm{margin:0}
+.gf__x{display:grid; place-items:center; width:44px; height:44px; margin:-.2rem -.2rem -.2rem 0; padding:0; border:0; border-radius:10px;
+  background:transparent; color:var(--dim); cursor:pointer; transition:color var(--t-fast) var(--ease-out),background var(--t-fast) var(--ease-out)}
+.gf__x .ico{width:16px; height:16px}
+.gf__x:hover{color:var(--bad); background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.gf__x:focus-visible{outline:2px solid var(--bad); outline-offset:-2px}
+.gf__add{display:flex; align-items:center; justify-content:center; gap:.5rem; width:100%; min-height:46px; margin-top:.75rem;
+  padding:.55rem 1rem; border-radius:12px; font:inherit; font-size:.88rem; font-weight:600; cursor:pointer;
+  color:var(--gold); background:transparent; border:1.5px dashed color-mix(in srgb,var(--gold) 55%,transparent);
+  transition:background var(--t-fast) var(--ease-out),border-color var(--t-fast) var(--ease-out),color var(--t-fast) var(--ease-out)}
+.gf__add .ico{width:17px; height:17px; transition:transform var(--t-base,200ms) var(--ease-out)}
+.gf__add:hover{background:color-mix(in srgb,var(--gold) 10%,transparent); border-style:solid}
+.gf__add:focus-visible{outline:2px solid var(--gold); outline-offset:2px}
+.gf__add[aria-expanded="true"]{color:var(--muted); border-color:var(--line); border-style:solid}
+.gf__add[aria-expanded="true"] .ico{transform:rotate(45deg)}
+.gf__lock{display:flex; align-items:center; gap:.45rem; margin:.7rem 0 0; font-size:.78rem; color:var(--muted)}
+.gf__lock .ico{flex:none; width:14px; height:14px}
+@keyframes gfIn{from{opacity:0; transform:translateY(6px)} to{opacity:1; transform:none}}
+
+.gp{margin-top:.75rem; padding-top:.75rem; border-top:1px solid color-mix(in srgb,var(--gold) 20%,var(--line)); animation:gfIn 240ms var(--ease-out) both}
+.gp__bar{display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
+.gp__search{flex:1 1 12rem; display:flex; align-items:center; gap:.5rem; min-height:44px; padding:0 .8rem; border-radius:12px;
+  border:1px solid var(--line); background:var(--panel); color:var(--dim); transition:border-color var(--t-fast) var(--ease-out)}
+.gp__search:focus-within{border-color:var(--brand)}
+.gp__search .ico{flex:none; width:16px; height:16px}
+.gp__search input{flex:1; min-width:0; height:42px; border:0; outline:0; background:transparent; color:var(--fg); font:inherit; font-size:.88rem}
+.gp__only{min-height:44px; padding:0 .9rem; border-radius:12px; font:inherit; font-size:.8rem; font-weight:500; cursor:pointer;
+  color:var(--muted); background:var(--panel); border:1px solid var(--line); transition:color var(--t-fast),border-color var(--t-fast),background var(--t-fast)}
+.gp__only:hover{color:var(--fg)}
+.gp__only[aria-pressed="true"]{color:var(--brand); border-color:var(--brand); background:color-mix(in srgb,var(--brand) 12%,transparent)}
+.gp__only:focus-visible{outline:2px solid var(--brand); outline-offset:2px}
+.gp__grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(9.25rem,1fr)); gap:.55rem; margin-top:.65rem;
+  max-height:min(19rem,42vh); overflow:auto; padding:2px; overscroll-behavior:contain}
+.gp__card{position:relative; display:grid; grid-template-rows:auto auto 1fr; gap:.45rem; padding:.6rem; border-radius:14px; cursor:pointer;
+  background:var(--panel); border:1px solid var(--line);
+  transition:border-color var(--t-fast) var(--ease-out),background var(--t-fast) var(--ease-out),box-shadow var(--t-fast) var(--ease-out)}
+.gp__card:hover{border-color:color-mix(in srgb,var(--brand) 60%,var(--line))}
+.gp__radio{position:absolute; opacity:0; width:1px; height:1px; pointer-events:none}
+.gp__card:has(.gp__radio:focus-visible){outline:2px solid var(--brand); outline-offset:2px}
+.gp__card:has(.gp__radio:checked){border-color:var(--brand); background:color-mix(in srgb,var(--brand) 11%,var(--panel));
+  box-shadow:0 0 0 1px var(--brand), 0 14px 28px -20px color-mix(in srgb,var(--brand) 90%,transparent)}
+.gp__img{display:grid; place-items:center; aspect-ratio:4/3; width:100%; max-height:5.25rem; border-radius:10px; overflow:hidden; color:var(--dim);
+  background:color-mix(in srgb,var(--fg) 5%,transparent)}
+.gp__img img{width:100%; height:100%; object-fit:cover}
+.gp__img .ico{width:26px; height:26px}
+.gp__name{display:grid; gap:.05rem; min-width:0; line-height:1.28}
+.gp__name b{font-size:.82rem; font-weight:600; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden}
+.gp__name small{font-size:.72rem; color:var(--muted)}
+.gp__stock{align-self:end; justify-self:start; display:inline-flex; align-items:center; gap:.3rem; padding:.18rem .5rem; border-radius:999px; font-size:.7rem; font-weight:500}
+.gp__stock b{font-weight:700}
+.gp__stock::before{content:""; width:6px; height:6px; border-radius:50%; background:currentColor}
+.gp__stock--ok{color:var(--good); background:color-mix(in srgb,var(--good) 13%,transparent)}
+.gp__stock--low{color:var(--warn); background:color-mix(in srgb,var(--warn) 14%,transparent)}
+.gp__stock--out{color:var(--bad); background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.gp__tag{position:absolute; top:.95rem; left:.95rem; padding:.12rem .45rem; border-radius:6px; font-size:.62rem; font-weight:700; letter-spacing:.04em;
+  text-transform:uppercase; color:#1E2A27; background:var(--warn)}
+.gp__tick{position:absolute; top:.95rem; right:.95rem; display:grid; place-items:center; width:24px; height:24px; border-radius:50%;
+  color:var(--bg); background:var(--brand); opacity:0; transform:scale(.6); transition:opacity var(--t-fast) var(--ease-out),transform var(--t-fast) var(--ease-out)}
+.gp__tick .ico{width:14px; height:14px; stroke-width:2.4}
+.gp__card:has(.gp__radio:checked) .gp__tick{opacity:1; transform:none}
+.gp__card.is-out{cursor:not-allowed; opacity:.5}
+.gp__card.is-out:hover{border-color:var(--line)}
+.gp__card.is-out .gp__img img{filter:grayscale(1)}
+.gp__card[hidden]{display:none}
+.gp__none{margin:.8rem 0 0; font-size:.84rem; color:var(--muted); text-align:center}
+.gp__foot{position:relative; display:flex; align-items:center; gap:.6rem; flex-wrap:wrap; margin:.75rem -.9rem 0; padding:.75rem .9rem;
+  border-top:1px solid var(--line); background:var(--panel-2); border-radius:0 0 16px 16px}
+.gp__sel{flex:1 1 11rem; margin:0; min-width:0; font-size:.82rem; line-height:1.4; color:var(--muted)}
+.gp__sel b{color:var(--fg); font-weight:600}
+.gp__sel .gp__left{display:block; font-size:.74rem}
+.gp__sel .is-short{color:var(--bad)}
+.gp__step{flex:none}
+.gp__go{display:inline-flex; align-items:center; justify-content:center; gap:.45rem; min-height:46px; padding:.55rem 1.2rem; border-radius:999px; cursor:pointer;
+  font:inherit; font-size:.88rem; font-weight:600; color:#fff; border:1px solid transparent;
+  background:linear-gradient(155deg,var(--cta-a),var(--cta-b));
+  box-shadow:0 1px 0 rgba(255,255,255,.14) inset, 0 12px 26px -14px color-mix(in srgb,var(--cta-a) 85%,transparent);
+  transition:filter var(--t-fast) var(--ease-out),opacity var(--t-fast) var(--ease-out)}
+.gp__go .ico{width:17px; height:17px}
+.gp__go:hover:not(:disabled){filter:brightness(1.08)}
+.gp__go:focus-visible{outline:2px solid var(--brand); outline-offset:2px}
+.gp__go:disabled{opacity:.45; cursor:not-allowed; box-shadow:none}
+.gp__hint{display:flex; gap:.45rem; margin:.65rem 0 0; font-size:.74rem; line-height:1.45; color:var(--dim)}
+.gp__hint .ico{flex:none; width:14px; height:14px; margin-top:.1rem}
+@media (max-width:30rem){
+  .gp__grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .gp__go{flex:1}
+  .gp__search input{font-size:16px}
+  .gf__i{grid-template-columns:36px minmax(0,1fr) auto auto}
+}
+@media (prefers-reduced-motion:reduce){.gf__i,.gp{animation:none} .gp__tick,.gf__add .ico{transition:none}}
 `;
 
 const ORDER_DETAIL_SCRIPT = `
@@ -1985,6 +2211,120 @@ const ORDER_DETAIL_SCRIPT = `
       window.setTimeout(function () { go.disabled = true; go.querySelector('span').textContent = 'Menyimpan…'; }, 0);
     });
   }
+  /*
+   * Gifts. The picker is one template for the page; "Tambah hadiah" drops a copy into this
+   * order's popup, says which order it is for, and keeps the button honest: nothing can
+   * be sent until a product the shelf can still give is chosen, and never more of it than
+   * the shelf has. The server measures the shelf again when it is saved.
+   */
+  var giftTpl = document.getElementById('gift-picker');
+  var countText = function (n) { return Number(n).toLocaleString('id-ID'); };
+  function giftForm(slot) { return slot.querySelector('[data-gift-form]'); }
+  function giftSync(form) {
+    var picked = form.querySelector('.gp__radio:checked');
+    var qty = form.querySelector('[data-gp-qty]');
+    var go = form.querySelector('[data-gp-go]');
+    var sel = form.querySelector('[data-gp-sel]');
+    if (!picked) {
+      go.disabled = true;
+      sel.textContent = 'Pilih satu produk di atas.';
+      form.dataset.confirmText = '';
+      return;
+    }
+    var avail = Number(picked.dataset.avail) || 0;
+    var cap = Math.max(1, Math.min(20, avail));
+    qty.max = String(cap);
+    var n = parseInt(qty.value, 10);
+    if (!(n >= 1)) n = 1;
+    if (n > cap) n = cap;
+    if (String(n) !== qty.value) qty.value = String(n);
+    var left = avail - n;
+    sel.innerHTML = '';
+    var b = document.createElement('b');
+    b.textContent = n + '× ' + picked.dataset.label;
+    sel.appendChild(b);
+    var rest = document.createElement('span');
+    rest.className = 'gp__left' + (left < 0 ? ' is-short' : '');
+    rest.textContent = 'Stok tersedia ' + countText(avail) + ' → sisa ' + countText(Math.max(0, left));
+    sel.appendChild(rest);
+    go.disabled = avail < 1 || n > avail;
+    form.dataset.confirmText = 'Tambahkan ' + n + '× ' + picked.dataset.label + ' sebagai hadiah untuk pesanan '
+      + form.querySelector('[data-gp-order]').value + '? Ikut dikemas dan mengurangi stok gudang (tersedia ' + countText(avail) + ' → ' + countText(Math.max(0, left)) + ').';
+  }
+  function giftFilter(form) {
+    var q = (form.querySelector('[data-gp-q]').value || '').trim().toLowerCase();
+    var only = form.querySelector('[data-gp-only]').getAttribute('aria-pressed') === 'true';
+    var shown = 0;
+    form.querySelectorAll('.gp__card').forEach(function (card) {
+      var hide = (q && card.dataset.find.indexOf(q) < 0) || (only && card.classList.contains('is-out'));
+      card.hidden = Boolean(hide);
+      if (!hide) shown += 1;
+    });
+    form.querySelector('.gp__none').hidden = shown > 0;
+  }
+  body.addEventListener('click', function (e) {
+    var opener = e.target.closest('[data-gift-open]');
+    if (opener && giftTpl) {
+      var slot = opener.parentNode.querySelector('[data-gift-slot]');
+      var form = giftForm(slot);
+      if (form) {
+        var shut = opener.getAttribute('aria-expanded') === 'true';
+        form.hidden = shut;
+        opener.setAttribute('aria-expanded', shut ? 'false' : 'true');
+        if (!shut) form.querySelector('[data-gp-q]').focus();
+        return;
+      }
+      slot.appendChild(giftTpl.content.cloneNode(true));
+      form = giftForm(slot);
+      form.querySelector('[data-gp-channel]').value = opener.dataset.channel;
+      form.querySelector('[data-gp-order]').value = opener.dataset.order;
+      form.querySelector('[data-gp-back]').value = opener.dataset.back || '';
+      form.querySelector('input[name="token"]').value = opener.dataset.token;
+      opener.setAttribute('aria-expanded', 'true');
+      giftSync(form);
+      var search = form.querySelector('[data-gp-q]');
+      // A phone keyboard would cover the picker it is meant to filter.
+      if (window.matchMedia && window.matchMedia('(pointer:fine)').matches) search.focus();
+      return;
+    }
+    var only = e.target.closest('[data-gp-only]');
+    if (only) {
+      only.setAttribute('aria-pressed', only.getAttribute('aria-pressed') === 'true' ? 'false' : 'true');
+      giftFilter(only.closest('[data-gift-form]'));
+      return;
+    }
+    var step = e.target.closest('[data-gp-step]');
+    if (step) {
+      var f = step.closest('[data-gift-form]');
+      var input = f.querySelector('[data-gp-qty]');
+      input.value = String((parseInt(input.value, 10) || 1) + Number(step.dataset.gpStep));
+      giftSync(f);
+    }
+  });
+  body.addEventListener('change', function (e) {
+    var f = e.target.closest && e.target.closest('[data-gift-form]');
+    if (f) giftSync(f);
+  });
+  body.addEventListener('input', function (e) {
+    var f = e.target.closest && e.target.closest('[data-gift-form]');
+    if (!f) return;
+    if (e.target.matches('[data-gp-q]')) giftFilter(f); else giftSync(f);
+  });
+
+  // Back from a gift change: the same order's popup opens again, so the result is seen
+  // where it was made. The flag leaves the address bar so a reload does not repeat it.
+  try {
+    var here = new URL(window.location.href);
+    var want = here.searchParams.get('od');
+    if (want) {
+      here.searchParams.delete('od');
+      window.history.replaceState(null, '', here.pathname + here.search + here.hash);
+      var match = null;
+      document.querySelectorAll('tbody#rows .row').forEach(function (row) { if (row.dataset.key === want) match = row; });
+      if (match) open(match);
+    }
+  } catch (e) {}
+
   // Clicking the backdrop lands on the dialog itself, never on its contents.
   dialog.addEventListener('click', function (e) { if (e.target === dialog) dialog.close(); });
 })();
@@ -4436,7 +4776,7 @@ function stockData(shelf, o, assigned) {
   if (!shelf) return '';
   const need = needsFor(shelf, o);
   if (!Object.keys(need).length) return '';
-  const goods = boardGoods(o.lines).map((g) => ({ n: [g.name, g.variant].filter(Boolean).join(' '), q: g.qty }));
+  const goods = boardGoods(goodsLinesOf(o)).map((g) => ({ n: `${g.gift ? 'Hadiah: ' : ''}${[g.name, g.variant].filter(Boolean).join(' ')}`, q: g.qty }));
   return ` data-need="${escape(JSON.stringify(need))}" data-goods="${escape(JSON.stringify(goods))}" data-buyer="${escape(o.buyer ?? '')}"${assigned ? ' data-assigned="1"' : ''}`;
 }
 
@@ -5003,7 +5343,7 @@ const PACKER_SCRIPT = `
       // under it, so that is where the big photos, the sizes and the quantities are.
       return '<li class="pq__good pq__bundle">'
         + '<div class="pq__bhead">' + pic(g.img, 'cube')
-        + '<span class="pq__gname"><span class="pq__btag">' + (parts.length > 1 ? 'Bundle' : 'Isi ' + parts[0].each) + '</span><b>' + esc(g.name) + '</b>' + (g.variant ? '<small>' + esc(g.variant) + '</small>' : '') + '</span>'
+        + '<span class="pq__gname">' + (g.gift ? '<span class="pq__btag pq__btag--gift">Hadiah</span>' : '') + '<span class="pq__btag">' + (parts.length > 1 ? 'Bundle' : 'Isi ' + parts[0].each) + '</span><b>' + esc(g.name) + '</b>' + (g.variant ? '<small>' + esc(g.variant) + '</small>' : '') + '</span>'
         + '<span class="pq__bqty">' + (g.qty > 1 ? '<b class="mono">' + g.qty + '</b> set' : 'dipesan <b class="mono">1</b>') + '</span></div>'
         + '<div class="pq__inside"><p class="pq__ihead">Ambil ' + inside + ' item ini</p>'
         + '<ul class="pq__parts" aria-label="Isi ' + esc(g.name) + '">' + parts.map(function (p) {
@@ -5024,7 +5364,8 @@ const PACKER_SCRIPT = `
   }
   // The size is what tells two look-alike jars apart, so it is not small grey print.
   function named(g) {
-    return '<span class="pq__gname"><b>' + esc(g.name) + '</b>' + (g.variant ? '<span class="pq__size">' + esc(g.variant) + '</span>' : '') + '</span>';
+    // A gift added on the dashboard says so: it is not on the buyer's order slip.
+    return '<span class="pq__gname">' + (g.gift ? '<span class="pq__btag pq__btag--gift">Hadiah</span>' : '') + '<b>' + esc(g.name) + '</b>' + (g.variant ? '<span class="pq__size">' + esc(g.variant) + '</span>' : '') + '</span>';
   }
   function qty(n, why) {
     return '<span class="pq__qty' + (n > 1 ? ' is-many' : '') + '"><b class="mono">×' + n + '</b>' + (why ? '<small>' + esc(why) + '</small>' : '') + '</span>';
@@ -5605,7 +5946,7 @@ export function labelBoard({ packers = [] } = {}) {
         } else row.appendChild(el('span', 'lbw__gimg'));
         var name = el('span', 'lbw__gn');
         name.appendChild(el('b', '', g.name));
-        if (g.variant) name.appendChild(el('small', '', g.variant));
+        if (g.variant || g.gift) name.appendChild(el('small', '', (g.gift ? 'Hadiah' : '') + (g.gift && g.variant ? ' · ' : '') + (g.variant || '')));
         row.appendChild(name);
         row.appendChild(el('span', 'lbw__gq', '×' + g.qty));
         if (g.parts && g.parts.length) {

@@ -2,6 +2,7 @@ import { channelMeta } from './omni.js';
 import { PREFIXES } from './mekari/prefix.js';
 import { labelReadiness } from './labels.js';
 import { findProduct } from './master.js';
+import { goodsLinesOf } from './gift-lines.js';
 export { shelfNames } from './warehouse.js';
 
 /**
@@ -61,16 +62,21 @@ export function boardGoods(lines, images = {}) {
     const sold = String(line.sku ?? '').trim();
     const product = sold ? findProduct(sold) : null;
     const sku = product?.sku ?? sold;
+    // A gift added on the dashboard stays its own line, marked, even beside the same
+    // product bought: the packer must see that one of them is the gift.
+    const gift = line?.gift === true;
+    const slot = gift ? `gift:${sku}` : sku;
     // The same product twice in one order (a channel's own SKU and a free one) is one line.
-    const seen = sku ? at.get(sku) : undefined;
+    const seen = slot ? at.get(slot) : undefined;
     if (seen !== undefined) { out[seen].qty += qty; for (const part of out[seen].parts) part.qty = part.per * out[seen].qty; continue; }
     const parts = (product?.components ?? []).map((c) => {
       const p = findProduct(c.sku);
       const per = Number(c.qty) || 1;
       return { name: p?.name ?? c.sku, variant: p?.variant ?? '', qty: per * qty, per };
     });
-    if (sku) at.set(sku, out.length);
+    if (slot) at.set(slot, out.length);
     out.push({
+      ...(gift ? { gift: true } : {}),
       sku,
       name: product?.name ?? (String(line.name ?? '').trim() || sold || 'Produk tanpa nama'),
       variant: product ? (product.variant ?? '') : String(line.variant ?? '').trim(),
@@ -118,7 +124,7 @@ export function boardSnapshot({ assignments, printed = {}, outstanding = [], arr
       packer: a.name || nameOf(a.to),
       by: nameOf(a.by),
       assignedAt: Math.floor((a.at ?? 0) / 1000),
-      goods: boardGoods(order?.lines ?? known[key]?.lines ?? [], images),
+      goods: boardGoods(order ? goodsLinesOf(order) : known[key]?.lines ?? [], images),
     };
     // Printed, and the sheet still says what the order says. An edit since the print
     // (`stale`) sends the parcel back to the left: that label is not the one to pack.

@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { collectOrders, summarize } from '../src/omni.js';
 import { loadOrders, loadOutstanding, rememberOrders } from '../src/orders-source.js';
+import { ordersForPrinting } from '../src/orders-by-id.js';
 import { isSupabaseConfigured } from '../src/db/client.js';
 import { saveOrders } from '../src/db/orders.js';
 import { renderDashboard, renderProducts, renderLabels, renderLabelLookup, renderProcess, renderStock, renderJurnal, renderManual, renderForecast, renderReviews, renderExpressLog, renderLogin, dashboardError, renderOrderPicks, VALID_VIEWS } from '../src/dashboard-page.js';
@@ -133,6 +135,8 @@ import { planSync, applySync, applyPrice, writeAudit, CHANNEL_LABEL } from '../s
 import { followAfterOrder, followStock } from '../src/stock-watch.js';
 import { warehouseAfterOrder, warehouseSweep, loadWarehouse, recordMove, recordReceipt, recordSwap, saveRecipe, holdRefundFor, decideRefund } from '../src/warehouse-run.js';
 import { batchOf, resendSwap } from '../src/warehouse.js';
+import { goodsLinesOf } from '../src/gift-lines.js';
+import { saveGift, giftEligibility, giftStock, giftCatalog } from '../src/order-gifts.js';
 import { loadReceived, applyReceived } from '../src/received.js';
 import { renderWarehouse } from '../src/pages/warehouse.js';
 import { resolveRange } from '../src/range.js';
@@ -389,7 +393,7 @@ async function readLabelBoard() {
   const outstanding = withHolds(refunds ? withoutRefunds(open, refunds) : open, holds).orders ?? [];
   // Buyer and goods of every parcel the board may show, kept for when it has left the
   // worklist (printed, then shipped) and the card still wants to say what was in it.
-  const slim = (o) => ({ buyer: o?.buyer ?? null, source: o?.source ?? null, lines: (o?.lines ?? []).map((l) => ({ sku: l.sku ?? '', name: l.name ?? '', variant: l.variant ?? '', qty: l.qty })) });
+  const slim = (o) => ({ buyer: o?.buyer ?? null, source: o?.source ?? null, lines: (o ? goodsLinesOf(o) : []).map((l) => ({ sku: l.sku ?? '', name: l.name ?? '', variant: l.variant ?? '', qty: l.qty, ...(l.gift ? { gift: true } : {}) })) });
   for (const o of outstanding) boardBuyers.set(`${o.channel}:${o.id}`, slim(o));
   const now = Math.floor(Date.now() / 1000);
   const known = Object.fromEntries(boardBuyers);
@@ -433,6 +437,22 @@ export async function warmOrders() {
   }
 }
 
+/**
+ * What the order popup needs to offer gifts: every product the shelf can measure, with
+ * what it can still give ("tersedia" divided by the recipe), and the ledgers that say
+ * which orders may still take one. Only for someone who may write; a page that cannot
+ * read it simply offers no gifts (the write checks everything again anyway).
+ */
+async function giftContext() {
+  const [warehouse, open, images, printed] = await Promise.all([
+    cached('warehouse', 15_000, () => loadWarehouse(), SWR),
+    outstandingOrders(),
+    imagesByKey().catch(() => ({})),
+    printedLabels(),
+  ]);
+  return { catalog: giftCatalog(giftStock(warehouse, open.orders ?? []), images), printed, warehouse, token: randomUUID() };
+}
+
 const catalogComplete = (catalog) => Object.keys(catalog.errors ?? {}).length === 0;
 const readCatalogSafely = () =>
   withFallback('catalog', readCatalog, { isComplete: catalogComplete });
@@ -446,7 +466,7 @@ const ACTION_MENU = {
   bulk_price: 'products', bulk_stock: 'products', bulk_active: 'products', bulk_publish: 'products', bulk_remove: 'products',
   product_master: 'products', product_remove: 'products',
   mass_arrange: 'process', fulfil: 'process', mekari_sync: 'jurnal', manual_invoice: 'jurnal',
-  label_printed: 'labels', label_assign: 'labels', label_unassign: 'labels', reviews_sync: 'reviews', refresh_order: 'orders', refund_order: 'orders', discard_manual: 'jurnal',
+  label_printed: 'labels', label_assign: 'labels', label_unassign: 'labels', reviews_sync: 'reviews', refresh_order: 'orders', refund_order: 'orders', gift_add: 'orders', gift_remove: 'orders', discard_manual: 'jurnal',
   manual_update: 'jurnal',
   agent_shipping: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent',
   user_invite: 'users', user_resend: 'users', user_role: 'users', user_status: 'users', user_delete: 'users',
@@ -1048,6 +1068,56 @@ export async function handleWrite(form, ip, user, csrf) {
           { field: 'status', from: 'aktif', to: 'refund' },
           ...(out.returned ? [{ field: 'retur penjualan Jurnal', from: null, to: String(out.returnNo ?? out.transactionNo ?? out.invoiceId) }] : []),
         ],
+      },
+    };
+  }
+
+  /*
+   * A gift added to (or taken off) a marketplace order from its popup. Everything that
+   * decides it is read fresh here - the order's stage, the print ledger, the shelf and
+   * every open order's claim - never taken from the page that sent the form, and the
+   * stock is measured again inside the write itself (saveGift).
+   */
+  if (action === 'gift_add' || action === 'gift_remove') {
+    const add = action === 'gift_add';
+    const channel = String(form.get('channel') ?? '').trim();
+    const id = String(form.get('order') ?? '').trim().slice(0, 64);
+    const sku = String(form.get('sku') ?? '').trim().slice(0, 80);
+    const qty = add ? Number(form.get('qty')) : 0;
+    const token = String(form.get('token') ?? '').slice(0, 64);
+    if (!/^[a-z_]{2,20}$/.test(channel) || !id) throw new Error('pesanan tidak dikenal');
+    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('formulir kedaluwarsa, muat ulang halaman');
+    const product = findProduct(sku);
+    if (!product) throw new Error(add ? 'pilih produk yang dijadikan hadiah' : `produk ${sku || '(kosong)'} tidak dikenal`);
+    const name = [product.name, product.variant].filter(Boolean).join(' ');
+    // Comes back to the same popup, so the operator sees the gift where they added it.
+    const params = new URLSearchParams(String(form.get('back') ?? '').replace(/^\?/, '').slice(0, 400));
+    params.set('od', `${channel}:${id}`);
+    const back = params.toString();
+
+    const [found, printed, warehouse, open] = await Promise.all([
+      ordersForPrinting([{ channel, id }]),
+      printedLabels(),
+      loadWarehouse(),
+      loadOutstanding(),
+    ]);
+    const order = (found.orders ?? []).find((o) => o.channel === channel && String(o.id) === id) ?? null;
+    const verdict = giftEligibility(order, { printed, warehouse });
+    if (!verdict.ok) throw new Error(`${id}: ${verdict.text}`);
+    const before = (order.gifts ?? []).find((g) => g.sku === product.sku)?.qty ?? 0;
+    const out = await saveGift({ order, sku: product.sku, qty, mode: add ? 'add' : 'remove', by: user.name || user.email, token }, { warehouse, openOrders: open.orders ?? [] });
+    if (out.duplicate) return { view: 'orders', back, message: `${id}: hadiah sudah tercatat, tidak dicatat dua kali` };
+    const after = add ? out.line.qty : 0;
+    console.log(`dashboard: ${action} ${channel} ${id} ${product.sku} ${before} -> ${after}`);
+    return {
+      view: 'orders', back,
+      message: add
+        ? `Hadiah ${qty}× ${name} ditambahkan ke ${id}${out.left !== null ? ` - stok tersedia tinggal ${out.left}` : ''}`
+        : `Hadiah ${name} dilepas dari ${id} - stoknya kembali tersedia`,
+      audit: {
+        menu: 'orders', verb: add ? 'add' : 'delete', target: `${channel} ${id}`,
+        summary: add ? `Hadiah ${qty}× ${name} untuk ${channel} ${id} (total ${after})` : `Hadiah ${name} dilepas dari ${channel} ${id}`,
+        changes: [{ field: `hadiah ${product.sku}`, from: before, to: after }],
       },
     };
   }
@@ -3001,7 +3071,10 @@ export default async function handler(req, res) {
     };
     const orders = filterOrders(data.orders, filter);
     console.log(`dashboard: ${data.orders.length} orders for ${range.label}, ${orders.length} match, page ${paging.page}, errors=${Object.keys(data.errors).join(',') || 'none'} (${took()})`);
-    send(200, renderDashboard({ user, ...data, orders, summary, filter, paging, baseQuery, flash, csrf, swap: await swapOffer(swapFor, user) }));
+    const gifts = can(user, 'write')
+      ? await giftContext().catch((error) => { console.warn(`dashboard: hadiah tidak tersedia - ${error.message}`); return null; })
+      : null;
+    send(200, renderDashboard({ user, ...data, orders, summary, filter, paging, baseQuery, flash, csrf, swap: await swapOffer(swapFor, user), gifts }));
   } catch (error) {
     console.error(`dashboard: render failed - ${error.message}`);
     send(502, dashboardError('Could not load orders', error.message));

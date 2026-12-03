@@ -1,5 +1,6 @@
 import { findProduct, isBundle, allProducts, onMasterChange } from './master.js';
 import { numberOrNull } from './numbers.js';
+import { goodsLinesOf } from './gift-lines.js';
 
 /**
  * The real warehouse: what is physically on the shelf, item by item.
@@ -199,10 +200,13 @@ export function itemsForOrder(order, edited = {}) {
   return itemsForLines(linesOf(order), edited);
 }
 
-/** An order's lines as {sku: qty}, the same whatever order the platform lists them in. */
+/**
+ * An order's goods as {sku: qty}, the same whatever order the platform lists them in.
+ * Gifts added on the dashboard are goods too (src/gift-lines.js): they leave the shelf.
+ */
 export function linesOf(order) {
   const lines = {};
-  for (const line of order?.lines ?? []) {
+  for (const line of goodsLinesOf(order)) {
     const qty = numberOrNull(line.qty);
     if (!qty || qty <= 0) continue;
     const sku = String(line.sku ?? '').trim() || '?';

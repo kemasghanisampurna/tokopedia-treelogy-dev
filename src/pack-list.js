@@ -1,6 +1,7 @@
 import { findProduct } from './master.js';
 import { boardGoods } from './label-board.js';
 import { recipeOf, shelfProducts, OPENING_ITEMS } from './warehouse.js';
+import { goodsLinesOf } from './gift-lines.js';
 
 /**
  * What a packer puts in the box, item by item.
@@ -59,8 +60,8 @@ export function packParts(sku, qty, images = {}, shelf = null) {
  * end up in the box - the number the packer counts against before closing it.
  */
 export function packList(order, images = {}, shelf = null) {
-  const goods = boardGoods(order?.lines, images).map(({ name, variant, qty, sku, img }) => ({
-    name, variant, qty, sku, img, parts: packParts(sku, qty, images, shelf),
+  const goods = boardGoods(goodsLinesOf(order), images).map(({ name, variant, qty, sku, img, gift }) => ({
+    name, variant, qty, sku, img, parts: packParts(sku, qty, images, shelf), ...(gift ? { gift: true } : {}),
   }));
   const units = goods.reduce((n, g) => n + g.qty, 0);
   const items = goods.reduce((n, g) => n + (g.parts.length ? g.parts.reduce((m, p) => m + p.qty, 0) : g.qty), 0);

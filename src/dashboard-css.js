@@ -299,6 +299,7 @@ ${DIRECT_PRINT_CSS}
 .pq__bhead{display:grid; grid-template-columns:52px minmax(0,1fr) auto; align-items:center; gap:.85rem; padding:.65rem .85rem .65rem .65rem}
 .pq__bhead .pq__pic{width:52px; height:52px; border-radius:10px} .pq__bhead .pq__gname{gap:.15rem} .pq__bhead .pq__gname b{font-size:1rem}
 .pq__btag{padding:.06rem .45rem; border-radius:6px; background:color-mix(in srgb, var(--done) 20%, transparent); color:var(--done); font-size:.72rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase}
+.pq__btag--gift{background:color-mix(in srgb, var(--warn) 22%, transparent); color:var(--warn); margin-right:.3rem}
 .pq__bqty{color:var(--muted); font-size:.85rem; white-space:nowrap} .pq__bqty b{color:var(--fg); font-size:1rem}
 .pq__inside{--rail:1.1rem; position:relative; margin:0 .65rem .65rem 2.25rem}
 .pq__ihead{margin:0 0 .5rem; font-size:.9rem; font-weight:600; color:var(--fg)}
