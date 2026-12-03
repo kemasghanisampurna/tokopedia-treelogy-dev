@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
-import { rasterizePdf } from '../src/label-raster.js';
+import { cp, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import { rasterizePdf, loadFonts } from '../src/label-raster.js';
 import { inkBands, OKAY_D100 } from '../src/direct-print.js';
 
 const label = async (text) => {
@@ -46,4 +50,28 @@ test('ink bands of a rendered label are few and bounded', async () => {
   const bands = (text.match(/BITMAP \d+,(\d+),\d+,(\d+),0,/g) ?? []).length;
   assert.ok(bands >= 1 && bands <= 6, `${bands} bands`);
   assert.ok(inkBands !== undefined);
+});
+
+const fontsDir = createRequire(import.meta.url).resolve('pdfjs-dist/package.json').replace(/package\.json$/, 'standard_fonts/');
+const inked = (job) => Buffer.from(job).length;
+
+test('text still prints after the font files vanish from disk, as during a deploy', async () => {
+  // npm ci deletes node_modules under the running server; DP-261203-0000GQD printed in
+  // that minute with its lines and barcode and none of its text.
+  const dir = await mkdtemp(join(tmpdir(), 'fonts-'));
+  await cp(fontsDir, dir, { recursive: true });
+  const fonts = await loadFonts(dir);
+  await rm(dir, { recursive: true, force: true });
+
+  const [withText] = await rasterizePdf(await label('JL RA KARTINI NO 18 MAKASSAR'), undefined, { fonts });
+  const [frameOnly] = await rasterizePdf(await label(''), undefined, { fonts });
+  assert.ok(inked(withText) > inked(frameOnly) + 1000, `${inked(withText)} vs ${inked(frameOnly)} bytes`);
+});
+
+test('a label whose font cannot be read is refused, not printed blank', async () => {
+  const bytes = await label('DANEYA');
+  await assert.rejects(
+    () => rasterizePdf(bytes, undefined, { fonts: new Map() }),
+    /label tidak dicetak: font .* tidak terbaca/,
+  );
 });
