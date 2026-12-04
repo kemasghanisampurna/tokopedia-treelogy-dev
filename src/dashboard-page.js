@@ -464,13 +464,16 @@ function discardButton(order, { csrf, back }) {
 }
 
 /**
- * A marketplace order the team refunded: it leaves every list here. The money goes back
- * by hand, from Finance - nothing is sent to the platform.
+ * A marketplace order the team refunded: it stays in the list with the status Refunded. The
+ * money goes back by hand, from Finance - nothing is sent to the platform.
  */
 function refundButton(order, { csrf, back }) {
   if (order.channel === 'manual' || !csrf) return '';
+  if (order.stage === 'refunded') {
+    return `<div class="od__sync"><span class="od__sync__n">Refunded${order.refundedAt ? ` on ${escape(new Date(order.refundedAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }))}` : ''}${order.refundedBy ? ` by ${escape(order.refundedBy)}` : ''}. Record the sales return in Finance.</span></div>`;
+  }
   return `<form class="od__sync od__sync--bad" method="post"
-      data-confirm="Refund ${escape(order.id)} worth ${escape(rupiah(order.total))}? This order disappears from the dashboard. Record the sales return in Finance; the money is returned by hand, not by the system. This cannot be undone.">
+      data-confirm="Refund ${escape(order.id)} worth ${escape(rupiah(order.total))}? The order stays in the dashboard with the status Refunded. Record the sales return in Finance; the money is returned by hand, not by the system. This cannot be undone.">
     <input type="hidden" name="csrf" value="${escape(csrf)}">
     <input type="hidden" name="action" value="refund_order">
     <input type="hidden" name="channel" value="${escape(order.channel)}">
@@ -478,7 +481,7 @@ function refundButton(order, { csrf, back }) {
     <input type="hidden" name="view" value="orders">
     <input type="hidden" name="back" value="${escape(back)}">
     <button class="od__sync__b um__act--bad" type="submit">${svg('trash')}<span>Refund</span></button>
-    <span class="od__sync__n">Removes the order from the dashboard; record the sales return in Finance.</span>
+    <span class="od__sync__n">Marks the order Refunded and leaves the rest of its data. Record the sales return in Finance.</span>
   </form>`;
 }
 

@@ -4,11 +4,13 @@ import { isReadOnly, ReadOnlyError } from '../stock-sync.js';
 import { invalidate } from '../cache.js';
 
 /**
- * An order the team refunded: its row leaves the dashboard. The money itself is finance's
- * job, done by hand - nothing here touches a platform or a payment.
+ * An order the team refunded: it stays in the orders list with the status Refunded. The
+ * money itself is finance's job, done by hand - nothing here touches a platform or a
+ * payment.
  *
- * The row cannot simply be deleted: the next sweep would bring it back from the platform.
- * So the order is remembered in REFUNDS_DOC and every list leaves it out.
+ * The platform still reports the order as it was (Completed, Shipping...), and the next
+ * read would bring that back. So the refund is remembered in REFUNDS_DOC and laid over the
+ * order wherever the orders are listed; the worklists (process, labels) leave it out.
  */
 
 export const REFUNDS_DOC = 'orders/refunded.json';
@@ -19,7 +21,16 @@ export async function loadRefunds() {
   return (await readDoc(REFUNDS_DOC).catch(() => null))?.orders ?? {};
 }
 
-/** The orders a page shows, without the refunded ones. */
+/** The orders with the refunded ones showing their status: Refunded, whatever the platform says. */
+export function markRefunded(data, refunds) {
+  if (!data?.orders || !Object.keys(refunds ?? {}).length) return data;
+  return { ...data, orders: data.orders.map((o) => {
+    const r = refunds[refundKey(o)];
+    return r ? { ...o, stage: 'refunded', refundedAt: r.at, refundedBy: r.by } : o;
+  }) };
+}
+
+/** The orders a worklist shows, without the refunded ones: nothing is left to do for them. */
 export function withoutRefunds(data, refunds) {
   if (!data?.orders || !Object.keys(refunds ?? {}).length) return data;
   return { ...data, orders: data.orders.filter((o) => !refunds[refundKey(o)]) };

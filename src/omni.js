@@ -40,7 +40,7 @@ export const channelMeta = (id) => CHANNELS[id] ?? (id === MANUAL_CHANNEL.id ? M
  * The two platforms name the same lifecycle differently. Collapsing both into one set of
  * stages is what makes a cross-channel count meaningful.
  */
-export const STAGES = ['unpaid', 'to_ship', 'shipping', 'delivered', 'completed', 'cancelled', 'returned'];
+export const STAGES = ['unpaid', 'to_ship', 'shipping', 'delivered', 'completed', 'cancelled', 'returned', 'refunded'];
 
 /**
  * What each stage is called, and how it reads. Kept beside the stages themselves rather
@@ -55,6 +55,8 @@ export const STAGE_META = {
   completed: { label: 'Completed', tone: 'done' },
   cancelled: { label: 'Cancelled', tone: 'bad' },
   returned: { label: 'Returned', tone: 'bad' },
+  // Not a platform status: the team marked the order refunded here (src/sales/refund.js).
+  refunded: { label: 'Refunded', tone: 'bad' },
 };
 
 const STAGE_BY_STATUS = {
@@ -668,7 +670,7 @@ export function summarize(orders) {
       bucket.stages[order.stage] += 1;
       if (ACTIONABLE.has(order.stage)) bucket.actionable += 1;
       // Cancelled money was never earned; counting it would overstate every channel.
-      if (order.stage !== 'cancelled' && order.stage !== 'returned') {
+      if (order.stage !== 'cancelled' && order.stage !== 'returned' && order.stage !== 'refunded') {
         // The same arithmetic the invoice uses, so this screen and the books cannot drift.
         // `paid` is what the buyer handed over; `revenue` is what the goods were sold for,
         // and the gap between them is what the marketplace funded and will reimburse.

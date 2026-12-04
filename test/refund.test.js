@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { refundOrder, withoutRefunds, REFUNDS_DOC } from '../src/sales/refund.js';
+import { refundOrder, withoutRefunds, markRefunded, REFUNDS_DOC } from '../src/sales/refund.js';
 
 /**
- * Refund: the order leaves every list and is remembered in the refunds document, so the
- * next sweep does not bring it back. Money is finance's, by hand.
+ * Refund: the order stays in the orders list with the status Refunded, remembered in the
+ * refunds document so the platform's own status does not bring it back. Money is finance's, by hand.
  */
 
 const order = { channel: 'shopify', id: '#11452', total: 1145000, stage: 'to_ship' };
@@ -18,7 +18,7 @@ function rig() {
   return { state, deps };
 }
 
-test('a refunded order is recorded with who did it, and hidden', async () => {
+test('a refunded order is recorded with who did it', async () => {
   const { state, deps } = rig();
   const out = await refundOrder({ channel: 'shopify', id: '#11452', by: 'Kemas' }, deps);
   assert.deepEqual(out, { id: '#11452', channel: 'shopify', total: 1145000 });
@@ -38,4 +38,17 @@ test('refunded orders are left out of a list, and only those', () => {
   const data = { orders: [order, { channel: 'shopee', id: 'A' }], range: {} };
   assert.deepEqual(withoutRefunds(data, { 'shopify:#11452': {} }).orders.map((o) => o.id), ['A']);
   assert.equal(withoutRefunds(data, {}), data);
+});
+
+test('a refunded order stays in the list as Refunded, and is out of the revenue', async () => {
+  const { summarize } = await import('../src/omni.js');
+  const data = { orders: [order, { channel: 'shopee', id: 'A', stage: 'completed', total: 5000 }], range: {} };
+  const marked = markRefunded(data, { 'shopify:#11452': { at: '2026-12-04T03:00:00.000Z', by: 'Kemas' } });
+  assert.deepEqual(marked.orders.map((o) => [o.id, o.stage]), [['#11452', 'refunded'], ['A', 'completed']]);
+  assert.equal(marked.orders[0].refundedBy, 'Kemas');
+  assert.equal(markRefunded(data, {}), data);
+  const s = summarize(marked.orders);
+  assert.equal(s.all.count, 2);
+  assert.equal(s.all.stages.refunded, 1);
+  assert.equal(s.all.revenue, 5000);
 });

@@ -46,7 +46,7 @@ import { labelReadiness } from '../src/labels.js';
 import { ringExpressBacklog } from '../src/alerts-express.js';
 import { refreshOrders, refreshOneOrder, RESHIPS, diffOrder } from '../src/orders-refresh.js';
 import { discardManual } from '../src/sales/discard.js';
-import { refundOrder, loadRefunds, withoutRefunds } from '../src/sales/refund.js';
+import { refundOrder, loadRefunds, withoutRefunds, markRefunded } from '../src/sales/refund.js';
 import { markRearranged } from '../src/shopee/retry.js';
 import { orderById, ordersByIds, ordersMatchingId, ID_SEARCH_MIN } from '../src/db/orders.js';
 
@@ -1067,12 +1067,12 @@ export async function handleWrite(form, ip, user, csrf) {
     const where = held ? 'waiting for goods confirmation in Stock; record the sales return in Finance' : 'record the sales return in Finance';
     console.log(`dashboard: refund_order ${channel} ${id} - ${where}`);
     return {
-      view: 'orders', message: `${id} refunded: removed from the list, ${where}`,
+      view: 'orders', message: `${id} marked Refunded, ${where}`,
       audit: {
-        menu: 'orders', verb: 'delete', target: `${channel} ${id}`,
+        menu: 'orders', verb: 'edit', target: `${channel} ${id}`,
         summary: `Refund ${channel} ${id} worth Rp${out.total.toLocaleString('id-ID')} - ${where}`,
         changes: [
-          { field: 'status', from: 'active', to: 'refund' },
+          { field: 'status', from: 'active', to: 'Refunded' },
         ],
       },
     };
@@ -2849,8 +2849,10 @@ export default async function handler(req, res) {
 
     const started = Date.now();
     let data = OUTSTANDING_VIEWS.has(view) ? await outstandingOrders() : await ordersFor(range);
-    // A refunded order leaves every list; the platform still has it, so it is filtered here.
-    data = withoutRefunds(data, await loadRefunds());
+    // A refunded order stays in the orders list with the status Refunded (the platform still
+    // reports it as it was); the worklists have nothing left to do for it, so it leaves them.
+    const refunds = await loadRefunds();
+    data = view === 'orders' ? markRefunded(data, refunds) : withoutRefunds(data, refunds);
     const took = () => `${Date.now() - started}ms`;
 
     if (view === 'labels') {
@@ -2994,7 +2996,8 @@ export default async function handler(req, res) {
       // its place; one outside it is added; "closest orders" yields to a real match.
       const stored = await ordersMatchingId(q, { limit: 30 }).catch(() => []);
       const have = new Set(orders.map((o) => `${o.channel}:${o.id}`));
-      const outside = orders.fuzzy ? stored : stored.filter((o) => !have.has(`${o.channel}:${o.id}`));
+      const found = markRefunded({ orders: orders.fuzzy ? stored : stored.filter((o) => !have.has(`${o.channel}:${o.id}`)) }, refunds).orders;
+      const outside = found;
       if (outside.length) {
         const merged = (orders.fuzzy ? outside : [...orders, ...outside]).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
         orders = Object.assign(merged, { fuzzy: false });
