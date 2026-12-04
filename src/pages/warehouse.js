@@ -23,9 +23,41 @@ const TONE = { goods: 'g-goods', set: 'g-set', pack: 'g-pack' };
 const KIND = {
   opening: ['Saldo awal', 'k-open'], order: ['Pesanan', 'k-order'], return: ['Kembali', 'k-back'],
   in: ['Masuk', 'k-in'], out: ['Keluar', 'k-out'], count: ['Opname', 'k-count'],
+  consign: ['Consignment', 'k-cs'], consign_back: ['Tarik consignment', 'k-back'],
 };
 
+/**
+ * Gudang | Consignment, over both stock pages. Plain links, so each tab is its own page
+ * with its own address - a reload, a bookmark or a back button lands on the same tab.
+ */
+export function stockTabs(active, { shelf = 0, consign = 0 } = {}) {
+  const tab = (id, href, label, icon, count) => `<a class="stabs__t${active === id ? ' is-on' : ''}" href="${href}"${active === id ? ' aria-current="page"' : ''}>
+      ${svg(icon)}<span>${label}</span><span class="stabs__n mono">${fmt(count)}</span></a>`;
+  return `<nav class="stabs" aria-label="Jenis stok">
+    ${tab('gudang', '?view=stock', 'Gudang', 'cube', shelf)}
+    ${tab('consignment', '?view=stock&amp;tab=consignment', 'Consignment', 'store', consign)}
+  </nav>`;
+}
+
+/** The tabs' own look, shared by both pages. */
+export const TABS_STYLE = `
+.stabs{display:inline-flex; align-self:flex-start; gap:2px; padding:4px; border-radius:14px; border:1px solid var(--line);
+  background:color-mix(in srgb, var(--panel) 70%, transparent); backdrop-filter:blur(6px)}
+.stabs__t{display:inline-flex; align-items:center; gap:.55rem; min-height:44px; padding:.4rem 1.05rem .4rem .9rem; border-radius:10px;
+  font-size:.86rem; font-weight:500; color:var(--muted); text-decoration:none; cursor:pointer;
+  transition:color .18s var(--ease-out, ease), background-color .18s var(--ease-out, ease), box-shadow .18s}
+.stabs__t .ico{width:17px; height:17px; opacity:.85}
+.stabs__t:hover{color:var(--fg); background:color-mix(in srgb, var(--fg) 5%, transparent)}
+.stabs__t.is-on{color:var(--fg); background:var(--panel-2); box-shadow:0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent) inset, 0 6px 18px -10px rgba(0,0,0,.55)}
+.stabs__t.is-on .ico{color:var(--brand); opacity:1}
+.stabs__n{font-size:.7rem; padding:.08rem .45rem; border-radius:999px; color:var(--dim); background:color-mix(in srgb, var(--fg) 6%, transparent)}
+.stabs__t.is-on .stabs__n{color:var(--brand); background:color-mix(in srgb, var(--brand) 14%, transparent)}
+.stabs__t:focus-visible{outline:2px solid var(--brand); outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.stabs__t{transition:none}}
+`;
+
 export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, item = '', kind = '', stockExport = null, ...common }) {
+  const consignUnits = Object.values(warehouse.consign?.stock ?? {}).reduce((n, items) => n + Object.values(items).reduce((m, q) => m + Math.max(0, q), 0), 0);
   const items = warehouse.items ?? {};
   const claimedUnits = Object.values(reserve?.items ?? {}).reduce((n, q) => n + q, 0);
   const moves = [...(warehouse.moves ?? [])].reverse();
@@ -199,12 +231,13 @@ export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, 
   </section>`;
 
   const body = `<div class="wh">
+    ${stockTabs('gudang', { shelf: units, consign: consignUnits })}
     <p class="wh__intro">Stok fisik di gudang, per barang. Terpisah dari stok yang tampil di marketplace: halaman ini tidak pernah mengubah listing. Stok di sini berkurang saat pesanan masuk picklist (labelnya dicetak), sesuai isi tiap produk. Pesanan yang batal, diretur atau direfund setelah labelnya dicetak muncul di atas sampai tim memastikan barangnya kembali ke rak atau tidak. <b>Diproses</b> = sudah dipesan, labelnya belum dicetak; <b>tersedia</b> = di rak dikurangi itu, dibaca langsung dari pesanan yang masih terbuka.</p>
     <div class="wh__cols"><div>${receive}${shelf}</div><div>${can}</div></div>
     ${history}
   </div>${kit ? kit.dialog : ''}`;
 
-  return shell({ ...common, csrf, flash, user, kpis, body, title: 'Stok gudang', scope: 'gudang', view: 'stock', hideRangeControls: true, style: STYLE + (kit ? kit.style : ''), script: SCRIPT + (kit ? kit.script : '') });
+  return shell({ ...common, csrf, flash, user, kpis, body, title: 'Stok gudang', scope: 'gudang', view: 'stock', hideRangeControls: true, style: STYLE + TABS_STYLE + (kit ? kit.style : ''), script: SCRIPT + (kit ? kit.script : '') });
 }
 
 /**
@@ -402,7 +435,7 @@ const STYLE = `
 .wh__log li:first-child{border-top:0}
 .wh__t{font-size:.72rem; color:var(--dim)}
 .wh__k{white-space:nowrap; font-size:.68rem; font-weight:600; letter-spacing:.04em; text-transform:uppercase; padding:.15rem .45rem; border-radius:6px; justify-self:start; border:1px solid var(--line); color:var(--muted)}
-.wh__k.k-order{color:var(--brand)} .wh__k.k-in, .wh__k.k-back{color:var(--good, #6fbf73)} .wh__k.k-count{color:var(--accent)}
+.wh__k.k-order{color:var(--brand)} .wh__k.k-cs{color:var(--info, #7fb2d9)} .wh__k.k-in, .wh__k.k-back{color:var(--good, #6fbf73)} .wh__k.k-count{color:var(--accent)}
 .wh__lname{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 .wh__d{text-align:right; font-weight:600}
 .wh__d.is-in{color:var(--good, #6fbf73)}

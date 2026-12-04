@@ -279,6 +279,22 @@ export function buildManualOrder(input) {
 
   const shipping = money(input.shipping ?? 0, 'ongkir');
 
+  /*
+   * A consignment slip names the shop it came from, picked from the shops on the
+   * Consignment tab. Who is billed, the phone and the address are that shop's - read from
+   * its record here, never from the form - and the slip comes off that shop's stock, not
+   * the rack's (src/consignment.js). The caller resolves the id to the record.
+   */
+  const store = input.store ?? null;
+  if (store && source !== 'CS') throw new InvoiceError('toko consignment hanya untuk sumber Consignment');
+  if (store) {
+    input = {
+      ...input,
+      buyer: store.name, customer: store.name, buyerPhone: store.phone ?? '', buyerEmail: '',
+      shipTo: store.address ?? '', carrier: '',
+    };
+  }
+
   // One customer, typed once. The name on the form is the contact the invoice is raised
   // against in Jurnal and the name on the parcel; left empty, the source itself is the
   // customer, which is what a consignment shop's monthly invoice wants anyway.
@@ -336,6 +352,7 @@ export function buildManualOrder(input) {
     note: withAuthor(String(input.note ?? '').trim().slice(0, 200), input.addedBy),
     lines: lines.map((l) => ({ sku: l.sku, name: l.name, variant: l.variant, qty: l.qty })),
     finance: { lines, shipping, shippingPassThrough: false },
+    ...(store ? { consignee: store.id } : {}),
   };
 }
 

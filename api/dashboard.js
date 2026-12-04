@@ -133,7 +133,9 @@ import { loadLedger, setSku, emptyLedger, LEDGER_PATHNAME } from '../src/ledger.
 import { updateDoc } from '../src/store/index.js';
 import { planSync, applySync, applyPrice, writeAudit, CHANNEL_LABEL } from '../src/stock-sync.js';
 import { followAfterOrder, followStock } from '../src/stock-watch.js';
-import { warehouseAfterOrder, warehouseSweep, loadWarehouse, recordMove, recordReceipt, recordSwap, saveRecipe, holdRefundFor, decideRefund } from '../src/warehouse-run.js';
+import { warehouseAfterOrder, warehouseSweep, loadWarehouse, recordMove, recordReceipt, recordSwap, saveRecipe, holdRefundFor, decideRefund, recordConsignSend, recordConsignMove, recordConsignStore, unsellConsign } from '../src/warehouse-run.js';
+import { openConsign, storeList, CONSIGN_KINDS } from '../src/consignment.js';
+import { renderConsignment } from '../src/pages/consignment.js';
 import { batchOf, resendSwap } from '../src/warehouse.js';
 import { goodsLinesOf } from '../src/gift-lines.js';
 import { saveGift, giftEligibility, giftStock, giftCatalog } from '../src/order-gifts.js';
@@ -457,12 +459,38 @@ const catalogComplete = (catalog) => Object.keys(catalog.errors ?? {}).length ==
 const readCatalogSafely = () =>
   withFallback('catalog', readCatalog, { isComplete: catalogComplete });
 
+/**
+ * The consignment shop a CS slip names, read from the shop list (never from the form's own
+ * name, phone or address fields). Null for any other source.
+ */
+async function consigneeFrom(form, source) {
+  if (String(source ?? '').trim().toUpperCase() !== 'CS') return null;
+  const id = String(form.get('consignee') ?? '').trim();
+  if (!id) throw new Error('pilih toko consignment');
+  const store = openConsign(await loadWarehouse()).stores[id];
+  if (!store) throw new Error('toko consignment tidak dikenal - muat ulang formulir');
+  return store;
+}
+
+/** Shops for the Transaksi manual dropdown, each with what it holds now. */
+async function consigneesForForm() {
+  const warehouse = await cached('warehouse', 15_000, () => loadWarehouse(), SWR).catch(() => null);
+  if (!warehouse) return [];
+  const consign = openConsign(warehouse);
+  return storeList(consign).map((s) => ({
+    ...s,
+    stock: Object.entries(consign.stock[s.id] ?? {}).filter(([, q]) => q !== 0)
+      .map(([code, qty]) => ({ code, qty, name: warehouse.items?.[code]?.name ?? code })),
+  }));
+}
+
 /** Which menu each action belongs to, for the activity log and the redirect after a failure. */
 const ACTION_MENU = {
   ledger: 'products', apply: 'products', price: 'products', ledger_batch: 'stock',
   listing_edit: 'products', listing_active: 'products', product_create: 'products',
   product_save: 'products', product_publish: 'products',
   wh_move: 'stock', wh_receive: 'stock', wh_recipe: 'stock', wh_refund: 'stock', wh_swap: 'orders',
+  cs_send: 'stock', cs_move: 'stock', cs_store: 'stock',
   bulk_price: 'products', bulk_stock: 'products', bulk_active: 'products', bulk_publish: 'products', bulk_remove: 'products',
   product_master: 'products', product_remove: 'products',
   mass_arrange: 'process', fulfil: 'process', mekari_sync: 'jurnal', manual_invoice: 'jurnal',
@@ -963,7 +991,11 @@ export async function handleWrite(form, ip, user, csrf) {
     // Rebuilt from scratch and checked from scratch, exactly as a new one is. The code
     // and the source come from the stored order rather than the form: both are fixed, and
     // a form that sent different ones would be pointing the edit at another sale.
+    // A slip that named its shop keeps naming one (it may be moved to another); one from
+    // before shops were named stays as it was typed, counted on the rack.
+    const store = before.consignee ? await consigneeFrom(form, before.source) : null;
     const order = buildManualOrder({
+      store,
       source: before.source,
       code: before.id,
       date: form.get('date'),
@@ -1020,6 +1052,8 @@ export async function handleWrite(form, ip, user, csrf) {
     };
     const saved = await saveOrders([edited], { source: 'manual-edit' });
     if (saved.rejected.length > 0) throw new Error(`faktur sudah diperbarui tapi daftar pesanan menolak: ${saved.rejected[0].error}`);
+    // The shop's count follows the slip now, not at the next sweep.
+    if (edited.consignee) void warehouseAfterOrder(edited);
 
     const changes = diffOrder(before, edited);
 
@@ -1136,6 +1170,8 @@ export async function handleWrite(form, ip, user, csrf) {
 
     const out = await discardManual(id);
     const { held } = await holdRefundFor({ channel: 'manual', id, reason: 'deleted' });
+    // A consignment slip's goods were never sold: they are back on its shop's count.
+    const { moved: restocked } = await unsellConsign({ id, by: user.name || user.email });
 
     const where = [
       out.wasInvoiced
@@ -1143,6 +1179,7 @@ export async function handleWrite(form, ip, user, csrf) {
         : 'belum pernah masuk Jurnal',
       out.removedFromList ? 'baris pesanan dihapus' : 'tidak ada baris pesanan untuk dihapus',
       ...(held ? ['menunggu konfirmasi barang di Stok'] : []),
+      ...(restocked.length ? ['barang kembali ke stok toko consignment'] : []),
     ].join(', ');
 
     console.log(`dashboard: discard_manual ${id} - ${where}`);
@@ -1503,6 +1540,63 @@ export async function handleWrite(form, ip, user, csrf) {
       back: '?view=orders',
       message: `Stok disesuaikan: ${list}`,
       audit: { menu: 'stock', verb: 'edit', target: resendId, summary: `Gudang kirim ulang ${resendId}: ${list}` },
+    };
+  }
+
+  /* ------------------------------------------------------- consignment */
+  if (action === 'cs_send' || action === 'cs_move' || action === 'cs_store') {
+    const back = '?view=stock&tab=consignment';
+    const by = user.name || user.email;
+    const token = String(form.get('token') ?? '').slice(0, 64);
+    const fresh = () => { if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('formulir kedaluwarsa, muat ulang halaman'); };
+    const store = String(form.get('store') ?? '').trim().slice(0, 80);
+    const shopName = async () => openConsign(await loadWarehouse()).stores[store]?.name ?? store;
+    if (action === 'cs_send') {
+      fresh();
+      const codes = form.getAll('code').map((c) => String(c).trim());
+      const qtys = form.getAll('qty').map((q) => Number(q));
+      const lines = codes.map((code, i) => ({ code, qty: qtys[i] })).filter((l) => l.code);
+      const note = String(form.get('note') ?? '').trim();
+      const { records, duplicate } = await recordConsignSend({ store, lines, note, by, token });
+      if (duplicate) return { view: 'stock', back, message: 'Kiriman ini sudah tercatat, tidak dicatat dua kali' };
+      const name = await shopName();
+      const list = records.map((r) => `${r.code} +${r.delta}`).join(', ');
+      return {
+        view: 'stock', back, message: `Dikirim ke ${name}: ${list}`,
+        audit: { menu: 'stock', verb: 'edit', target: name, summary: `Kirim ke consignment ${name}: ${list}${note ? ` - ${note}` : ''}`, changes: records.map((r) => ({ field: `${name} ${r.code}`, from: r.after - r.delta, to: r.after, note })) },
+      };
+    }
+    if (action === 'cs_move') {
+      fresh();
+      const code = String(form.get('code') ?? '').trim();
+      const kind = String(form.get('kind') ?? '');
+      const qty = Number(form.get('qty'));
+      const note = String(form.get('note') ?? '').trim();
+      const { record, duplicate } = await recordConsignMove({ store, code, kind, qty, note, by, token });
+      const name = await shopName();
+      if (duplicate) return { view: 'stock', back, message: `${name}: sudah tercatat, tidak dicatat dua kali` };
+      if (!record) return { view: 'stock', back, message: `${name}: ${code} sudah ${qty}, tidak ada yang berubah` };
+      const label = CONSIGN_KINDS[kind];
+      return {
+        view: 'stock', back, message: `${name} · ${code} ${label} ${record.delta > 0 ? '+' : ''}${record.delta} → ${record.after}`,
+        audit: { menu: 'stock', verb: 'edit', target: name, summary: `Consignment ${name} ${code}: ${label} ${record.delta > 0 ? '+' : ''}${record.delta} (sekarang ${record.after})${note ? ` - ${note}` : ''}`, changes: [{ field: `${name} ${code}`, from: record.after - record.delta, to: record.after, note }] },
+      };
+    }
+    const remove = form.get('remove') === '1';
+    const before = store ? openConsign(await loadWarehouse()).stores[store] ?? null : null;
+    const { store: saved, created } = await recordConsignStore({
+      id: store, remove, name: form.get('name'), phone: form.get('phone'), address: form.get('address'),
+    });
+    if (remove) {
+      return { view: 'stock', back, message: `${before?.name ?? store} dihapus dari daftar consignment`, audit: { menu: 'stock', verb: 'delete', target: before?.name ?? store, summary: `Menghapus toko consignment ${before?.name ?? store}` } };
+    }
+    return {
+      view: 'stock', back, message: `${saved.name} ${created ? 'ditambahkan' : 'disimpan'}`,
+      audit: {
+        menu: 'stock', verb: created ? 'add' : 'edit', target: saved.name,
+        summary: `${created ? 'Menambah' : 'Mengubah'} toko consignment ${saved.name}`,
+        changes: ['name', 'phone', 'address'].filter((f) => (before?.[f] ?? '') !== (saved[f] ?? '')).map((f) => ({ field: f, from: before?.[f] ?? '', to: saved[f] ?? '' })),
+      },
     };
   }
 
@@ -2102,6 +2196,7 @@ export async function handleWrite(form, ip, user, csrf) {
     // The memo Jurnal shows ends with who typed the sale in: the invoice then carries its
     // own provenance, and finance does not have to come back here to ask.
     const order = buildManualOrder({
+      store: await consigneeFrom(form, form.get('source')),
       source: form.get('source'),
       code: form.get('code'),
       date: form.get('date'),
@@ -2593,6 +2688,16 @@ export default async function handler(req, res) {
     // The Stok tab is the real warehouse now - item by item, migrated from the sheet.
     // It never reads or writes a marketplace; the master stock the channels follow is
     // edited on the products page.
+    if (view === 'stock' && url.searchParams.get('tab') === 'consignment') {
+      const warehouse = await cached('warehouse', 15_000, () => loadWarehouse(), SWR);
+      const store = String(url.searchParams.get('store') ?? '').slice(0, 80);
+      console.log(`dashboard/stock: consignment ${Object.keys(openConsign(warehouse).stores).length} toko`);
+      send(200, renderConsignment({
+        user, warehouse, store, kind: String(url.searchParams.get('kind') ?? '').slice(0, 10), range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash,
+      }));
+      return;
+    }
+
     if (view === 'stock') {
       const warehouse = await cached('warehouse', 15_000, () => loadWarehouse(), SWR);
       // What the paid, unprinted orders have claimed: read off the live worklist every
@@ -2691,6 +2796,7 @@ export default async function handler(req, res) {
       send(200, renderManual({ user,
         range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash,
         editing: order,
+        consignees: await consigneesForForm(),
         source: String(order.source ?? '').toUpperCase(),
         code: order.id,
         today: channelToday('manual'),
@@ -2764,6 +2870,7 @@ export default async function handler(req, res) {
         range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash,
         source, code: formatManualCode(source, today, sequence), seqTail: encodeSequence(sequence), today,
         contacts, existingCodes: used, images: await imagesByKey(),
+        consignees: await consigneesForForm(),
         // Shopify's own prices, read from our store rather than from Shopify: the form
         // must open at the same speed whether or not Shopify is answering today.
         prices: await cached('shopify-prices', 5 * 60_000, () => priceBySku().catch(() => ({})), SWR),

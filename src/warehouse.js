@@ -311,6 +311,11 @@ function forgetUntracked(doc) {
   doc.orders = Object.fromEntries(Object.entries(doc.orders ?? {}).map(([k, o]) => [k, { ...o, items: strip(o.items) }]));
 }
 
+/** One movement on the rack, written into a document already copied for writing. */
+export const shelfMove = (doc, entry) => move(doc, entry);
+/** Fold the oldest movements away once the log is long; the totals still balance. */
+export const trimWarehouse = (doc) => trim(doc);
+
 const move = (doc, entry) => {
   const item = doc.items[entry.code];
   if (!item) return null;

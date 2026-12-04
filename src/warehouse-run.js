@@ -7,6 +7,7 @@ import { sourceShips } from './mekari/prefix.js';
 import { ordersInRange } from './db/orders.js';
 import { requestCatalogPublish } from './db/catalog.js';
 import { withGifts } from './order-gifts.js';
+import { applyConsignSales, isConsignSale, sendToStore, storeMove, saveStore, unsell } from './consignment.js';
 
 /**
  * The first time each order's label came out of the printer, onto the order. Read from
@@ -45,6 +46,10 @@ export async function loadWarehouse() {
  */
 export function onPicklist() {
   return (order) => {
+    // A consignment slip that names its shop sells goods that left the rack when they were
+    // sent to that shop; it comes off the shop's count (src/consignment.js), never the rack.
+    // A slip from before shops were named was counted here and is left as it was.
+    if (isConsignSale(order)) return false;
     if (order.channel === 'manual' && !sourceShips(order.source ?? String(order.id ?? '').split('-')[0])) return true;
     if (order.labelled) return true;
     return LEFT.has(order.stage);
@@ -71,7 +76,9 @@ export async function syncWarehouse(orders, { now = Date.now(), update = updateD
     const out = applyOrders(opened, orders, { now, admit: ready, by: 'otomatis' });
     moved = out.moved;
     const taken = Object.entries(out.doc.orders).filter(([k, o]) => !o.undone && !before.has(k) && o.picked === Math.floor(now / 1000)).map(([k]) => k);
-    return recordPick(out.doc, { at: Math.floor(now / 1000), by: 'otomatis', taken });
+    const sold = applyConsignSales(out.doc, orders, { now, by: 'otomatis' });
+    moved = [...moved, ...sold.moved];
+    return recordPick(sold.doc, { at: Math.floor(now / 1000), by: 'otomatis', taken });
   }, emptyWarehouse());
   if (moved.length) invalidate('warehouse');
   return { moved };
@@ -162,6 +169,58 @@ export async function decideRefund(input, { now = Date.now(), update = updateDoc
   }, emptyWarehouse());
   invalidate('warehouse');
   return out;
+}
+
+/** Goods sent from the rack to a consignment shop, every line in one transaction. */
+export async function recordConsignSend(input, { now = Date.now(), update = updateDoc } = {}) {
+  let out = { records: [], duplicate: false };
+  await update(WAREHOUSE_DOC, (current) => {
+    out = sendToStore(openWarehouse(current ?? emptyWarehouse(), { now }), input, { now });
+    return out.doc;
+  }, emptyWarehouse());
+  invalidate('warehouse');
+  return out;
+}
+
+/** Goods pulled back from a shop, or a shop's count, in one transaction with the rack. */
+export async function recordConsignMove(input, { now = Date.now(), update = updateDoc } = {}) {
+  let out = { record: null, duplicate: false };
+  await update(WAREHOUSE_DOC, (current) => {
+    out = storeMove(openWarehouse(current ?? emptyWarehouse(), { now }), input, { now });
+    return out.doc;
+  }, emptyWarehouse());
+  invalidate('warehouse');
+  return out;
+}
+
+/** A consignment shop added, changed or removed. */
+export async function recordConsignStore(input, { now = Date.now(), update = updateDoc } = {}) {
+  let out = { store: null, created: false };
+  await update(WAREHOUSE_DOC, (current) => {
+    out = saveStore(openWarehouse(current ?? emptyWarehouse(), { now }), input, { now });
+    return out.doc;
+  }, emptyWarehouse());
+  invalidate('warehouse');
+  return out;
+}
+
+/**
+ * A consignment slip deleted: its goods go back on the shop's count. Never throws - the
+ * slip is already gone, and the count is only the shelf's side of it.
+ */
+export async function unsellConsign({ id, by = '' }, { now = Date.now(), update = updateDoc } = {}) {
+  let moved = [];
+  try {
+    await update(WAREHOUSE_DOC, (current) => {
+      const out = unsell(openWarehouse(current ?? emptyWarehouse(), { now }), `manual|${id}`, { now, by });
+      moved = out.moved;
+      return out.doc;
+    }, emptyWarehouse());
+    if (moved.length) invalidate('warehouse');
+  } catch (error) {
+    console.warn(`consignment: ${id} tidak dikembalikan ke toko - ${error.message}`);
+  }
+  return { moved };
 }
 
 let running = null;

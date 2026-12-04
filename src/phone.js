@@ -19,3 +19,32 @@ export function phoneForCourier(value) {
   else if (digits.charAt(0) === '8') digits = '0' + digits;
   return /^0[1-9][0-9]{7,11}$/.test(digits) ? digits : null;
 }
+
+/**
+ * The one shape a phone is kept and shown in: international digits for the link, and a
+ * spaced form for people - 0821-4690-8910, "62 821-4690-8910" and "8214690 8910" are all
+ * 6282146908910, shown as +62 821-4690-8910 and opened as https://wa.me/6282146908910.
+ *
+ * Returns '' for nothing typed, null for something that is not a phone number.
+ */
+export function phoneForWa(value) {
+  const courier = phoneForCourier(value);
+  if (courier === null || courier === '') return courier;
+  return courier.charAt(0) === '+' ? courier.slice(1) : `62${courier.slice(1)}`;
+}
+
+/** +62 821-4690-8910 for 6282146908910; a foreign number as +<digits>. */
+export function phoneDisplay(intl) {
+  const digits = String(intl ?? '').replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (!digits.startsWith('62')) return `+${digits}`;
+  const rest = digits.slice(2);
+  const groups = [rest.slice(0, 3)];
+  for (let i = 3; i < rest.length; i += 4) groups.push(rest.slice(i, i + 4));
+  // A lone last digit joins the group before it: 882-1444-67283, not 882-1444-6728-3.
+  if (groups.length > 2 && groups.at(-1).length === 1) groups.splice(-2, 2, groups.at(-2) + groups.at(-1));
+  return `+62 ${groups.filter(Boolean).join('-')}`;
+}
+
+/** The chat link for a number kept by phoneForWa, or '' when there is none. */
+export const waLink = (intl) => (/^[0-9]{8,15}$/.test(String(intl ?? '')) ? `https://wa.me/${intl}` : '');

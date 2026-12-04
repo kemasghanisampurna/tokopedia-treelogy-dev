@@ -22,7 +22,7 @@ import { boardGoods } from './label-board.js';
 import { packList } from './pack-list.js';
 import { goodsLinesOf, giftLinesOf, GIFT_CHANNELS } from './gift-lines.js';
 import { giftEligibility } from './order-gifts.js';
-import { phoneForCourier } from './phone.js';
+import { phoneForCourier, phoneForWa, phoneDisplay, waLink } from './phone.js';
 import { assetHead } from './assets.js';
 
 /** Server-rendered omnichannel dashboard. No secrets and no user input reach the markup unescaped. */
@@ -78,6 +78,9 @@ const icon = {
 };
 
 icon.plus = '<path d="M12 4.5v15m7.5-7.5h-15"/>';
+icon.store = '<path d="M13.5 21v-7.5a.75.75 0 0 1 .75-.75h3a.75.75 0 0 1 .75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349M3.75 21V9.349m0 0a3.001 3.001 0 0 0 3.75-.615A2.993 2.993 0 0 0 9.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 0 0 2.25 1.016c.896 0 1.7-.393 2.25-1.015a3.001 3.001 0 0 0 3.75.614m-16.5 0a3.004 3.004 0 0 1-.621-4.72l1.189-1.19A1.5 1.5 0 0 1 5.378 3h13.243a1.5 1.5 0 0 1 1.06.44l1.19 1.189a3 3 0 0 1-.621 4.72M6.75 18h3.75a.75.75 0 0 0 .75-.75V13.5a.75.75 0 0 0-.75-.75H6.75a.75.75 0 0 0-.75.75v3.75c0 .414.336.75.75.75Z"/>';
+icon.chat = '<path d="M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 0 1-2.555-.337A5.972 5.972 0 0 1 5.41 20.97a5.969 5.969 0 0 1-.474-.065 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25Z"/>';
+icon.pin = '<path d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/><path d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z"/>';
 icon.chevL = '<path d="m15 5-7 7 7 7"/>';
 icon.chevR = '<path d="m9 5 7 7-7 7"/>';
 icon.search = '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>';
@@ -630,6 +633,15 @@ export function orderDetail(order, index, { csrf = null, back = '', gifts = null
     ? `<div class="od__f"><dt>${escape(label)}</dt><dd${mono ? ' class="mono"' : ''}>${escape(value)}</dd></div>`
     : '');
 
+  // A number that is one opens a WhatsApp chat, shown in the one format every phone is
+  // shown in; a masked marketplace number stays as the platform gave it.
+  const phoneField = (value) => {
+    const intl = phoneForWa(value);
+    const link = intl ? waLink(intl) : '';
+    if (!link) return field('Telepon', value, true);
+    return `<div class="od__f"><dt>Telepon</dt><dd class="mono"><a class="od__wa" href="${escape(link)}" target="_blank" rel="noopener noreferrer" title="Chat WhatsApp">${escape(phoneDisplay(intl))}${svg('chat')}</a></dd></div>`;
+  };
+
   const items = lines.map((l) => `<tr>
     <td>
       <span class="od__n">${escape(l.name || l.sku)}</span>
@@ -673,7 +685,7 @@ export function orderDetail(order, index, { csrf = null, back = '', gifts = null
     <dl class="od__grid">
       ${field('Pembeli', order.buyer)}
       ${field('Username Shopee', order.buyerUsername, true)}
-      ${field('Telepon', order.buyerPhone, true)}
+      ${phoneField(order.buyerPhone)}
       ${field('Email', order.buyerEmail)}
       ${field('Kurir', order.carrier)}
       ${field('Resi', order.tracking, true)}
@@ -1961,6 +1973,9 @@ tbody#rows .row:focus-visible{outline:2px solid var(--brand); outline-offset:-2p
 .od__id{margin:.5rem 0 1rem; font-size:1.05rem; font-weight:600; overflow-wrap:anywhere}
 .od__grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(11rem,1fr)); gap:.7rem 1rem; margin:0 0 1rem}
 .od__grid--wide{grid-template-columns:1fr}
+.od__wa{display:inline-flex; align-items:center; gap:.4rem; color:#5fd38a; text-decoration:none; border-bottom:1px dashed color-mix(in srgb, #25D366 45%, transparent); transition:color .18s}
+.od__wa:hover{color:#7be3a2} .od__wa:focus-visible{outline:2px solid #25D366; outline-offset:2px; border-radius:3px}
+.od__wa .ico{width:14px; height:14px}
 .od__f dt{font-size:.7rem; letter-spacing:.05em; text-transform:uppercase; color:var(--muted)}
 .od__f dd{margin:.1rem 0 0; font-size:.88rem; overflow-wrap:anywhere}
 .od__items{width:100%; font-size:.84rem; margin:0 0 1rem}
@@ -3307,9 +3322,34 @@ export function renderJurnal({
  * the running total never scrolls off. Every number is checked again on the server - the
  * live arithmetic here is a courtesy, not the authority.
  */
+/* The consignment shop picker on the Transaksi manual form. */
+const CSX_STYLE = `
+.csx__card{margin-top:.85rem; padding:.9rem 1rem; border-radius:14px; border:1px solid var(--line); background:color-mix(in srgb, var(--fg) 2.5%, var(--panel)); display:flex; flex-direction:column; gap:.75rem; animation:rise .24s var(--ease-out, ease) both}
+.csx__card[hidden]{display:none}
+.csx__row{display:grid; grid-template-columns:2.6rem minmax(0,1fr) auto; gap:.85rem; align-items:center}
+.csx__mono{display:grid; place-items:center; width:2.6rem; height:2.6rem; border-radius:12px; font-size:.78rem; font-weight:600; letter-spacing:.04em; color:var(--brand); background:color-mix(in srgb, var(--brand) 12%, transparent); border:1px solid color-mix(in srgb, var(--brand) 22%, transparent)}
+.csx__who{display:flex; flex-direction:column; gap:.2rem; min-width:0}
+.csx__who b{font-size:.95rem; font-weight:500}
+.csx__who span{display:flex; align-items:center; gap:.3rem; font-size:.76rem; color:var(--dim); min-width:0}
+.csx__who .ico{width:13px; height:13px; flex:none}
+.csx__wa{display:inline-flex; align-items:center; gap:.45rem; min-height:40px; padding:.3rem .85rem .3rem .65rem; border-radius:999px; font-size:.8rem; white-space:nowrap; text-decoration:none; color:#5fd38a; background:color-mix(in srgb, #25D366 10%, transparent); border:1px solid color-mix(in srgb, #25D366 28%, transparent); transition:background-color .18s, border-color .18s}
+a.csx__wa:hover{background:color-mix(in srgb, #25D366 18%, transparent); border-color:color-mix(in srgb, #25D366 50%, transparent)}
+a.csx__wa:focus-visible{outline:2px solid #25D366; outline-offset:2px}
+.csx__wa .ico{width:16px; height:16px}
+.csx__wa--none{color:var(--warn); background:none; border-color:var(--line)}
+.csx__stock{display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; padding-top:.7rem; border-top:1px solid var(--line)}
+.csx__lbl{font-size:.66rem; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin-right:.3rem}
+.csx__chip{display:inline-flex; align-items:center; gap:.35rem; font-size:.76rem; padding:.22rem .65rem; border-radius:999px; border:1px solid var(--line); color:var(--muted); background:var(--panel)}
+.csx__chip b{color:var(--good); font-weight:600} .csx__chip.is-short b{color:var(--bad)}
+.csx__chip--empty{border-style:dashed}
+.fset[data-cust-cs] .fld__hint a{color:var(--brand)}
+@media (max-width:640px){ .csx__row{grid-template-columns:2.4rem minmax(0,1fr)} .csx__wa{grid-column:1 / -1; justify-self:start} }
+@media (prefers-reduced-motion:reduce){ .csx__card{animation:none} }
+`;
+
 export function renderManual({
   range, errors, shopeeShop, generatedAt, csrf, flash, source, code, today, contacts = [],
-  live, existingCodes = [], images = {}, seqTail = '', prices = {}, user = null, editing = null,
+  live, existingCodes = [], images = {}, seqTail = '', prices = {}, user = null, editing = null, consignees = [],
 }) {
   /*
    * The same form, filled in, when an order is being corrected rather than entered.
@@ -3496,8 +3536,46 @@ export function renderManual({
       <button class="addln" type="button" id="addwln">+ Tambah baris</button>
     </div>`;
 
+  /*
+   * A consignment slip is billed to one of our consignment shops, picked from the list on
+   * Stok → Consignment, and comes off that shop's stock. So for CS the customer block is
+   * this one dropdown: name, phone and address are the shop's own, read by the server
+   * from its record. A slip typed before shops were named is edited the old way.
+   */
+  const csMode = !edit || Boolean(edit.consignee);
+  const picked = edit?.consignee ?? '';
+  const shopCard = (s) => {
+    const link = waLink(s.phone);
+    const stock = (s.stock ?? []).filter((x) => x.qty !== 0);
+    return `<div class="csx__card" data-card-for="${escape(s.id)}"${s.id === picked ? '' : ' hidden'}>
+      <div class="csx__row">
+        <span class="csx__mono" aria-hidden="true">${escape(String(s.name).replace(/\(.*?\)/g, ' ').split(/[\s&]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span>
+        <span class="csx__who"><b>${escape(s.name)}</b><span>${s.address ? `${svg('pin')}${escape(s.address)}` : 'Alamat belum diisi'}</span></span>
+        ${link ? `<a class="csx__wa" href="${escape(link)}" target="_blank" rel="noopener noreferrer" aria-label="Chat WhatsApp ${escape(s.name)}">${svg('chat')}<span class="mono">${escape(phoneDisplay(s.phone))}</span></a>`
+          : `<span class="csx__wa csx__wa--none">${s.phoneRaw ? `${svg('warn')}<span class="mono">${escape(s.phoneRaw)}</span>` : 'Tanpa nomor'}</span>`}
+      </div>
+      <div class="csx__stock"><span class="csx__lbl">Stok di toko</span>${stock.length
+        ? stock.map((x) => `<span class="csx__chip${x.qty < 0 ? ' is-short' : ''}"><b class="mono">${escape(String(x.qty))}</b> ${escape(x.name)}</span>`).join('')
+        : '<span class="csx__chip csx__chip--empty">Belum ada barang - kirim dulu dari Stok → Consignment</span>'}</div>
+    </div>`;
+  };
+  const shopPicker = !csMode ? '' : `
+            <div class="fset" data-cust-cs${chosen.prefix === 'CS' ? '' : ' hidden'}>
+              <h3 class="fset__h"><span class="fset__i" aria-hidden="true">${svg('store')}</span><span>Toko consignment</span></h3>
+              <div class="fld">
+                <label for="consignee">Toko</label>
+                <select id="consignee" name="consignee" required${chosen.prefix === 'CS' ? '' : ' disabled'}>
+                  <option value="">${consignees.length ? 'Pilih toko consignment&hellip;' : 'Daftar toko belum terbaca - muat ulang halaman'}</option>
+                  ${consignees.map((s) => `<option value="${escape(s.id)}"${s.id === picked ? ' selected' : ''}>${escape(s.name)}</option>`).join('')}
+                </select>
+                <span class="fld__hint">Ditagih atas nama toko ini, dan stok <b>toko ini</b> yang berkurang &mdash; bukan stok gudang. Toko baru ditambah di <a href="?view=stock&amp;tab=consignment">Stok &rarr; Consignment</a>.</span>
+              </div>
+              ${consignees.map(shopCard).join('')}
+            </div>`;
+
   return shell({ user,
     csrf,
+    style: CSX_STYLE,
     title: edit ? `Ubah ${edit.id}` : 'Transaksi manual',
     range,
     errors,
@@ -3550,7 +3628,9 @@ export function renderManual({
               </div>
             </div>
 
-            <div class="fset">
+            ${shopPicker}
+
+            <div class="fset" data-cust-other${csMode && chosen.prefix === 'CS' ? ' hidden' : ''}>
               <h3 class="fset__h">Pelanggan</h3>
               <div class="flds">
                 <div class="fld">
@@ -3775,7 +3855,25 @@ export function renderManual({
    * would be a lie of a different kind - the operator does want to see what they are
    * sending is worth - so they stay, and the server is what makes them free.
    */
+  // CS bills a consignment shop picked from the list; every other source types a customer.
+  var custCs = form.querySelector('[data-cust-cs]'), custOther = form.querySelector('[data-cust-other]');
+  var shopSelect = form.querySelector('[name="consignee"]');
+  function custShape() {
+    if (!custCs) return;
+    var cs = source().value === 'CS';
+    custCs.hidden = !cs; custOther.hidden = cs;
+    shopSelect.disabled = !cs;
+    Array.prototype.forEach.call(custOther.querySelectorAll('input, select, textarea'), function (f) { f.disabled = cs; });
+    showShop();
+  }
+  function showShop() {
+    if (!custCs) return;
+    Array.prototype.forEach.call(custCs.querySelectorAll('[data-card-for]'), function (c) { c.hidden = c.getAttribute('data-card-for') !== shopSelect.value; });
+  }
+  if (shopSelect) shopSelect.addEventListener('change', showShop);
+
   function shape() {
+    custShape();
     if (!rsFields) return;
     var on = resending();
     rsFields.hidden = !on;
@@ -4284,7 +4382,7 @@ export function renderManual({
       if (draft && draft.source !== 'RS') {
         var pick = form.querySelector('input[name="source"][value="' + draft.source + '"]');
         if (pick) { pick.checked = true; pick.dispatchEvent(new Event('change', { bubbles: true })); }
-        ['date', 'shipping', 'buyer', 'buyerPhone', 'buyerEmail', 'shipTo', 'carrier', 'note'].forEach(function (name) {
+        ['date', 'shipping', 'consignee', 'buyer', 'buyerPhone', 'buyerEmail', 'shipTo', 'carrier', 'note'].forEach(function (name) {
           var field = form.querySelector('[name="' + name + '"]:not([type="hidden"])') || form.querySelector('[name="' + name + '"]');
           if (field && draft.fields && draft.fields[name] !== undefined) field.value = draft.fields[name];
         });
@@ -4309,7 +4407,7 @@ export function renderManual({
     form.addEventListener('submit', function () {
       var source = form.querySelector('input[name="source"]:checked');
       var fields = {};
-      ['date', 'shipping', 'buyer', 'buyerPhone', 'buyerEmail', 'shipTo', 'carrier', 'note'].forEach(function (name) {
+      ['date', 'shipping', 'consignee', 'buyer', 'buyerPhone', 'buyerEmail', 'shipTo', 'carrier', 'note'].forEach(function (name) {
         var field = form.querySelector('[name="' + name + '"]:not([type="hidden"])') || form.querySelector('[name="' + name + '"]');
         if (field) fields[name] = field.value;
       });

@@ -168,7 +168,9 @@ test('an order row opens a popup carrying everything the page already knows', ()
   // The detail is rendered with the list, so opening it needs no request and no parsing.
   assert.match(html, /Anik &lt;b&gt;Maturafiah&lt;\/b&gt;/, 'nama diloloskan di dalam popup');
   assert.ok(!html.includes('<b>Maturafiah</b>'));
-  assert.match(html, /0812-3456-7890/);
+  // One format for every phone, and a tap opens the chat.
+  assert.match(html, /\+62 812-3456-7890/);
+  assert.match(html, /href="https:\/\/wa\.me\/6281234567890"/);
   assert.match(html, /Jln\. Belida 1/);
   assert.match(html, /270 Moringa Capsules/);
   assert.match(html, /Rp973\.250/);
