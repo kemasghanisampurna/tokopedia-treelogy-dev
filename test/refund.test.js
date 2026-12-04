@@ -75,3 +75,8 @@ test('the Refunded chip counts every refund, and lists them whatever the range',
   assert.doesNotMatch(renderDashboard({ ...base, filter: {}, refundCounts: { all: 0, byChannel: {} } }), /Refunded <b>/);
   assert.match(renderDashboard({ ...base, filter: { stage: 'refunded' }, refundCounts: { all: 3, byChannel: {} } }), /Showing refunded orders from all dates/);
 });
+
+test('an order refunded in full on the platform reads Refunded, even when stored as Returned', () => {
+  const data = { orders: [{ channel: 'shopify', id: '#14105', stage: 'returned', status: 'REFUNDED/FULFILLED', total: 9732500 }, { channel: 'shopify', id: '#1', stage: 'returned', status: 'VOIDED/UNFULFILLED' }] };
+  assert.deepEqual(markRefunded(data, {}).orders.map((o) => o.stage), ['refunded', 'returned']);
+});

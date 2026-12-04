@@ -154,7 +154,9 @@ export function shopifyStage(order) {
   const paid = order.displayFinancialStatus;
   const shipped = order.displayFulfillmentStatus;
 
-  if (paid === 'REFUNDED' || paid === 'VOIDED') return 'returned';
+  // Refunded in full on Shopify: the same status the team gives an order with the Refund button.
+  if (paid === 'REFUNDED') return 'refunded';
+  if (paid === 'VOIDED') return 'returned';
   if (order.cancelledAt) return 'cancelled';
   if (paid === 'PENDING' || paid === 'AUTHORIZED') return 'unpaid';
   if (shipped === 'FULFILLED') return 'completed';

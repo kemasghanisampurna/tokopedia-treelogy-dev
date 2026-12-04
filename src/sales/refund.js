@@ -24,12 +24,21 @@ export async function loadRefunds() {
 
 /** The orders with the refunded ones showing their status: Refunded, whatever the platform says. */
 export function markRefunded(data, refunds) {
-  if (!data?.orders || !Object.keys(refunds ?? {}).length) return data;
-  return { ...data, orders: data.orders.map((o) => {
-    const r = refunds[refundKey(o)];
-    return r ? { ...o, stage: 'refunded', refundedAt: r.at, refundedBy: r.by } : o;
-  }) };
+  if (!data?.orders) return data;
+  let changed = false;
+  const orders = data.orders.map((o) => {
+    const r = refunds?.[refundKey(o)];
+    if (r) { changed = true; return { ...o, stage: 'refunded', refundedAt: r.at, refundedBy: r.by }; }
+    // Refunded on the platform itself (Shopify says REFUNDED once the money is all back):
+    // read before this status existed, such an order is stored as Returned.
+    if (isPlatformRefunded(o) && o.stage !== 'refunded') { changed = true; return { ...o, stage: 'refunded' }; }
+    return o;
+  });
+  return changed ? { ...data, orders } : data;
 }
+
+/** An order the platform itself reports as refunded in full. */
+export const isPlatformRefunded = (order) => /^REFUNDED\b/i.test(String(order?.status ?? ''));
 
 /** The orders a worklist shows, without the refunded ones: nothing is left to do for them. */
 export function withoutRefunds(data, refunds) {

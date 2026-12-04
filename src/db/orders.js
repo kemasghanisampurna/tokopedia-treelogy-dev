@@ -228,6 +228,15 @@ export async function ordersMatchingId(fragment, { limit = 30, ...options } = {}
  * @returns {Promise<object[]>} the orders it holds; anything missing is simply absent,
  *   which is the caller's cue to go and ask the platform for those and only those.
  */
+/**
+ * Every order the platform reports as refunded in full, whatever its age. Few: a refund in
+ * full is rare, and the Refunded chip counts and lists them beside the ones the team marked.
+ */
+export async function platformRefundedOrders() {
+  const rows = await selectAll('orders', { select: 'payload', 'payload->>status': 'ilike.REFUNDED*' });
+  return rows.map((row) => row.payload).filter(Boolean);
+}
+
 export async function ordersByIds(selection) {
   const byChannel = new Map();
   for (const { channel, id } of selection) {

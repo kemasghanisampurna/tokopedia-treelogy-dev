@@ -48,7 +48,7 @@ import { refreshOrders, refreshOneOrder, RESHIPS, diffOrder } from '../src/order
 import { discardManual } from '../src/sales/discard.js';
 import { refundOrder, loadRefunds, withoutRefunds, markRefunded } from '../src/sales/refund.js';
 import { markRearranged } from '../src/shopee/retry.js';
-import { orderById, ordersByIds, ordersMatchingId, ID_SEARCH_MIN } from '../src/db/orders.js';
+import { orderById, ordersByIds, ordersMatchingId, platformRefundedOrders, ID_SEARCH_MIN } from '../src/db/orders.js';
 
 /**
  * Which typed-in sources can be corrected in place rather than deleted and re-entered:
@@ -2993,13 +2993,19 @@ export default async function handler(req, res) {
     let orders = filterOrders(data.orders, filter);
     // Refunded is a status the team gives an order, whatever its age: the chip counts every
     // refund and lists them across all dates, not just the ones in the range on screen.
-    const refundKeys = Object.keys(refunds).map((k) => ({ channel: k.slice(0, k.indexOf(':')), id: k.slice(k.indexOf(':') + 1) }));
-    const refundCounts = { all: refundKeys.length, byChannel: {} };
-    for (const k of refundKeys) refundCounts.byChannel[k.channel] = (refundCounts.byChannel[k.channel] ?? 0) + 1;
+    // Marked here with the Refund button, or refunded in full on the platform (Shopify).
+    const onPlatform = await cached('orders:platform-refunded', 60_000, () => platformRefundedOrders().catch(() => [])).catch(() => []);
+    const refundKeys = new Map(Object.keys(refunds).map((k) => [k, { channel: k.slice(0, k.indexOf(':')), id: k.slice(k.indexOf(':') + 1) }]));
+    for (const o of onPlatform) refundKeys.set(`${o.channel}:${o.id}`, { channel: o.channel, id: o.id });
+    const refundCounts = { all: refundKeys.size, byChannel: {} };
+    for (const k of refundKeys.values()) refundCounts.byChannel[k.channel] = (refundCounts.byChannel[k.channel] ?? 0) + 1;
     if (!q && filter.stage === 'refunded') {
-      const wanted = refundKeys.filter((k) => filter.channel === 'all' || k.channel === filter.channel);
-      const stored = wanted.length ? await ordersByIds(wanted).catch(() => []) : [];
-      const listed = markRefunded({ orders: stored }, refunds).orders.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+      const wanted = [...refundKeys.values()].filter((k) => filter.channel === 'all' || k.channel === filter.channel);
+      const have = new Map(onPlatform.map((o) => [`${o.channel}:${o.id}`, o]));
+      const missing = wanted.filter((k) => !have.has(`${k.channel}:${k.id}`));
+      const stored = missing.length ? await ordersByIds(missing).catch(() => []) : [];
+      const all = [...wanted.map((k) => have.get(`${k.channel}:${k.id}`)).filter(Boolean), ...stored];
+      const listed = markRefunded({ orders: all }, refunds).orders.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
       orders = Object.assign(listed, { fuzzy: false });
     }
     if (q) {
