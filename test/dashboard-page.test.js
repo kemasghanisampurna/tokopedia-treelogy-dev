@@ -1195,3 +1195,16 @@ test('Shopify is never offered for editing, adding or removing: the team does th
   const bulk = list.slice(list.indexOf('data-bk'));
   assert.ok(!/value="shopify"/.test(bulk), 'aksi massal tanpa Shopify');
 });
+
+test('a search starts clean: the form drops the chips, and the page says it looked at every date', async () => {
+  const { renderDashboard } = await import('../src/dashboard-page.js');
+  const { summarize } = await import('../src/omni.js');
+  const orders = Object.assign([], { fuzzy: false });
+  const base = { orders, summary: summarize([]), errors: {}, range: { preset: '7d', from: '2026-11-27', to: '2026-12-04', label: '7 days' }, baseQuery: 'preset=7d&channel=shopee&stage=completed&page=3' };
+  const searching = renderDashboard({ ...base, filter: { q: '261024EUSXG1PP' }, searching: true });
+  const form = searching.match(/<form class="searchform"[\s\S]*?<\/form>/)[0];
+  assert.match(form, /name="preset" value="7d"/);
+  assert.doesNotMatch(form, /name="(channel|stage|page)"/);
+  assert.match(searching, /Searching all dates for <b>261024EUSXG1PP<\/b>/);
+  assert.doesNotMatch(renderDashboard({ ...base, filter: {}, searching: false }), /Searching all dates/);
+});

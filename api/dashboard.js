@@ -3179,17 +3179,30 @@ export default async function handler(req, res) {
     }
 
     const summary = summarize(data.orders);
-    const filter = {
-      channel: url.searchParams.get('channel') ?? 'all',
-      stage: url.searchParams.get('stage') ?? 'all',
-      q: url.searchParams.get('q') ?? '',
-    };
-    const orders = filterOrders(data.orders, filter);
+    // A search looks everywhere: the channel and status chips, and the date range, narrow
+    // a browse, and an order number typed in is not a browse. The order that is "missing"
+    // is usually one from before the range (261024EUSXG1PP on 4 Dec, a seven-day view).
+    const q = (url.searchParams.get('q') ?? '').trim();
+    const filter = q
+      ? { channel: 'all', stage: 'all', q }
+      : { channel: url.searchParams.get('channel') ?? 'all', stage: url.searchParams.get('stage') ?? 'all', q: '' };
+    let orders = filterOrders(data.orders, filter);
+    if (q) {
+      // Matched on the id alone, and across every date. An exact hit in the range keeps
+      // its place; one outside it is added; "closest orders" yields to a real match.
+      const stored = await ordersMatchingId(q, { limit: 30 }).catch(() => []);
+      const have = new Set(orders.map((o) => `${o.channel}:${o.id}`));
+      const outside = orders.fuzzy ? stored : stored.filter((o) => !have.has(`${o.channel}:${o.id}`));
+      if (outside.length) {
+        const merged = (orders.fuzzy ? outside : [...orders, ...outside]).sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+        orders = Object.assign(merged, { fuzzy: false });
+      }
+    }
     console.log(`dashboard: ${data.orders.length} orders for ${range.label}, ${orders.length} match, page ${paging.page}, errors=${Object.keys(data.errors).join(',') || 'none'} (${took()})`);
     const gifts = can(user, 'write')
       ? await giftContext().catch((error) => { console.warn(`dashboard: hadiah tidak tersedia - ${error.message}`); return null; })
       : null;
-    send(200, renderDashboard({ user, ...data, orders, summary, filter, paging, baseQuery, flash, csrf, swap: await swapOffer(swapFor, user), gifts }));
+    send(200, renderDashboard({ user, ...data, orders, summary, filter, searching: Boolean(q), paging, baseQuery, flash, csrf, swap: await swapOffer(swapFor, user), gifts }));
   } catch (error) {
     console.error(`dashboard: render failed - ${error.message}`);
     send(502, dashboardError('Could not load orders', error.message));

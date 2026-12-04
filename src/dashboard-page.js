@@ -1428,7 +1428,7 @@ ${script}
  */
 export function renderDashboard({
   orders, summary, errors, range, truncated = [], maxPerPlatform, shopeeShop, generatedAt,
-  filter = {}, paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null, flash = null, csrf = null, swap = null, gifts = null }) {
+  filter = {}, searching = false, paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null, flash = null, csrf = null, swap = null, gifts = null }) {
   // The popup's picture of each gift comes from the same catalogue the picker shows.
   const giftCtx = gifts ? { ...gifts, bySku: new Map((gifts.catalog ?? []).map((p) => [p.sku, p])) } : null;
   const { all, byChannel } = summary;
@@ -1469,7 +1469,9 @@ export function renderDashboard({
   // Everything but the search box travels as hidden fields, so submitting keeps the
   // range and the chips and only changes the query.
   const searchHidden = [...new URLSearchParams(baseQuery)]
-    .filter(([k]) => k !== 'q')
+    // A new search starts clean: the chips and the page are left behind (the date range is
+    // kept for the rest of the dashboard, but a search does not use it).
+    .filter(([k]) => !['q', 'channel', 'stage', 'page'].includes(k))
     .map(([k, v]) => `<input type="hidden" name="${escape(k)}" value="${escape(v)}">`)
     .join('');
 
@@ -1505,6 +1507,7 @@ export function renderDashboard({
       ${stageChips}
       <button class="exbtn" type="button" id="ex-open" aria-haspopup="dialog">${svg('export')}Export</button>
     </div>
+${searching && !orders.fuzzy ? `<div class="alert alert--soft fz" role="status">${svg('search')}<span>Searching all dates for <b>${escape(q)}</b> - channel, status and date filters are not applied.</span></div>` : ''}
 ${orders.fuzzy ? `<div class="alert alert--soft fz" role="status">${svg('search')}<span>Nothing matches <b>${escape(q)}</b> exactly - here are the ${orders.length} closest orders, nearest first.</span></div>` : ''}
         ${pager(paged, { baseQuery, noun }).replace('class="pager"', 'class="pager pager--top"')}
     <div class="scroll">
