@@ -1,4 +1,4 @@
-import { request, isSupabaseConfigured } from './client.js';
+import { request, selectAll, isSupabaseConfigured } from './client.js';
 
 /**
  * Refunds, as Finance reads them.
@@ -10,6 +10,18 @@ import { request, isSupabaseConfigured } from './client.js';
  * (fin_sales_return); db/schema.sql carries the table for reference.
  */
 const TABLE = 'order_refunds';
+
+/** The refunds as the dashboard overlays them: { 'channel:id': { at, by, total } }. */
+export const refundsFromRows = (rows = []) => Object.fromEntries(rows.map((r) => [
+  `${r.channel}:${r.order_id}`,
+  { at: r.refunded_at, by: r.refunded_by ?? '', total: Number(r.amount) || 0 },
+]));
+
+/** Every refund on record, of any age. Empty when the database is not configured. */
+export async function listRefunds({ config } = {}) {
+  if (!isSupabaseConfigured(config)) return {};
+  return refundsFromRows(await selectAll(TABLE, { select: 'channel,order_id,refunded_at,refunded_by,amount' }, config ? { config } : {}));
+}
 
 export async function recordRefund({ channel, id, at, by = '', total = 0 }, { config } = {}) {
   if (!isSupabaseConfigured(config)) return false;

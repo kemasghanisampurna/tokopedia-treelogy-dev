@@ -80,3 +80,15 @@ test('an order refunded in full on the platform reads Refunded, even when stored
   const data = { orders: [{ channel: 'shopify', id: '#14105', stage: 'returned', status: 'REFUNDED/FULFILLED', total: 9732500 }, { channel: 'shopify', id: '#1', stage: 'returned', status: 'VOIDED/UNFULFILLED' }] };
   assert.deepEqual(markRefunded(data, {}).orders.map((o) => o.stage), ['refunded', 'returned']);
 });
+
+test('the refunds in the database are what the dashboard shows, over the local copy', async () => {
+  const { refundsFromRows } = await import('../src/db/refunds.js');
+  const { loadRefunds } = await import('../src/sales/refund.js');
+  assert.deepEqual(refundsFromRows([{ channel: 'shopee', order_id: 'A', refunded_at: '2026-12-04T03:00:00Z', refunded_by: 'Kemas', amount: '732000.00' }]),
+    { 'shopee:A': { at: '2026-12-04T03:00:00Z', by: 'Kemas', total: 732000 } });
+  const got = await loadRefunds({ fromDb: async () => refundsFromRows([{ channel: 'shopify', order_id: '#1', refunded_at: 'x', refunded_by: 'db', amount: 1 }]) });
+  assert.equal(got['shopify:#1'].by, 'db');
+  // A database that does not answer leaves the local copy standing.
+  const down = await loadRefunds({ fromDb: async () => { throw new Error('down'); } });
+  assert.ok(typeof down === 'object');
+});

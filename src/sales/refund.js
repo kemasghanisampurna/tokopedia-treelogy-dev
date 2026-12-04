@@ -1,5 +1,5 @@
 import { orderById } from '../db/orders.js';
-import { recordRefund } from '../db/refunds.js';
+import { recordRefund, listRefunds } from '../db/refunds.js';
 import { readDoc, updateDoc } from '../store/index.js';
 import { isReadOnly, ReadOnlyError } from '../stock-sync.js';
 import { invalidate } from '../cache.js';
@@ -10,16 +10,20 @@ import { invalidate } from '../cache.js';
  * back is done by hand - nothing here touches a platform or a payment.
  *
  * The platform still reports the order as it was (Completed, Shipping...), and the next
- * read would bring that back. So the refund is remembered in REFUNDS_DOC and laid over the
- * order wherever the orders are listed; the worklists (process, labels) leave it out.
+ * read would bring that back. So the stored order is left as it is - Finance's posting reads
+ * its stage - and the refund, kept in order_refunds, is laid over the order wherever the
+ * orders are listed; the worklists (process, labels) leave it out. REFUNDS_DOC is the copy
+ * kept on this server, read as a fallback when the database does not answer.
  */
 
 export const REFUNDS_DOC = 'orders/refunded.json';
 
 export const refundKey = (order) => `${order.channel}:${order.id}`;
 
-export async function loadRefunds() {
-  return (await readDoc(REFUNDS_DOC).catch(() => null))?.orders ?? {};
+export async function loadRefunds({ fromDb = listRefunds } = {}) {
+  const local = (await readDoc(REFUNDS_DOC).catch(() => null))?.orders ?? {};
+  // The database wins: it is what Finance booked from.
+  return { ...local, ...(await fromDb().catch(() => ({}))) };
 }
 
 /** The orders with the refunded ones showing their status: Refunded, whatever the platform says. */

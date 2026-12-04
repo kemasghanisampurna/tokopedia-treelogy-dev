@@ -18,7 +18,7 @@ test('Shopify two-axis status collapses onto the shared lifecycle', () => {
   assert.equal(shopifyStage(order('PAID', 'PARTIALLY_FULFILLED')), 'shipping');
   assert.equal(shopifyStage(order('PAID', 'IN_PROGRESS')), 'shipping');
   assert.equal(shopifyStage(order('PAID', 'FULFILLED')), 'completed');
-  assert.equal(shopifyStage(order('REFUNDED', 'FULFILLED')), 'refunded');
+  assert.equal(shopifyStage(order('REFUNDED', 'FULFILLED')), 'returned');
   assert.equal(shopifyStage(order('VOIDED', 'UNFULFILLED')), 'returned');
 });
 
