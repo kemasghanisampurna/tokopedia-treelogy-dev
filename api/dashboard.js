@@ -2991,6 +2991,17 @@ export default async function handler(req, res) {
       ? { channel: 'all', stage: 'all', q }
       : { channel: url.searchParams.get('channel') ?? 'all', stage: url.searchParams.get('stage') ?? 'all', q: '' };
     let orders = filterOrders(data.orders, filter);
+    // Refunded is a status the team gives an order, whatever its age: the chip counts every
+    // refund and lists them across all dates, not just the ones in the range on screen.
+    const refundKeys = Object.keys(refunds).map((k) => ({ channel: k.slice(0, k.indexOf(':')), id: k.slice(k.indexOf(':') + 1) }));
+    const refundCounts = { all: refundKeys.length, byChannel: {} };
+    for (const k of refundKeys) refundCounts.byChannel[k.channel] = (refundCounts.byChannel[k.channel] ?? 0) + 1;
+    if (!q && filter.stage === 'refunded') {
+      const wanted = refundKeys.filter((k) => filter.channel === 'all' || k.channel === filter.channel);
+      const stored = wanted.length ? await ordersByIds(wanted).catch(() => []) : [];
+      const listed = markRefunded({ orders: stored }, refunds).orders.sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
+      orders = Object.assign(listed, { fuzzy: false });
+    }
     if (q) {
       // Matched on the id alone, and across every date. An exact hit in the range keeps
       // its place; one outside it is added; "closest orders" yields to a real match.
@@ -3007,7 +3018,7 @@ export default async function handler(req, res) {
     const gifts = can(user, 'write')
       ? await giftContext().catch((error) => { console.warn(`dashboard: hadiah tidak tersedia - ${error.message}`); return null; })
       : null;
-    send(200, renderDashboard({ user, ...data, orders, summary, filter, searching: Boolean(q), paging, baseQuery, flash, csrf, swap: await swapOffer(swapFor, user), gifts }));
+    send(200, renderDashboard({ user, ...data, orders, summary, filter, searching: Boolean(q), refundCounts, paging, baseQuery, flash, csrf, swap: await swapOffer(swapFor, user), gifts }));
   } catch (error) {
     console.error(`dashboard: render failed - ${error.message}`);
     send(502, dashboardError('Could not load orders', error.message));

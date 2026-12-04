@@ -52,3 +52,14 @@ test('a refunded order stays in the list as Refunded, and is out of the revenue'
   assert.equal(s.all.stages.refunded, 1);
   assert.equal(s.all.revenue, 5000);
 });
+
+test('the Refunded chip counts every refund, and lists them whatever the range', async () => {
+  const { renderDashboard } = await import('../src/dashboard-page.js');
+  const { summarize } = await import('../src/omni.js');
+  const base = { orders: Object.assign([], { fuzzy: false }), summary: summarize([]), errors: {}, range: { preset: '7d', from: '2026-11-27', to: '2026-12-04', label: '7 days' }, baseQuery: 'preset=7d' };
+  const chips = renderDashboard({ ...base, filter: {}, refundCounts: { all: 3, byChannel: { shopee: 2, shopify: 1 } } });
+  assert.match(chips, /Refunded <b>3<\/b>/);
+  assert.match(renderDashboard({ ...base, filter: { channel: 'shopee' }, refundCounts: { all: 3, byChannel: { shopee: 2 } } }), /Refunded <b>2<\/b>/);
+  assert.doesNotMatch(renderDashboard({ ...base, filter: {}, refundCounts: { all: 0, byChannel: {} } }), /Refunded <b>/);
+  assert.match(renderDashboard({ ...base, filter: { stage: 'refunded' }, refundCounts: { all: 3, byChannel: {} } }), /Showing refunded orders from all dates/);
+});

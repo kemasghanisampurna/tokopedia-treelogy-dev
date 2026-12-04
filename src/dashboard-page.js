@@ -1425,7 +1425,7 @@ ${script}
  */
 export function renderDashboard({
   orders, summary, errors, range, truncated = [], maxPerPlatform, shopeeShop, generatedAt,
-  filter = {}, searching = false, paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null, flash = null, csrf = null, swap = null, gifts = null }) {
+  filter = {}, searching = false, refundCounts = null, paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null, flash = null, csrf = null, swap = null, gifts = null }) {
   // The popup's picture of each gift comes from the same catalogue the picker shows.
   const giftCtx = gifts ? { ...gifts, bySku: new Map((gifts.catalog ?? []).map((p) => [p.sku, p])) } : null;
   const { all, byChannel } = summary;
@@ -1456,10 +1456,13 @@ export function renderDashboard({
   // Stage counts follow the channel chip, so "Siap kirim 11" means eleven on Shopee when
   // Shopee is selected, not eleven across the shop.
   const stages = channel === 'all' ? all.stages : (byChannel[channel]?.stages ?? {});
+  // Refunded counts every refund, of any date (the others count the range on screen).
+  const refundN = refundCounts ? (channel === 'all' ? refundCounts.all : (refundCounts.byChannel?.[channel] ?? 0)) : (stages.refunded ?? 0);
+  const countOf = (s) => (s === 'refunded' ? refundN : stages[s] ?? 0);
   const stageChips = [
     chip('All statuses', stage === 'all', link({ stage: 'all' })),
-    ...STAGES.filter((s) => stages[s] > 0).map(
-      (s) => chip(`${escape(STAGE_META[s].label)} <b>${stages[s]}</b>`, stage === s, link({ stage: s })),
+    ...STAGES.filter((s) => countOf(s) > 0 || (s === 'refunded' && stage === 'refunded')).map(
+      (s) => chip(`${escape(STAGE_META[s].label)} <b>${countOf(s)}</b>`, stage === s, link({ stage: s })),
     ),
   ].join('');
 
@@ -1504,6 +1507,7 @@ export function renderDashboard({
       ${stageChips}
       <button class="exbtn" type="button" id="ex-open" aria-haspopup="dialog">${svg('export')}Export</button>
     </div>
+${stage === 'refunded' && !searching ? `<div class="alert alert--soft fz" role="status">${svg('search')}<span>Showing refunded orders from all dates.</span></div>` : ''}
 ${searching && !orders.fuzzy ? `<div class="alert alert--soft fz" role="status">${svg('search')}<span>Searching all dates for <b>${escape(q)}</b> - channel, status and date filters are not applied.</span></div>` : ''}
 ${orders.fuzzy ? `<div class="alert alert--soft fz" role="status">${svg('search')}<span>Nothing matches <b>${escape(q)}</b> exactly - here are the ${orders.length} closest orders, nearest first.</span></div>` : ''}
         ${pager(paged, { baseQuery, noun }).replace('class="pager"', 'class="pager pager--top"')}
