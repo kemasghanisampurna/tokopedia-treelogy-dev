@@ -4,7 +4,8 @@ import { refundOrder, withoutRefunds, markRefunded, REFUNDS_DOC } from '../src/s
 
 /**
  * Refund: the order stays in the orders list with the status Refunded, remembered in the
- * refunds document so the platform's own status does not bring it back. Money is finance's, by hand.
+ * refunds document so the platform's own status does not bring it back, and Finance is told
+ * so it books the sales return. Paying the buyer back is by hand.
  */
 
 const order = { channel: 'shopify', id: '#11452', total: 1145000, stage: 'to_ship' };
@@ -14,6 +15,7 @@ function rig() {
   const deps = {
     read: async (c, id) => (c === order.channel && id === order.id ? order : null),
     update: async (key, fn, initial) => { assert.equal(key, REFUNDS_DOC); state.refunds = fn(state.refunds ?? initial); },
+    record: async (row) => { if (state.recordError) throw state.recordError; state.finance = row; },
   };
   return { state, deps };
 }
@@ -24,6 +26,16 @@ test('a refunded order is recorded with who did it', async () => {
   assert.deepEqual(out, { id: '#11452', channel: 'shopify', total: 1145000 });
   assert.equal(state.refunds.orders['shopify:#11452'].by, 'Kemas');
   assert.equal(state.refunds.orders['shopify:#11452'].total, 1145000);
+  // Finance is told, with the same moment, so it books the sales return.
+  assert.deepEqual({ ...state.finance, at: undefined }, { channel: 'shopify', id: '#11452', at: undefined, by: 'Kemas', total: 1145000 });
+  assert.equal(state.finance.at, state.refunds.orders['shopify:#11452'].at);
+});
+
+test('Finance not told: the order is not marked Refunded, so Refund can be pressed again', async () => {
+  const { state, deps } = rig();
+  state.recordError = new Error('supabase down');
+  await assert.rejects(() => refundOrder({ channel: 'shopify', id: '#11452' }, deps), /supabase down/);
+  assert.equal(state.refunds, null);
 });
 
 test('a typed-in sale or an unknown order is refused', async () => {

@@ -283,6 +283,27 @@ create table if not exists public.catalog_shelf_items (
 );
 
 -- ---------------------------------------------------------------------------
+-- Refund (dibukukan Finance)
+-- ---------------------------------------------------------------------------
+
+-- Pesanan yang direfund lewat tombol Refund dashboard (src/sales/refund.js). Refund tidak
+-- mengubah stage pesanan, jadi Finance membaca tabel ini dan membukukan retur penjualan
+-- (Sales Return 41.02.02) pada tanggal refund. Tabel, trigger, dan hak aksesnya dibuat oleh
+-- migrasi Finance 33 (fin_sales_return); di sini hanya sebagai rujukan.
+create table if not exists public.order_refunds (
+  channel      text        not null,
+  order_id     text        not null,
+  refunded_at  timestamptz not null,
+  refunded_by  text        not null default '',
+  amount       numeric(18, 2),
+  source       text        not null default 'dashboard',
+  note         text        not null default '',
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  primary key (channel, order_id)
+);
+
+-- ---------------------------------------------------------------------------
 -- Hak akses
 -- ---------------------------------------------------------------------------
 
@@ -293,6 +314,7 @@ alter table public.orders          enable row level security;
 alter table public.order_lines     enable row level security;
 alter table public.ingest_coverage enable row level security;
 alter table public.shipment_tracking enable row level security;
+alter table public.order_refunds   enable row level security;
 -- Hanya kunci rahasia (service role) yang menulis katalog; RLS tanpa policy, sama seperti orders.
 alter table public.catalog_products    enable row level security;
 alter table public.catalog_shelf_items enable row level security;
@@ -301,6 +323,7 @@ revoke all on public.orders          from anon, authenticated;
 revoke all on public.order_lines     from anon, authenticated;
 revoke all on public.ingest_coverage from anon, authenticated;
 revoke all on public.shipment_tracking from anon, authenticated;
+revoke all on public.order_refunds   from anon, authenticated;
 
 -- Postgres memberikan EXECUTE atas setiap fungsi baru kepada PUBLIC, jadi mencabutnya
 -- dari anon saja tidak menutup apa pun - anon mewarisi lewat PUBLIC. Diuji langsung

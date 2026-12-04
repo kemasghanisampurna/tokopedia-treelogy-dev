@@ -1,12 +1,13 @@
 import { orderById } from '../db/orders.js';
+import { recordRefund } from '../db/refunds.js';
 import { readDoc, updateDoc } from '../store/index.js';
 import { isReadOnly, ReadOnlyError } from '../stock-sync.js';
 import { invalidate } from '../cache.js';
 
 /**
- * An order the team refunded: it stays in the orders list with the status Refunded. The
- * money itself is finance's job, done by hand - nothing here touches a platform or a
- * payment.
+ * An order the team refunded: it stays in the orders list with the status Refunded, and
+ * Finance books its sales return (order_refunds, see src/db/refunds.js). Paying the buyer
+ * back is done by hand - nothing here touches a platform or a payment.
  *
  * The platform still reports the order as it was (Completed, Shipping...), and the next
  * read would bring that back. So the refund is remembered in REFUNDS_DOC and laid over the
@@ -36,7 +37,7 @@ export function withoutRefunds(data, refunds) {
   return { ...data, orders: data.orders.filter((o) => !refunds[refundKey(o)]) };
 }
 
-export async function refundOrder({ channel, id, by = '' }, { read = orderById, update = updateDoc } = {}) {
+export async function refundOrder({ channel, id, by = '' }, { read = orderById, update = updateDoc, record = recordRefund } = {}) {
   if (!channel || !id) throw new Error('tidak ada pesanan yang disebut');
   if (channel === 'manual') throw new Error('transaksi manual dihapus lewat "Hapus transaksi", bukan refund');
   const order = await read(channel, id);
@@ -44,6 +45,9 @@ export async function refundOrder({ channel, id, by = '' }, { read = orderById, 
   if (isReadOnly()) throw new ReadOnlyError(`refund ${id}`);
 
   const at = new Date().toISOString();
+  // Finance books the sales return. It comes first: should it fail, the order is not
+  // marked Refunded, and pressing Refund again does it all.
+  await record({ channel, id: order.id, at, by, total: Number(order.total) || 0 });
   await update(REFUNDS_DOC, (doc) => ({
     orders: { ...(doc?.orders ?? {}), [refundKey(order)]: { at, by, total: Number(order.total) || 0 } },
   }), { orders: {} });

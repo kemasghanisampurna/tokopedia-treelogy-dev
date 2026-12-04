@@ -74,12 +74,12 @@ test('a marketplace order offers Refund, a typed-in sale does not', () => {
   const html = page([manual, { ...manual, channel: 'shopify', id: '#11107', source: undefined }]);
   assert.equal((html.match(/value="refund_order"/g) ?? []).length, 1);
   assert.match(html, /name="channel" value="shopify">\s*<input type="hidden" name="order" value="#11107">/);
-  assert.match(html, /data-confirm="Refund #11107 worth [^"]*Record the sales return in Finance/);
-  assert.match(html, /Marks the order Refunded and leaves the rest of its data\. Record the sales return in Finance\./);
+  assert.match(html, /data-confirm="Refund #11107 worth [^"]*Finance books the sales return/);
+  assert.match(html, /Marks the order Refunded and leaves the rest of its data\. Finance books the sales return\./);
   assert.ok(!/refund_order/.test(page([manual])));
   // Once refunded it offers no second refund, and says who and when.
   const done = page([{ ...manual, channel: 'shopify', id: '#11107', source: undefined, stage: 'refunded', refundedAt: '2026-12-04T03:00:00.000Z', refundedBy: 'Kemas' }]);
   assert.ok(!/refund_order/.test(done));
-  assert.match(done, /Refunded on 04 Dec 2026 by Kemas\. Record the sales return in Finance\./);
+  assert.match(done, /Refunded on 04 Dec 2026 by Kemas\. Finance books the sales return\./);
   assert.ok(!/refund_order/.test(page([{ ...manual, channel: 'shopify', id: '#1', source: undefined }], { csrf: null })));
 });
