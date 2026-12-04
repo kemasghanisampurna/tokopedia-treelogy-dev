@@ -1,7 +1,6 @@
 import { SOURCES } from './sources.js';
 import { MANUAL_SOURCES, PREFIXES, isManualSource, sourceShips } from './prefix.js';
 import { findProduct, PRODUCTS, onMasterChange } from '../master.js';
-import { InvoiceError, withoutEmoji } from '../mekari/invoice.js';
 import { plainText } from '../pdf-text.js';
 import { phoneForCourier } from '../phone.js';
 import { channelDayStart, channelDate, channelToday } from '../clock.js';
@@ -11,14 +10,22 @@ import { channelDayStart, channelDate, channelToday } from '../clock.js';
  *
  * Consignment, La Brisa, WhatsApp, walk-in and wholesale have no marketplace behind them,
  * so somebody types them in. They are turned into exactly the same order shape the four
- * channels produce, which means they go through the same invoice mapper, the same total
- * verification and the same idempotency key - one set of books, not two.
+ * channels produce, which means they are stored, listed and totalled exactly like any
+ * other order - one table of sales, not two.
  *
  * Nothing here talks to a network. Everything a typed transaction can get wrong is
- * caught in this file, before anything reaches the accounts.
+ * caught in this file, before anything is saved.
  */
 
 const MAX_LINES = 40;
+
+/** A typed-in sale that cannot be accepted as entered; the message says what to fix. */
+export class SaleError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'SaleError';
+  }
+}
 
 export const SOURCE_OPTIONS = MANUAL_SOURCES.map((prefix) => ({
   prefix,
@@ -27,7 +34,6 @@ export const SOURCE_OPTIONS = MANUAL_SOURCES.map((prefix) => ({
   // on seven days: these are the sales somebody has to chase, which is exactly why they
   // are not given the fortnight a marketplace gets for money it has already taken.
   termDays: SOURCES[prefix].termDays,
-  tag: SOURCES[prefix].tag,
 }));
 
 /** Products worth offering, newest naming first; gifts are sellable too (as a zero line). */
@@ -112,7 +118,7 @@ export function suggestCode(prefix, existingCodes = [], now = Date.now()) {
  * validation instead of quietly pointing at somebody else's transaction.
  *
  * The check is taken mod 29, not Crockford's own mod 37. His table pads the alphabet
- * with * ~ $ = U, and a code has to survive a URL, a Jurnal custom_id and the code
+ * with * ~ $ = U, and a code has to survive a URL and the code
  * validator here, none of which want a dollar sign in it: numbers 32 and 33 were handed
  * out with * and ~ on the end and both were refused at the door. 29 is prime and 32 is
  * 3 mod 29, so a single wrong symbol and a swapped pair are still both caught, and
@@ -127,7 +133,7 @@ export const SEQUENCE_LENGTH = 6;
 export const SEQUENCE_MAX = 32 ** SEQUENCE_LENGTH - 1; // 1,073,741,823
 
 export function encodeSequence(n) {
-  if (!Number.isInteger(n) || n < 1 || n > SEQUENCE_MAX) throw new InvoiceError(`sequence number ${n} is out of range`);
+  if (!Number.isInteger(n) || n < 1 || n > SEQUENCE_MAX) throw new SaleError(`sequence number ${n} is out of range`);
   let value = n;
   let out = '';
   while (value > 0) {
@@ -167,9 +173,9 @@ const CODE_PATTERN = /^[A-Z]{2}-[A-Za-z0-9-]{1,40}$/;
 
 const money = (value, field) => {
   const n = Number(value);
-  if (!Number.isFinite(n)) throw new InvoiceError(`${field} is not a number`);
-  if (n < 0) throw new InvoiceError(`${field} cannot be negative`);
-  if (!Number.isInteger(n)) throw new InvoiceError(`${field} must be a whole number of rupiah`);
+  if (!Number.isFinite(n)) throw new SaleError(`${field} is not a number`);
+  if (n < 0) throw new SaleError(`${field} cannot be negative`);
+  if (!Number.isInteger(n)) throw new SaleError(`${field} must be a whole number of rupiah`);
   return n;
 };
 
@@ -178,9 +184,8 @@ const money = (value, field) => {
  *
  * @param {{source, code, date, customer?, buyer?, buyerPhone?, buyerEmail?, shipTo?, carrier?, note, shipping, paid, depositTo, lines, addedBy?: string}} input
  *   `addedBy` is the name of the person who typed the sale in. It is stamped on the end of
- *   the note - which is what Jurnal shows as the memo - so the invoice itself says who
- *   entered it, not just the activity log here.
- * @returns {object} an order, ready for buildInvoice
+ *   the note, so the order itself says who entered it, not just the activity log here.
+ * @returns {object} an order, ready to be saved
  */
 /** "titip di toko A" + Kemas → "titip di toko A - ditambahkan oleh Kemas"; no name, no suffix. */
 export const withAuthor = (note, addedBy) => {
@@ -207,17 +212,17 @@ export const MANUAL_CARRIERS = [
 
 export function buildManualOrder(input) {
   const source = String(input.source ?? '').trim().toUpperCase();
-  if (!isManualSource(source)) throw new InvoiceError(`source "${source}" is not a manual source`);
+  if (!isManualSource(source)) throw new SaleError(`source "${source}" is not a manual source`);
 
   const code = String(input.code ?? '').trim().toUpperCase();
-  if (!CODE_PATTERN.test(code)) throw new InvoiceError(`code "${code}" is not in the PREFIX-xxxx form`);
-  if (!code.startsWith(`${source}-`)) throw new InvoiceError(`code ${code} does not match source ${source}`);
+  if (!CODE_PATTERN.test(code)) throw new SaleError(`code "${code}" is not in the PREFIX-xxxx form`);
+  if (!code.startsWith(`${source}-`)) throw new SaleError(`code ${code} does not match source ${source}`);
 
   const dayStart = channelDayStart(String(input.date ?? ''), 'manual');
-  if (dayStart === null) throw new InvoiceError('invalid date');
+  if (dayStart === null) throw new SaleError('invalid date');
   const now = Math.floor((input.now ?? Date.now()) / 1000);
   const todayStart = channelDayStart(channelDate(now, 'manual'), 'manual');
-  if (dayStart > todayStart) throw new InvoiceError('the date is in the future');
+  if (dayStart > todayStart) throw new SaleError('the date is in the future');
   /**
    * A sale dated today is stamped the moment it was typed. A back-dated one is stamped
    * midday of the day it names.
@@ -239,16 +244,16 @@ export function buildManualOrder(input) {
   const createdAt = dayStart === todayStart ? now : dayStart + 12 * 3600;
 
   const rows = (input.lines ?? []).filter((l) => l && l.sku);
-  if (rows.length === 0) throw new InvoiceError('no product lines yet');
-  if (rows.length > MAX_LINES) throw new InvoiceError(`at most ${MAX_LINES} lines`);
+  if (rows.length === 0) throw new SaleError('no product lines yet');
+  if (rows.length > MAX_LINES) throw new SaleError(`at most ${MAX_LINES} lines`);
 
   const lines = rows.map((line, index) => {
     const sku = String(line.sku).trim();
     const product = findProduct(sku);
-    if (!product) throw new InvoiceError(`SKU ${sku} is not in the master data`);
+    if (!product) throw new SaleError(`SKU ${sku} is not in the master data`);
 
     const qty = Number(line.qty);
-    if (!Number.isInteger(qty) || qty <= 0) throw new InvoiceError(`quantity of line ${index + 1} is invalid`);
+    if (!Number.isInteger(qty) || qty <= 0) throw new SaleError(`quantity of line ${index + 1} is invalid`);
 
     const unitPrice = money(line.unitPrice, `price of line ${index + 1}`);
     // A discount can be typed either way round. A percentage is only ever a way of saying
@@ -257,12 +262,12 @@ export function buildManualOrder(input) {
     const percent = String(line.discountMode ?? 'rp') === 'pct';
     const typed = Number(line.unitDiscount ?? 0);
     if (percent && (!Number.isFinite(typed) || typed < 0 || typed > 100)) {
-      throw new InvoiceError(`discount of line ${index + 1} must be between 0 and 100 percent`);
+      throw new SaleError(`discount of line ${index + 1} must be between 0 and 100 percent`);
     }
     const unitDiscount = percent
       ? Math.round((unitPrice * typed) / 100)
       : money(line.unitDiscount ?? 0, `discount of line ${index + 1}`);
-    if (unitDiscount > unitPrice) throw new InvoiceError(`discount of line ${index + 1} exceeds its price`);
+    if (unitDiscount > unitPrice) throw new SaleError(`discount of line ${index + 1} exceeds its price`);
 
     return {
       sku: product.sku,
@@ -286,7 +291,7 @@ export function buildManualOrder(input) {
    * the rack's (src/consignment.js). The caller resolves the id to the record.
    */
   const store = input.store ?? null;
-  if (store && source !== 'CS') throw new InvoiceError('a consignment shop is only for the Consignment source');
+  if (store && source !== 'CS') throw new SaleError('a consignment shop is only for the Consignment source');
   if (store) {
     input = {
       ...input,
@@ -295,27 +300,24 @@ export function buildManualOrder(input) {
     };
   }
 
-  // One customer, typed once. The name on the form is the contact the invoice is raised
-  // against in Jurnal and the name on the parcel; left empty, the source itself is the
-  // customer, which is what a consignment shop's monthly invoice wants anyway.
-  // Names become a Jurnal contact, and Jurnal refuses an emoji in its free text (a memo
-  // with one sank a sale on 24 Sep). The memo was cleaned; the contact name never was.
-  const buyer = plainText(withoutEmoji(String(input.buyer ?? ''))).trim();
-  if (buyer.length > 120) throw new InvoiceError('customer name is too long');
-  const customer = withoutEmoji(String(input.customer ?? '')).trim() || buyer || PREFIXES[source].label;
-  if (customer.length > 120) throw new InvoiceError('customer name is too long');
+  // One customer, typed once. The name on the form is the customer of the sale and the
+  // name on the parcel; left empty, the source itself is the customer, which is what a
+  // consignment shop's monthly statement wants anyway.
+  const buyer = plainText(String(input.buyer ?? '')).trim();
+  if (buyer.length > 120) throw new SaleError('customer name is too long');
+  const customer = String(input.customer ?? '').trim() || buyer || PREFIXES[source].label;
+  if (customer.length > 120) throw new SaleError('customer name is too long');
   // Stored the way the courier label prints it, whatever the paste looked like.
   const buyerPhone = phoneForCourier(input.buyerPhone);
-  if (buyerPhone === null) throw new InvoiceError(`phone number "${plainText(input.buyerPhone).trim()}" is not valid - example: 081234567890`);
+  if (buyerPhone === null) throw new SaleError(`phone number "${plainText(input.buyerPhone).trim()}" is not valid - example: 081234567890`);
   const buyerEmail = String(input.buyerEmail ?? '').trim();
-  if (buyerEmail.length > 120) throw new InvoiceError('email is too long');
-  // Jurnal validates the email itself and rejects the whole invoice over it, so a typo
-  // is caught here where the operator can still fix it.
-  if (buyerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) throw new InvoiceError(`email "${buyerEmail}" is not valid`);
+  if (buyerEmail.length > 120) throw new SaleError('email is too long');
+  // A typo is caught here where the operator can still fix it.
+  if (buyerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) throw new SaleError(`email "${buyerEmail}" is not valid`);
   const shipTo = plainText(input.shipTo).trim();
-  if (shipTo.length > 400) throw new InvoiceError('address is too long');
+  if (shipTo.length > 400) throw new SaleError('address is too long');
   const carrier = String(input.carrier ?? '').trim();
-  if (carrier && !MANUAL_CARRIERS.includes(carrier)) throw new InvoiceError(`courier "${carrier}" is not in the list`);
+  if (carrier && !MANUAL_CARRIERS.includes(carrier)) throw new SaleError(`courier "${carrier}" is not in the list`);
 
   return {
     channel: 'manual',
@@ -331,9 +333,6 @@ export function buildManualOrder(input) {
      * packing still ahead of them. Entered as done they were invisible to Proses and to
      * the Picklist, which are the two screens that exist to make sure a parcel actually
      * leaves, and the goods were picked off whatever the label happened to say.
-     *
-     * Both stages post: POSTABLE_STAGES holds to_ship as well, so the invoice is raised
-     * exactly as before.
      */
     stage: sourceShips(source) ? 'to_ship' : 'completed',
     status: 'MANUAL',
@@ -380,19 +379,19 @@ export function buildManualOrder(input) {
  */
 export function buildResend(input) {
   const source = String(input.source ?? '').trim().toUpperCase();
-  if (source !== 'RS') throw new InvoiceError(`source "${source}" is not a resend`);
+  if (source !== 'RS') throw new SaleError(`source "${source}" is not a resend`);
 
   const link = {
     channel: String(input.resendFor?.channel ?? '').trim(),
     id: String(input.resendFor?.id ?? '').trim(),
   };
-  if (!link.channel || !link.id) throw new InvoiceError('a resend must name the order that was sent wrong');
+  if (!link.channel || !link.id) throw new SaleError('a resend must name the order that was sent wrong');
   if (link.channel === 'manual' && link.id.startsWith('RS-')) {
-    throw new InvoiceError('a resend cannot point at another resend');
+    throw new SaleError('a resend cannot point at another resend');
   }
 
   const wrongRows = (input.wrongLines ?? []).filter((l) => l && l.sku);
-  if (wrongRows.length === 0) throw new InvoiceError('name the goods that were sent wrongly');
+  if (wrongRows.length === 0) throw new SaleError('name the goods that were sent wrongly');
 
   // The replacement never carries money. Zeroed here rather than refused, because an
   // operator filling a price in is describing what the goods are worth, not asking to
@@ -405,12 +404,12 @@ export function buildResend(input) {
 
   const wrong = wrongRows.map((line, index) => {
     const product = findProduct(String(line.sku).trim());
-    if (!product) throw new InvoiceError(`SKU ${line.sku} is not in the master data`);
+    if (!product) throw new SaleError(`SKU ${line.sku} is not in the master data`);
     const qty = Number(line.qty);
-    if (!Number.isInteger(qty) || qty <= 0) throw new InvoiceError(`quantity of wrongly sent goods on line ${index + 1} is invalid`);
+    if (!Number.isInteger(qty) || qty <= 0) throw new SaleError(`quantity of wrongly sent goods on line ${index + 1} is invalid`);
     const unitPrice = Number(line.unitPrice);
     if (!Number.isFinite(unitPrice) || unitPrice < 0 || !Number.isInteger(unitPrice)) {
-      throw new InvoiceError(`value of wrongly sent goods on line ${index + 1} is invalid`);
+      throw new SaleError(`value of wrongly sent goods on line ${index + 1} is invalid`);
     }
     return {
       sku: product.sku,
@@ -423,7 +422,7 @@ export function buildResend(input) {
   });
 
   const value = wrong.reduce((n, l) => n + l.unitPrice * l.qty, 0);
-  if (value <= 0) throw new InvoiceError('the value of the wrongly sent goods is zero - nothing to book');
+  if (value <= 0) throw new SaleError('the value of the wrongly sent goods is zero - nothing to book');
 
   return {
     ...order,
@@ -442,17 +441,9 @@ export function buildResend(input) {
 /**
  * What to tell the operator after a typed-in sale, and it is only ever what happened.
  *
- * `postManual` answers with five different things and the screen used to celebrate four
- * of them. `mismatch` is the one that matters: Jurnal accepted the invoice and stored a
- * different number than it was sent, so an invoice exists and it is wrong - and the popup
- * said "Tersimpan di Jurnal" beside the amount we had meant to send, which was the one
- * number on the screen that was not true.
- *
- * Only a clean create, that also reached our own table, celebrates. Everything else says
- * what it is. Anything needing a decision is an error-coloured note that stays on screen
- * rather than a green one that leaves after two seconds, and it is logged as a failure,
- * because a mismatch recorded as "ok" is how an invoice holding the wrong number stops
- * being anybody's problem.
+ * Only a sale that reached the order list celebrates. Anything else says what it is, as an
+ * error-coloured note that stays on screen rather than a green one that leaves after two
+ * seconds.
  *
  * Pure on purpose: what an operator is told about money is a decision worth being able
  * to test without a network.
@@ -461,27 +452,15 @@ export function manualOutcome({ status, error = '', id, total, listed = true, li
   const amount = `Rp${Number(total ?? 0).toLocaleString('id-ID')}`;
 
   if (status === 'created' && listed) {
-    return { kind: 'ok', message: `${id} saved in Jurnal for ${amount}`, celebrate: 'Saved in Jurnal' };
+    return { kind: 'ok', message: `${id} saved for ${amount}`, celebrate: 'Saved' };
   }
   if (status === 'created') {
-    // The books have it, the order list does not. Both halves are said, because
-    // "tersimpan" alone is what sends somebody looking for a sale that is not on screen.
-    return { kind: 'error', message: `${id} reached Jurnal for ${amount}, but not the order list: ${listError}` };
+    return { kind: 'error', message: `${id} for ${amount} did not reach the order list: ${listError}` };
   }
   if (status === 'exists') {
-    return { kind: 'ok', message: `${id} is already in Jurnal, not created twice` };
+    return { kind: 'ok', message: `${id} is already in the order list, not created twice` };
   }
-  if (status === 'queued') {
-    // Saved, and said to be only that. No celebration: that one means "in the books".
-    return { kind: 'ok', message: `${id} saved in the order list for ${amount}. Jurnal is having trouble; the invoice is sent automatically once it recovers` };
-  }
-  if (status === 'mismatch') {
-    return { kind: 'error', message: `${id}: ${error}` };
-  }
-  // 'failed' never reaches here - it throws further up - and anything else is a status
-  // this code has not been taught. Saying so is safer than guessing which way it went.
-  return {
-    kind: 'error',
-    message: `${id}: Jurnal answered "${status}", it may not be saved - check Jurnal before trying again`,
-  };
+  // Anything else is a status this code has not been taught. Saying so is safer than
+  // guessing which way it went.
+  return { kind: 'error', message: `${id}: ${error || `answered "${status}"`}, it may not be saved - check the order list before trying again` };
 }

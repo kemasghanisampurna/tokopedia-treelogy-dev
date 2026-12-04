@@ -92,16 +92,16 @@ test('an oversized body is refused rather than buffered', async () => {
 
 test('only a retryable failure asks the platform to send again', () => {
   // Every other outcome is a 200: a stream of non-2xx gets the push channel suspended,
-  // which costs far more orders than the one that could not be booked.
+  // which costs far more orders than the one that could not be saved.
   assert.equal(statusFor({ status: 'failed' }), 500);
-  for (const status of ['created', 'exists', 'skipped', 'held', 'ignored', 'dry-run']) {
+  for (const status of ['stored', 'ignored']) {
     assert.equal(statusFor({ status }), 200, status);
   }
 });
 
-test('a push whose order is already stored is answered 200 even when the books fail', () => {
+test('a push whose order is already stored is answered 200 even when the follow-up fails', () => {
   // Shopify drops a subscription after 8 failures in a row; ORDERS_UPDATED was lost that
-  // way while Jurnal refused every call, and address edits stopped reaching the dashboard.
+  // way once, and address edits stopped reaching the dashboard.
   assert.equal(statusFor({ status: 'failed', stored: true }), 200);
   assert.equal(statusFor({ status: 'failed', stored: false }), 500);
 });

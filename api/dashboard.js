@@ -4,7 +4,7 @@ import { loadOrders, loadOutstanding, rememberOrders } from '../src/orders-sourc
 import { ordersForPrinting } from '../src/orders-by-id.js';
 import { isSupabaseConfigured } from '../src/db/client.js';
 import { saveOrders } from '../src/db/orders.js';
-import { renderDashboard, renderProducts, renderLabels, renderLabelLookup, renderProcess, renderStock, renderJurnal, renderManual, renderForecast, renderReviews, renderExpressLog, renderLogin, dashboardError, renderOrderPicks, VALID_VIEWS } from '../src/dashboard-page.js';
+import { renderDashboard, renderProducts, renderLabels, renderLabelLookup, renderProcess, renderStock, renderManual, renderForecast, renderReviews, renderExpressLog, renderLogin, dashboardError, renderOrderPicks, VALID_VIEWS } from '../src/dashboard-page.js';
 import { renderUsers } from '../src/pages/users.js';
 import { renderActivity } from '../src/pages/activity.js';
 import { renderAgent } from '../src/pages/agent.js';
@@ -48,14 +48,12 @@ import { refreshOrders, refreshOneOrder, RESHIPS, diffOrder } from '../src/order
 import { discardManual } from '../src/sales/discard.js';
 import { refundOrder, loadRefunds, withoutRefunds } from '../src/sales/refund.js';
 import { markRearranged } from '../src/shopee/retry.js';
-import { amendManualInvoice } from '../src/mekari/amend.js';
 import { orderById, ordersByIds, ordersMatchingId, ID_SEARCH_MIN } from '../src/db/orders.js';
 
 /**
  * Which typed-in sources can be corrected in place rather than deleted and re-entered:
- * every one that is a sale (19 Oct, widened from WhatsApp alone). The edit rewrites the
- * Jurnal invoice in the same step, and Jurnal refuses once a payment is recorded on it.
- * A resend is not here - it has no invoice, and is tied to the order it replaces.
+ * every one that is a sale (19 Oct, widened from WhatsApp alone).
+ * A resend is not here - it is tied to the order it replaces.
  */
 const EDITABLE_SOURCES = new Set(SELLING_SOURCES);
 
@@ -85,7 +83,7 @@ let settledAt = 0;
  *
  * Bounded three ways: only rows that are actionable, only the oldest of those, and at
  * most once every forty-five seconds however many times the page is opened. Marketplace
- * budget, never Jurnal's.
+ * budget.
  */
 async function settleWorklist(data, arranged, { now = Date.now() } = {}) {
   /*
@@ -143,34 +141,17 @@ import { loadReceived, applyReceived } from '../src/received.js';
 import { renderWarehouse } from '../src/pages/warehouse.js';
 import { resolveRange } from '../src/range.js';
 import { cached, invalidate } from '../src/cache.js';
-import { runSync, loadSyncLedger, syncOverview, postManual, manualCodes, isOutage } from '../src/mekari/sync.js';
-import { queueForRetry, forgetRetry } from '../src/mekari/retry.js';
-import { postingAccounts } from '../src/mekari/accounts.js';
-
-/**
- * How the screen describes where a settled marketplace sale lands.
- *
- * Not an account name any more: each channel has its own pooling account, so there is no
- * single one to name. The detail belongs in Jurnal; what the operator needs here is that
- * it is not the bank.
- */
-const POOLED_LABEL = 'pooling account per channel';
-import { buildManualOrder, buildResend, formatManualCode, encodeSequence, manualOutcome } from '../src/sales/manual.js';
+import { buildManualOrder, buildResend, formatManualCode, encodeSequence } from '../src/sales/manual.js';
 import { reserveManualSequence } from '../src/sales/sequence.js';
-import { buildInvoice, verifyInvoice, customIdFor } from '../src/mekari/invoice.js';
-import { listContacts, ensureProductsFor } from '../src/mekari/setup.js';
 import { wibDate } from '../src/range.js';
 import { channelToday, channelDate, businessToday } from '../src/clock.js';
-import { loadHeartbeat } from '../src/mekari/heartbeat.js';
-import { loadImageManifest } from '../src/mekari/images.js';
+import { loadImageManifest } from '../src/shopify/image-manifest.js';
 import { loadForecast } from '../src/forecast/engine.js';
-import { notifySyncFailures } from '../src/notify/telegram.js';
-import { ensureReady } from '../src/mekari/setup.js';
-import { isMekariConfigured } from '../src/mekari/client.js';
 import { withFallback } from '../src/snapshot.js';
 import { sendBody } from '../src/compress.js';
 import { speculationRulesHeader } from '../src/assets.js';
 import { SELLING_SOURCES } from '../src/sales/prefix.js';
+import { saleValue } from '../src/sales/value.js';
 import {
   COOKIE_NAME, isConfigured, login, tokenMatches, parseCookies,
   issueSession, authenticate, sessionCookie, clearedCookie, safeRedirect, readFormBody,
@@ -191,9 +172,6 @@ import {
  */
 
 const PATH = '/api/dashboard';
-
-// How long somebody at the counter waits on Jurnal before the sale is saved without it.
-const MANUAL_POST_MS = 25_000;
 
 // Orders churn fastest, the catalogue slower, the ledger only when we write it.
 const ORDERS_TTL_MS = 45_000;
@@ -493,9 +471,9 @@ const ACTION_MENU = {
   cs_send: 'stock', cs_move: 'stock', cs_store: 'stock',
   bulk_price: 'products', bulk_stock: 'products', bulk_active: 'products', bulk_publish: 'products', bulk_remove: 'products',
   product_master: 'products', product_remove: 'products',
-  mass_arrange: 'process', fulfil: 'process', mekari_sync: 'jurnal', manual_invoice: 'jurnal',
-  label_printed: 'labels', label_assign: 'labels', label_unassign: 'labels', reviews_sync: 'reviews', refresh_order: 'orders', refund_order: 'orders', gift_add: 'orders', gift_remove: 'orders', discard_manual: 'jurnal',
-  manual_update: 'jurnal',
+  mass_arrange: 'process', fulfil: 'process', manual_invoice: 'manual',
+  label_printed: 'labels', label_assign: 'labels', label_unassign: 'labels', reviews_sync: 'reviews', refresh_order: 'orders', refund_order: 'orders', gift_add: 'orders', gift_remove: 'orders', discard_manual: 'manual',
+  manual_update: 'manual',
   agent_shipping: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent',
   user_invite: 'users', user_resend: 'users', user_role: 'users', user_status: 'users', user_delete: 'users',
 };
@@ -971,8 +949,6 @@ export async function handleWrite(form, ip, user, csrf) {
   }
 
   if (action === 'manual_update') {
-    if (!isMekariConfigured()) throw new Error('Mekari credentials are not filled in');
-
     const code = String(form.get('code') ?? '').trim();
     const before = await orderById('manual', code);
     if (!before) throw new Error(`transaction ${code} is not in the list`);
@@ -1026,13 +1002,6 @@ export async function handleWrite(form, ip, user, csrf) {
     if (Number.isFinite(claimed) && claimed !== order.total) {
       throw new Error(`the total on screen (${claimed}) does not match the recalculated total (${order.total})`);
     }
-    if (process.env.MEKARI_SYNC_LIVE !== '1') {
-      throw new Error(`${code} is valid at ${order.total}, but MEKARI_SYNC_LIVE is not set`);
-    }
-
-    // Jurnal first. If the books refuse the change - a payment has been recorded against
-    // the invoice - our own row must not quietly move away from them.
-    const amended = await amendManualInvoice(order);
 
     // Who changed it, kept on the order itself so the popup can say so without anybody
     // having to open the activity log.
@@ -1051,7 +1020,7 @@ export async function handleWrite(form, ip, user, csrf) {
       editedTimes: Number(before.editedTimes ?? 0) + 1,
     };
     const saved = await saveOrders([edited], { source: 'manual-edit' });
-    if (saved.rejected.length > 0) throw new Error(`the invoice was updated but the order list rejected it: ${saved.rejected[0].error}`);
+    if (saved.rejected.length > 0) throw new Error(`the order list rejected the change: ${saved.rejected[0].error}`);
     // The shop's count follows the slip now, not at the next sweep.
     if (edited.consignee) void warehouseAfterOrder(edited);
 
@@ -1072,19 +1041,17 @@ export async function handleWrite(form, ip, user, csrf) {
     }
 
     invalidate('orders');
-    invalidate('jurnal');
 
     const what = changes.map((c) => c.field).join(', ') || 'nothing changed';
     console.log(`dashboard: manual_update ${code} - ${what}${reprint ? ' (label perlu cetak ulang)' : ''}`);
     return {
       view: 'orders',
-      message: `${code} changed (${what})${amended.amended ? '' : ' - no invoice in Jurnal to update yet'}${reprint ? ' - label marked for reprint' : ''}`,
+      message: `${code} changed (${what})${reprint ? ' - label marked for reprint' : ''}`,
       audit: {
-        menu: 'jurnal', verb: 'edit', target: `manual ${code}`,
+        menu: 'manual', verb: 'edit', target: `manual ${code}`,
         summary: `Changed ${code} to Rp${order.total.toLocaleString('id-ID')} - ${what}`,
         changes: [
           ...changes,
-          ...(amended.amended ? [{ field: 'Jurnal invoice', from: String(amended.transactionNo ?? amended.invoiceId), to: 'updated' }] : []),
           ...(reprint ? [{ field: 'label', from: 'printed', to: 'reprint needed' }] : []),
         ],
       },
@@ -1097,9 +1064,7 @@ export async function handleWrite(form, ip, user, csrf) {
     const out = await refundOrder({ channel, id, by: user.name || user.email });
     // If its goods had left the shelf, the Stok page now asks whether they came back.
     const { held } = await holdRefundFor({ channel, id, reason: 'refund' });
-    const where = `${out.returned
-      ? `sales return ${out.returnNo ?? ''}${out.existing ? ' (already in Jurnal)' : ''} recorded for invoice ${out.transactionNo ?? out.invoiceId}${out.paymentRemoved ? ', its payment removed' : ''}`.replace('  ', ' ')
-      : out.gone ? 'the invoice is no longer in Jurnal' : 'no invoice in Jurnal yet'}${held ? ', waiting for goods confirmation in Stock' : ''}`;
+    const where = held ? 'waiting for goods confirmation in Stock; record the sales return in Finance' : 'record the sales return in Finance';
     console.log(`dashboard: refund_order ${channel} ${id} - ${where}`);
     return {
       view: 'orders', message: `${id} refunded: removed from the list, ${where}`,
@@ -1108,7 +1073,6 @@ export async function handleWrite(form, ip, user, csrf) {
         summary: `Refund ${channel} ${id} worth Rp${out.total.toLocaleString('id-ID')} - ${where}`,
         changes: [
           { field: 'status', from: 'active', to: 'refund' },
-          ...(out.returned ? [{ field: 'Jurnal sales return', from: null, to: String(out.returnNo ?? out.transactionNo ?? out.invoiceId) }] : []),
         ],
       },
     };
@@ -1174,9 +1138,6 @@ export async function handleWrite(form, ip, user, csrf) {
     const { moved: restocked } = await unsellConsign({ id, by: user.name || user.email });
 
     const where = [
-      out.wasInvoiced
-        ? (out.gone ? `invoice ${out.transactionNo ?? out.invoiceId} deleted in Jurnal` : `Jurnal did not refuse to delete invoice ${out.transactionNo ?? out.invoiceId}, but it is not yet confirmed gone`)
-        : 'never entered Jurnal',
       out.removedFromList ? 'order row deleted' : 'no order row to delete',
       ...(held ? ['waiting for goods confirmation in Stock'] : []),
       ...(restocked.length ? ['goods back in the consignment shop stock'] : []),
@@ -1184,13 +1145,12 @@ export async function handleWrite(form, ip, user, csrf) {
 
     console.log(`dashboard: discard_manual ${id} - ${where}`);
     return {
-      view: 'orders', ...(out.wasInvoiced && !out.gone ? { kind: 'error' } : {}), message: `${id} deleted (${where})`,
+      view: 'orders', message: `${id} deleted (${where})`,
       audit: {
-        menu: 'jurnal', verb: 'delete', target: `manual ${id}`,
+        menu: 'manual', verb: 'delete', target: `manual ${id}`,
         summary: `Deleted manual transaction ${id} worth Rp${out.total.toLocaleString('id-ID')} - ${where}`,
         changes: [
           { field: 'amount', from: String(out.total), to: null },
-          ...(out.wasInvoiced ? [{ field: 'Jurnal invoice', from: String(out.transactionNo ?? out.invoiceId), to: null }] : []),
         ],
       },
     };
@@ -1956,18 +1916,15 @@ export async function handleWrite(form, ip, user, csrf) {
       invalidate('ledger');
     }
     invalidate('catalog');
-    // Into Jurnal at once, so its first invoice finds it. Not fatal: an invoice that meets
-    // a missing product creates it itself (postInvoiceCreatingProducts).
-    const jurnal = await productIntoJurnal(sku);
     const label = (c) => LISTING_CHANNELS[c].label;
-    console.log(`dashboard: product_create ${sku} [${picked.join(',')}] ${ok.length} ok, ${failed.length} gagal; jurnal ${jurnal}`);
+    console.log(`dashboard: product_create ${sku} [${picked.join(',')}] ${ok.length} ok, ${failed.length} gagal`);
     return {
       view: 'products',
       back: `?view=products&sku=${encodeURIComponent(sku)}`,
       kind: failed.length ? 'error' : 'ok',
       message: `${picked.length === 0
         ? `${sku} added to the master`
-        : `${ok.length ? `${sku} created${draft ? ' as a draft' : ''} on ${ok.map((r) => label(r.channel)).join(', ')}` : `${sku} not yet confirmed on any channel`}${failed.length ? `; problems on ${failed.map((r) => `${label(r.channel)} (${r.error})`).join(', ')}` : ''}`}; Jurnal: ${jurnal}`,
+        : `${ok.length ? `${sku} created${draft ? ' as a draft' : ''} on ${ok.map((r) => label(r.channel)).join(', ')}` : `${sku} not yet confirmed on any channel`}${failed.length ? `; problems on ${failed.map((r) => `${label(r.channel)} (${r.error})`).join(', ')}` : ''}`}`,
       celebrate: failed.length ? null : 'Product created',
       audit: {
         menu: 'products', verb: 'add', target: sku,
@@ -2049,59 +2006,9 @@ export async function handleWrite(form, ip, user, csrf) {
     };
   }
 
-  if (action === 'mekari_sync') {
-    if (!isMekariConfigured()) throw new Error('Mekari credentials are not filled in');
-    if (process.env.MEKARI_SYNC_LIVE !== '1') {
-      throw new Error('sync is still locked - set MEKARI_SYNC_LIVE=1 first');
-    }
-
-    // Orders are re-read rather than trusted from the form: the page only ever carries a
-    // count, so nothing a browser sends can decide what gets booked.
-    const range = resolveRange({ preset: '7d' });
-    // Read live rather than from the database, even though the database is usually ahead
-    // of nothing at all: this writes to the books, and the one place worth paying full
-    // price for the freshest possible answer is the one where being a minute stale posts
-    // a wrong number. The read is kept afterwards so it is not wasted.
-    const live = await collectOrders({ range, tracking: false });
-    const { orders } = live;
-    await rememberOrders(live, range);
-    const accounts = await postingAccounts();
-
-    const ledgerNow = await loadSyncLedger();
-    await ensureReady({ dryRun: false, readyAt: ledgerNow.ready_at ?? null });
-    // Sized to Jurnal's quota, like the sweep; whatever does not fit is picked up by the
-    // next scheduled sweep, and the message says so rather than implying it was all sent.
-    const result = await runSync({ orders, accounts, dryRun: false, limit: 15, deadlineMs: 80_000 });
-    invalidate('jurnal');
-
-    if (result.skipped) return { view: 'jurnal', message: 'Another sync is already running' };
-    const failed = result.results.filter((r) => r.status === 'failed' || r.status === 'mismatch');
-    await notifySyncFailures({ source: 'tombol Kirim di dashboard', results: result.results });
-    console.log(`dashboard: mekari_sync ${result.created} created, ${result.exists} existing, ${result.failed} failed, ${result.deferred} deferred`);
-    // `remaining` already counts the deferred ones: it is the backlog minus what this run
-    // actually got into the ledger, so adding them again told the operator twice as many
-    // sales were still waiting as there were.
-    const later = result.remaining;
-    return {
-      view: 'jurnal',
-      ...(failed.length ? { kind: 'error' } : {}),
-      message: failed.length === 0
-        ? `${result.created} invoices created in Jurnal${result.exists ? `, ${result.exists} already there` : ''}` +
-          (result.voided ? `, ${result.voided} cancelled and deleted` : '') +
-          (result.returned ? `, ${result.returned} refunds recorded as sales returns` : '') +
-          (later > 0 ? `, the remaining ${later} will go out in the next automatic sweep` : '')
-        : `${result.created} succeeded, ${failed.length} had problems -  ${failed[0].customId}: ${failed[0].error}`,
-      audit: {
-        menu: 'jurnal', verb: 'sync', target: `${result.created} invoices`,
-        summary: `Sent sales to Jurnal: ${result.created} invoices created, ${result.exists ?? 0} already there, ${failed.length} with problems${later > 0 ? `, ${later} waiting for the sweep` : ''}`,
-        changes: result.results.filter((r) => r.status !== 'exists').map((r) => ({ field: r.customId ?? r.id ?? '?', to: r.status, note: r.error ?? '' })),
-      },
-    };
-  }
-
   if (action === 'manual_invoice' && String(form.get('source') ?? '').toUpperCase() === 'RS') {
     /*
-     * A resend. It never reaches Mekari Jurnal at all, by decision.
+     * A resend. It is a parcel, never a sale.
      *
      * Not a sale: the customer paid once, on the order this is attached to, and that
      * invoice already records it. Not a correction either - that invoice says exactly what
@@ -2180,8 +2087,6 @@ export async function handleWrite(form, ip, user, csrf) {
   }
 
   if (action === 'manual_invoice') {
-    if (!isMekariConfigured()) throw new Error('Mekari credentials are not filled in');
-
     // Rebuilt from the submitted fields and checked from scratch. The running total the
     // browser showed is a courtesy; nothing it sent is trusted as arithmetic.
     const lines = form.getAll('sku').map((sku, index) => ({
@@ -2193,8 +2098,7 @@ export async function handleWrite(form, ip, user, csrf) {
       discountMode: form.getAll('discountMode')[index],
     }));
 
-    // The memo Jurnal shows ends with who typed the sale in: the invoice then carries its
-    // own provenance, and finance does not have to come back here to ask.
+    // The note ends with who typed the sale in, so the order carries its own provenance.
     const order = buildManualOrder({
       store: await consigneeFrom(form, form.get('source')),
       source: form.get('source'),
@@ -2203,7 +2107,7 @@ export async function handleWrite(form, ip, user, csrf) {
       note: form.get('note'),
       addedBy: user.name || user.email,
       shipping: form.get('shipping'),
-      // Who the parcel goes to and how, which is not always who the invoice bills.
+      // Who the parcel goes to and how, which is not always who the sale is billed to.
       buyer: form.get('buyer'),
       buyerPhone: form.get('buyerPhone'),
       buyerEmail: form.get('buyerEmail'),
@@ -2212,117 +2116,43 @@ export async function handleWrite(form, ip, user, csrf) {
       lines,
     });
 
-    // The code must not already be booked. The ledger is read fresh, not from the cache,
-    // because the case this guards against is a double submit seconds apart - and the
-    // idempotency key in Jurnal is the last line behind this one, not the first.
-    const ledger = await loadSyncLedger().catch(() => ({ orders: {} }));
-    if (manualCodes(ledger).includes(order.id)) {
+    // The code must not already be taken. Read fresh from the orders table, not from a
+    // cache, because the case this guards against is a double submit seconds apart.
+    const existing = await ordersByIds([{ channel: 'manual', id: order.id }]).catch(() => []);
+    if (existing.length > 0) {
       throw new Error(`code ${order.id} is already used by another transaction; open the form again for a new code`);
     }
 
-    // One saved while Jurnal was out is in the orders table and not yet in the ledger.
-    if (isSupabaseConfigured()) {
-      const existing = await ordersByIds([{ channel: 'manual', id: order.id }]).catch(() => []);
-      if (existing.length > 0) {
-        throw new Error(`code ${order.id} is already used by another transaction; open the form again for a new code`);
-      }
-    }
-
-    // A typed-in sale is never auto-paid, so the chart only matters for the shape of the
-    // payload - but it is read all the same, so manual and marketplace go through one path.
-    // Unreadable because Jurnal is out, nothing is sent at all: a contact created without
-    // its receivable keeps the wrong one for good.
-    let outage = null;
-    const accounts = await postingAccounts({ deadlineAt: Date.now() + MANUAL_POST_MS }).catch((error) => {
-      if (!isOutage(error)) throw error;
-      outage = error.message;
-      return null;
-    });
-    const built = buildInvoice({ order, accounts });
-    verifyInvoice(built, built.expectedTotal);
-
-    // A disagreement between what the operator saw and what is about to be booked is a
+    // Recomputed from the lines, not read back from the order's own total. A
+    // disagreement between what the operator saw and what is about to be saved is a
     // stop, not a rounding note - they approved a number, and that is the number.
+    const expectedTotal = saleValue(order);
     const claimed = Number(form.get('total'));
-    if (Number.isFinite(claimed) && claimed !== built.expectedTotal) {
-      throw new Error(`the total on screen (${claimed}) does not match the recalculated total (${built.expectedTotal})`);
+    if (Number.isFinite(claimed) && claimed !== expectedTotal) {
+      throw new Error(`the total on screen (${claimed}) does not match the recalculated total (${expectedTotal})`);
     }
 
-    if (process.env.MEKARI_SYNC_LIVE !== '1') {
-      throw new Error(`${order.id} is valid at ${built.expectedTotal}, but MEKARI_SYNC_LIVE is not set`);
-    }
-
-    const customId = customIdFor(order);
-    const result = outage
-      ? { customId, status: 'queued', error: outage }
-      : await postManual({ order, accounts, dryRun: false, deadlineMs: MANUAL_POST_MS });
-    if (result.status === 'failed') {
-      await notifySyncFailures({ source: 'transaksi manual', results: [result] });
-      throw new Error(`${order.id}: ${result.error}`);
-    }
-    const queued = result.status === 'queued';
-    if (queued && !isSupabaseConfigured()) throw new Error(`${order.id}: ${result.error}`);
-
-    // The order list and the invoice printer both read the orders table, and nothing else
-    // will ever put a typed-in sale there. The sale is in Jurnal either way - that is the
-    // record - but a table that refused it is something the operator has to be told, not
-    // a line in a log nobody reads. It is what "sudah tersimpan" but "tidak ada di daftar"
-    // looks like from the counter.
-    let listed = true;
-    let listError = '';
-    if (isSupabaseConfigured()) {
-      try {
-        const saved = await saveOrders([order], { source: 'manual' });
-        if (saved.rejected.length > 0) {
-          listed = false;
-          listError = saved.rejected[0].error;
-        }
-        invalidate('orders:');
-      } catch (error) {
-        listed = false;
-        listError = error.message;
-      }
-    }
-    if (!listed) console.warn(`dashboard: manual_invoice ${order.id} tidak masuk tabel pesanan - ${listError}`);
-
-    if (queued && !listed) {
-      // In neither place. Nothing may go on as though it were saved, stock included.
-      await forgetRetry(customId);
-      throw new Error(`${order.id} was not saved: Jurnal had a problem and the order list rejected it (${listError})`);
-    }
-    if (queued) {
-      // The sale is safe in the table by now, so a book that cannot be written is logged
-      // rather than thrown: the sweep still finds anything from the last seven days.
-      await queueForRetry(customId, order, result.error)
-        .catch((error) => console.warn(`dashboard: manual_invoice ${order.id} tidak masuk antrean - ${error.message}`));
-    }
-    invalidate('jurnal');
-    console.log(`dashboard: manual_invoice ${order.id} -> ${result.status}${queued ? ` (${String(result.error).slice(0, 160)})` : ''}`);
+    // The order list and the invoice printer both read the orders table, and the table is
+    // where Finance reads the sale from.
+    const saved = await saveOrders([order], { source: 'manual' });
+    if (saved.rejected.length > 0) throw new Error(`the order list rejected ${order.id}: ${saved.rejected[0].error}`);
+    invalidate('orders:');
+    invalidate('orders');
+    console.log(`dashboard: manual_invoice ${order.id} saved`);
     // A sale typed in here is goods off the same shelf as a marketplace order, so it comes
     // off every channel the same way. Not awaited: the operator is waiting for the page.
     void followAfterOrder(order);
     void warehouseAfterOrder(order);
 
-    const outcome = manualOutcome({
-      status: result.status, error: result.error, id: order.id,
-      total: built.expectedTotal, listed, listError,
-    });
-
     return {
       view: 'orders',
-      kind: outcome.kind,
-      message: outcome.message,
+      message: `${order.id} saved for Rp${expectedTotal.toLocaleString('id-ID')}`,
       // A sale typed in by hand is the one write on this dashboard that is entirely the
-      // operator's own work, so a clean one gets the one moment of celebration.
-      celebrate: outcome.celebrate ?? null,
+      // operator's own work, so it gets the one moment of celebration.
+      celebrate: 'Saved',
       audit: {
-        menu: 'jurnal', verb: 'add', target: order.id,
-        // The trail says the same thing the screen says. A mismatch logged as "ok" is how
-        // an invoice holding the wrong number stops being anybody's problem.
-        status: outcome.kind === 'error' ? 'failed' : 'ok',
-        ...(outcome.kind === 'error' ? { error: outcome.message } : {}),
-        summary: `Added manual transaction ${order.id} (${order.source}) for ${order.customer} worth Rp${built.expectedTotal.toLocaleString('id-ID')}${
-          result.status === 'created' && listed ? '' : ` — ${outcome.message}`}`,
+        menu: 'manual', verb: 'add', target: order.id,
+        summary: `Added manual transaction ${order.id} (${order.source}) for ${order.customer} worth Rp${expectedTotal.toLocaleString('id-ID')}`,
         changes: [
           { field: 'customer', to: order.customer },
           ...(order.buyer ? [{ field: 'recipient', to: order.buyer }] : []),
@@ -2339,7 +2169,7 @@ export async function handleWrite(form, ip, user, csrf) {
               ? ` − ${l.discountPercent !== undefined ? `${l.discountPercent}% (Rp${Number(l.unitDiscount).toLocaleString('id-ID')})` : `Rp${Number(l.unitDiscount).toLocaleString('id-ID')}`}`
               : ''}`,
           })),
-          { field: 'total', to: built.expectedTotal },
+          { field: 'total', to: expectedTotal },
         ],
       },
     };
@@ -2582,6 +2412,15 @@ export default async function handler(req, res) {
   if (url.searchParams.has('retry')) invalidate();
 
   const requestedView = url.searchParams.get('view') ?? 'orders';
+  // The manual transaction form used to live at ?view=jurnal&add=1; bookmarks and old
+  // links follow it to its new address with every other parameter kept.
+  if (requestedView === 'jurnal') {
+    const params = new URLSearchParams(url.searchParams);
+    params.set('view', 'manual');
+    params.delete('add');
+    redirect(`?${params.toString()}`);
+    return;
+  }
   // The printer host: a bar that owns one person's Bluetooth printer, with the dashboard
   // in a frame beneath it, so moving between pages never drops the printer. Anyone
   // without a printer lands on the labels as before.
@@ -2781,7 +2620,7 @@ export default async function handler(req, res) {
      * reflect that was to delete the whole thing and type it again, which loses the
      * invoice number and the sequence position with it.
      */
-    if (view === 'jurnal' && url.searchParams.get('edit')) {
+    if (view === 'manual' && url.searchParams.get('edit')) {
       const code = String(url.searchParams.get('edit')).slice(0, 64);
       const order = await orderById('manual', code).catch(() => null);
       if (!order) {
@@ -2792,7 +2631,6 @@ export default async function handler(req, res) {
         send(403, dashboardError('Cannot be edited', `${code} is a resend. Delete it and enter it again if the data is wrong.`));
         return;
       }
-      const ledger = await cached('jurnal', LEDGER_TTL_MS, () => loadSyncLedger().catch(() => ({ orders: {} })), SWR);
       send(200, renderManual({ user,
         range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash,
         editing: order,
@@ -2800,10 +2638,9 @@ export default async function handler(req, res) {
         source: String(order.source ?? '').toUpperCase(),
         code: order.id,
         today: channelToday('manual'),
-        contacts: [...(ledger.contacts ?? [])].sort(),
+        contacts: [],
         existingCodes: [], images: await imagesByKey(),
         prices: await cached('shopify-prices', 5 * 60_000, () => priceBySku().catch(() => ({})), SWR),
-        live: process.env.MEKARI_SYNC_LIVE === '1',
       }));
       return;
     }
@@ -2816,7 +2653,7 @@ export default async function handler(req, res) {
      * template literal. A mistake recorded against the wrong order is worse than the one
      * being recorded, which is why the rows carry the buyer and the contents.
      */
-    if (view === 'jurnal' && url.searchParams.has('lookup')) {
+    if (view === 'manual' && url.searchParams.has('lookup')) {
       const fragment = String(url.searchParams.get('lookup') ?? '').slice(0, 64);
       const json = (status, body) => send(status, JSON.stringify(body), { 'Content-Type': 'application/json; charset=utf-8' });
       if (fragment.replace(/[^A-Za-z0-9-]/g, '').length < ID_SEARCH_MIN) {
@@ -2829,35 +2666,17 @@ export default async function handler(req, res) {
           .filter((o) => !(o.channel === 'manual' && String(o.id).startsWith('RS-')));
         // Read straight from the table, so the money received is attached here.
         applyReceived(found, await loadReceived(found).catch(() => null));
-        console.log(`dashboard/jurnal lookup: ${found.length} match(es)`);
+        console.log(`dashboard/manual lookup: ${found.length} match(es)`);
         json(200, { rows: renderOrderPicks({ orders: found }), count: found.length });
       } catch (error) {
-        console.error('dashboard/jurnal lookup failed:', error.message);
+        console.error('dashboard/manual lookup failed:', error.message);
         json(502, { error: 'The database search failed, try again in a moment.' });
       }
       return;
     }
 
-    if (view === 'jurnal' && url.searchParams.get('add') === '1') {
-      const ledger = await cached('jurnal', LEDGER_TTL_MS, () => loadSyncLedger().catch(() => ({ orders: {} })), SWR);
-      const used = manualCodes(ledger);
+    if (view === 'manual') {
       const source = url.searchParams.get('source') ?? 'CS';
-      /*
-       * The names come from the ledger, not from Jurnal.
-       *
-       * This used to call listContacts(), which pages through the whole contact book at
-       * a hundred a request: 2,089 contacts is twenty-one requests, spent every single
-       * time somebody opened this form, for a datalist that only autocompletes a name.
-       * The monthly package is the binding limit on this integration and the account
-       * reached 10,886 of 12,000 with a fortnight to go - a convenience cannot cost that.
-       *
-       * The ledger holds the same names: rememberContacts writes every buyer it has ever
-       * settled with Jurnal, and it is a store read, so it is free. Jurnal is asked only
-       * if that list is empty, which is a fresh install and nothing else.
-       */
-      const contacts = (ledger.contacts ?? []).length > 0
-        ? [...ledger.contacts].sort()
-        : await listContacts().then((m) => [...m.keys()].sort()).catch(() => []);
       // Reserved now, inside a store transaction, so this form and any other open at the
       // same moment hold different numbers. An abandoned form leaves a gap, never a repeat.
       const sequence = await reserveManualSequence();
@@ -2869,12 +2688,11 @@ export default async function handler(req, res) {
       send(200, renderManual({ user,
         range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash,
         source, code: formatManualCode(source, today, sequence), seqTail: encodeSequence(sequence), today,
-        contacts, existingCodes: used, images: await imagesByKey(),
+        contacts: [], existingCodes: [], images: await imagesByKey(),
         consignees: await consigneesForForm(),
         // Shopify's own prices, read from our store rather than from Shopify: the form
         // must open at the same speed whether or not Shopify is answering today.
         prices: await cached('shopify-prices', 5 * 60_000, () => priceBySku().catch(() => ({})), SWR),
-        live: process.env.MEKARI_SYNC_LIVE === '1',
       }));
       return;
     }
@@ -3154,22 +2972,6 @@ export default async function handler(req, res) {
       return;
     }
 
-    if (view === 'jurnal') {
-      const [ledger, heartbeat] = await Promise.all([
-        cached('jurnal', LEDGER_TTL_MS, () => loadSyncLedger().catch(() => ({ orders: {} })), SWR),
-        // Not cached: its whole point is to say what happened in the last few minutes.
-        loadHeartbeat(),
-      ]);
-      const overview = syncOverview({ orders: data.orders, ledger, accounts: await postingAccounts().catch(() => null) });
-      console.log(`dashboard/jurnal: ${overview.synced} synced, ${overview.queued} queued, ${overview.broken} broken`);
-      send(200, renderJurnal({ user,
-        ...data, overview, csrf, flash, depositTo: POOLED_LABEL, heartbeat, paging, baseQuery,
-        live: process.env.MEKARI_SYNC_LIVE === '1',
-        configured: isMekariConfigured(),
-      }));
-      return;
-    }
-
     if (view === 'express') {
       // From the orders, not from the alert feed: the feed is a doorbell, capped and
       // expiring after two hours, and a doorbell is not a record.
@@ -3206,22 +3008,5 @@ export default async function handler(req, res) {
   } catch (error) {
     console.error(`dashboard: render failed - ${error.message}`);
     send(502, dashboardError('Could not load orders', error.message));
-  }
-}
-
-/**
- * A product just added to master, made to exist in Jurnal. "Sudah ada" comes from Jurnal's
- * own product list, "dibuat" from Jurnal accepting the create; a refusal is shown with
- * Jurnal's own words.
- */
-async function productIntoJurnal(sku) {
-  if (process.env.MEKARI_SYNC_LIVE !== '1' || !isMekariConfigured()) return 'inactive';
-  try {
-    const out = await ensureProductsFor([sku]);
-    if (out.created.length) return 'product created';
-    if (out.alreadyThere.length) return 'product already there';
-    return `failed (${out.failed.map((f) => f.error.trim()).join('; ')}) - created automatically with the first invoice`;
-  } catch (error) {
-    return `failed (${error.message}) - created automatically with the first invoice`;
   }
 }

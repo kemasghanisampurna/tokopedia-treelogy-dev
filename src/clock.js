@@ -103,8 +103,8 @@ export const businessToday = () => businessDate(Math.floor(Date.now() / 1000));
 /**
  * The clock each platform keeps its own books by.
  *
- * Finance recaps a day by opening each platform's back office and comparing it to Jurnal,
- * so an invoice's date has to be the date that platform shows - not one house clock
+ * Finance recaps a day by opening each platform's back office and comparing it to our
+ * orders, so an order's date has to be the date that platform shows - not one house clock
  * applied to everybody. Those are not the same thing here, and the difference is real:
  *
  *   - Shopee's shop region is ID and Tokopedia and TikTok Shop ID are Indonesian, so all

@@ -1,5 +1,5 @@
 import { searchOrders as rankOrders } from './fuzzy.js';
-import { saleValue } from './mekari/invoice.js';
+import { saleValue } from './sales/value.js';
 import { loadConfig } from './config.js';
 import { searchOrders, getOrderDetail } from './orders.js';
 import { refreshAccessToken as refreshTikTokToken, persistTokens, hydrateFromBundle } from './auth.js';

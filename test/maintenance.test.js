@@ -14,9 +14,9 @@ test('pages people open are closed when the request came through nginx', () => {
   }
 });
 
-test('machine doors stay open: webhooks, deploy, health, catalogue, print agent, sync', () => {
+test('machine doors stay open: webhooks, deploy, health, catalogue, print agent', () => {
   for (const path of [
-    '/api/deploy', '/api/status', '/api/catalog', '/api/print-agent', '/api/mekari-sync',
+    '/api/deploy', '/api/status', '/api/catalog', '/api/print-agent',
     '/api/webhook/shopify', '/api/webhook/shopee', '/api/webhook/tiktok',
     '/api/callback', '/api/shopee/callback', '/api/internal/order-edit',
   ]) {

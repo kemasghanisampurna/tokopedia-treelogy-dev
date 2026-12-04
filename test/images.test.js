@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mapImages, sizedUrl } from '../src/shopify/images.js';
-import { imageKey } from '../src/mekari/images.js';
+import { imageKey } from '../src/shopify/image-manifest.js';
 
 const img = (name) => ({ url: `https://cdn.shopify.com/s/files/1/x/${name}?v=1`, altText: name, width: 2048, height: 2048 });
 const node = ({ status = 'ACTIVE', featured = null, variants = [] }) => ({

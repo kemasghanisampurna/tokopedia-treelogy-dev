@@ -2,7 +2,7 @@
  * Gifts added to a marketplace order from the dashboard, as goods.
  *
  * A gift is not something the buyer bought: it is not on the platform's order, it carries
- * no price, and it never reaches the money - omzet, Jurnal and the forecast read
+ * no price, and it never reaches the money - omzet and the forecast read
  * `order.lines` and `order.finance` and never see it. It is something the packer puts in
  * the box, so it comes off the shelf like any other jar. Everything that measures the
  * box - the warehouse (claims, shortages, what leaves at the picklist), the packer's

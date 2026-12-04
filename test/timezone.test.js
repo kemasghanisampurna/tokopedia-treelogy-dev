@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { wibDate, wibDayStart, WIB_OFFSET_SECONDS, resolveRange } from '../src/range.js';
-import { jurnalDate } from '../src/mekari/invoice.js';
 import { wibDay } from '../src/forecast/series.js';
+import { channelDate } from '../src/clock.js';
 
 /**
  * The day an order belongs to, agreed on by everything that counts it.
  *
  * Finance recaps the day's orders from three places - the marketplace back office, this
- * dashboard, and Jurnal - and the only way those three agree is if all of them put an
+ * dashboard, and Finance - and the only way those three agree is if all of them put an
  * order on the same calendar day. Every platform timestamps in UTC epoch seconds; the
  * seller's day is Jakarta's. Between 00:00 and 07:00 WIB those two disagree, so an order
  * at half past midnight is yesterday's in UTC and today's to the person who sold it.
@@ -24,21 +24,21 @@ const JUST_BEFORE_MIDNIGHT = Math.floor(Date.parse('2026-09-15T16:45:00Z') / 100
 
 test('an order half an hour after midnight belongs to the day that just started', () => {
   // Read as UTC this is 14 September. To the seller it is the 15th, and so it must be to
-  // the dashboard, to the forecast, and to the invoice in Jurnal - all three.
+  // the dashboard, to the forecast, and to Finance - all three.
   assert.equal(new Date(JUST_AFTER_MIDNIGHT * 1000).toISOString().slice(0, 10), '2026-09-14');
   assert.equal(wibDate(JUST_AFTER_MIDNIGHT), '2026-09-15');
-  assert.equal(jurnalDate(JUST_AFTER_MIDNIGHT), '2026-09-15');
+  assert.equal(channelDate(JUST_AFTER_MIDNIGHT), '2026-09-15');
   assert.equal(wibDay(JUST_AFTER_MIDNIGHT), '2026-09-15');
 });
 
 test('an order a quarter of an hour before midnight belongs to the day that is ending', () => {
   assert.equal(wibDate(JUST_BEFORE_MIDNIGHT), '2026-09-15');
-  assert.equal(jurnalDate(JUST_BEFORE_MIDNIGHT), '2026-09-15');
+  assert.equal(channelDate(JUST_BEFORE_MIDNIGHT), '2026-09-15');
   assert.equal(wibDay(JUST_BEFORE_MIDNIGHT), '2026-09-15');
 });
 
 test('every marketplace invoice is dated on the platform clock, all day long', () => {
-  // This used to call jurnalDate(at) with no channel, which falls back to the house clock
+  // This used to call channelDate(at) with no channel, which falls back to the house clock
   // - so all 144 assertions compared businessDate to itself and would have passed with the
   // channel mechanism deleted. Named channels now, and every platform we sell on is UTC+8,
   // checked against its own seller centre rather than inferred from the shop's region.
@@ -47,7 +47,7 @@ test('every marketplace invoice is dated on the platform clock, all day long', (
     const at = start + i * 600;
     const expected = channelDate(at, 'shopee');
     for (const channel of ['tokopedia', 'tiktok_shop', 'shopify']) {
-      assert.equal(jurnalDate(at, channel), expected, `${channel} beda di menit ke-${i * 10}`);
+      assert.equal(channelDate(at, channel), expected, `${channel} beda di menit ke-${i * 10}`);
     }
   }
 });
@@ -143,8 +143,7 @@ test('an unknown or missing zone falls back rather than shifting the books silen
 
 /* ------------------------------------- each platform's invoice carries its own date */
 
-const { channelDate, zoneForChannel, CHANNEL_ZONES } = await import('../src/clock.js');
-const { jurnalDate: invoiceDate } = await import('../src/mekari/invoice.js');
+const { zoneForChannel, CHANNEL_ZONES } = await import('../src/clock.js');
 
 test('an invoice is dated by the clock of the platform it came from', () => {
   // 23:38 in Jakarta on 13 September, which every platform we sell on calls the 14th -
@@ -155,10 +154,10 @@ test('an invoice is dated by the clock of the platform it came from', () => {
 
   for (const channel of ['shopee', 'tokopedia', 'tiktok_shop', 'shopify', 'manual']) {
     assert.equal(channelDate(at, channel), '2026-09-14', channel);
-    assert.equal(invoiceDate(at, channel), '2026-09-14', channel);
+    assert.equal(channelDate(at, channel), '2026-09-14', channel);
     assert.equal(zoneForChannel(channel).offsetHours, 8, channel);
   }
-  assert.equal(invoiceDate(at, null), '2026-09-13');
+  assert.equal(channelDate(at, null), '2026-09-13');
 });
 
 test('a typed-in transaction is filed on the clock of whoever typed it', () => {

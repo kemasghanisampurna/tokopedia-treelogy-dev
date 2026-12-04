@@ -1,9 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { confirmCatalog, confirmListing, confirmPublished, editAndConfirm } from '../src/confirm-writes.js';
-import { invoiceGone } from '../src/sales/discard.js';
-import { refundOrder } from '../src/sales/refund.js';
-import { customIdFor } from '../src/mekari/invoice.js';
 
 const noWait = { waits: [1, 1], wait: async () => {} };
 const catalog = (field, ...values) => ({ skus: [{ sku: 'A', tiktok: { rows: values.map((v) => ({ [field]: v })) } }], errors: {} });
@@ -52,31 +49,6 @@ test('on and off are read from the listing status of each channel', async () => 
   assert.match(pending.error, /status PENDING belum sesuai/);
   const down = await confirmListing('shopee', {}, { active: true }, { read: async () => { throw new Error('putus'); }, ...noWait });
   assert.match(down.error, /tidak terbaca \(putus\)/);
-});
-
-test('an invoice is gone only when Jurnal says so', async () => {
-  const missing = Object.assign(new Error('not found'), { status: 404 });
-  assert.equal(await invoiceGone(async () => { throw missing; }, 1), true);
-  assert.equal(await invoiceGone(async () => ({ sales_invoice: { id: 1 } }), 1), false);
-  assert.equal(await invoiceGone(async () => { throw new Error('timeout'); }, 1), false);
-});
-
-test('a refund says which sales return it booked, and never deletes the invoice', async () => {
-  const seen = [];
-  const call = async ({ method, path }) => {
-    seen.push(method ?? 'GET');
-    if (method === 'POST') return { sales_return: { id: 3, transaction_no: 'SR-1' } };
-    return { sales_invoice: { id: 9, transaction_no: 'INV-9', transaction_lines_attributes: [{ id: 1, quantity: 2 }] } };
-  };
-  const order = { id: '#1', channel: 'shopify', total: 10 };
-  const deps = {
-    read: async () => order, call, saveLedger: async () => {}, update: async () => {},
-    loadLedger: async () => ({ orders: { [customIdFor(order)]: { invoice_id: 9 } } }),
-  };
-  const out = await refundOrder({ channel: 'shopify', id: '#1' }, deps);
-  assert.equal(out.returned, true);
-  assert.equal(out.returnNo, 'SR-1');
-  assert.ok(!seen.includes('DELETE'));
 });
 
 test('new pictures must show on the listing, and differ from what it showed before', async () => {

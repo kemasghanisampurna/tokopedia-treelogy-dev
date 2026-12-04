@@ -13,8 +13,8 @@ import { fetchWithTimeout, TIMEOUTS } from '../http.js';
  * queue is drained on demand rather than polled on a schedule.
  *
  * TikTok Shop and Shopify have no equivalent, and both retry deliveries themselves. What
- * covers them instead is the Jurnal tab: it compares the live order list against the
- * ledger, so anything a push missed shows up there as "antre" and one button posts it.
+ * covers them instead is the nightly backfill, which re-reads the whole range, so
+ * anything a push missed is stored by the next morning.
  */
 
 const PUSH_CODES = { 3: 'order status', 4: 'tracking no' };
@@ -81,5 +81,5 @@ export async function recoverShopee({ dryRun = true, maxBatches = 10 } = {}) {
   }
 
   const count = (status) => seen.filter((s) => s.status === status).length;
-  return { dryRun, messages: seen.length, created: count('created'), exists: count('exists'), failed: count('failed'), deferred: count('deferred'), seen };
+  return { dryRun, messages: seen.length, stored: count('stored'), failed: count('failed'), deferred: count('deferred'), seen };
 }

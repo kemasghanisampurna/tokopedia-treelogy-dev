@@ -93,7 +93,7 @@ ROTATE
 logrotate -d /etc/logrotate.d/treelogy >/dev/null 2>&1 && echo "logrotate: ok" || echo "!! logrotate: konfigurasi ditolak"
 
 echo "== systemd"
-cp "$APP/deploy/treelogy.service" "$APP/deploy/treelogy-sweep.service" "$APP/deploy/treelogy-sweep.timer" \
+cp "$APP/deploy/treelogy.service" \
    "$APP/deploy/treelogy-daily.service" "$APP/deploy/treelogy-daily.timer" \
    "$APP/deploy/treelogy-deploy.service" "$APP/deploy/treelogy-deploy.path" \
    "$APP/deploy/treelogy-disk.service" "$APP/deploy/treelogy-disk.timer" \
@@ -106,8 +106,11 @@ if id treelogyqa >/dev/null 2>&1; then
 fi
 install -m 440 -o root -g root "$APP/deploy/treelogy-deploy.sudoers" /etc/sudoers.d/treelogy-deploy
 visudo -c -q || { echo "sudoers tidak valid, dibatalkan"; rm -f /etc/sudoers.d/treelogy-deploy; exit 1; }
+# Pemicu lama yang sudah dihapus dari repo: dimatikan kalau masih terpasang di server ini.
+systemctl disable --now treelogy-sweep.timer >/dev/null 2>&1 || true
+rm -f /etc/systemd/system/treelogy-sweep.service /etc/systemd/system/treelogy-sweep.timer
 systemctl daemon-reload
-systemctl enable --now treelogy.service treelogy-finance.timer treelogy-sweep.timer treelogy-daily.timer treelogy-deploy.path treelogy-disk.timer treelogy-reviews.timer treelogy-shipments.timer
+systemctl enable --now treelogy.service treelogy-finance.timer treelogy-daily.timer treelogy-deploy.path treelogy-disk.timer treelogy-reviews.timer treelogy-shipments.timer
 if id treelogyqa >/dev/null 2>&1; then systemctl enable --now treelogy-qa-prune.timer; fi
 systemctl restart treelogy.service
 

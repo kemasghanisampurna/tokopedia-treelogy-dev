@@ -12,17 +12,13 @@ EnvironmentFile=/etc/treelogy/env
 Environment=NODE_ENV=production
 # Baca ulang seluruh rentang sejak 1 Agustus, bukan hanya yang baru.
 #
-# Sapuan 15 menit hanya melihat tujuh hari terakhir, dan webhook hanya berbunyi untuk
+# Pembacaan dashboard hanya melihat jendela yang diminta, dan webhook hanya berbunyi untuk
 # pesanan yang platformnya anggap berubah. Pesanan berumur tiga minggu yang statusnya
 # bergerak tanpa push karena itu akan membeku di tahap lamanya - dulu tidak kelihatan
 # karena dashboard selalu membaca platform, sekarang kelihatan karena tidak lagi. Satu
 # pembacaan penuh per malam menutupnya, dan harganya sekitar satu menit.
 ExecStart=-/usr/bin/node bin/tts.mjs db:backfill --yes
 ExecStart=/usr/bin/node bin/tts.mjs history:pull
-# Gambar dashboard ditarik sendiri, sebelum dan lepas dari urusan Jurnal. Dulu keduanya
-# satu perintah, dan ketika kuota bulanan Jurnal habis perintah itu mati di permintaan
-# pertamanya - dashboard lalu menampilkan "tanpa gambar" untuk semua produk karena alasan
-# yang sama sekali tidak ada hubungannya dengan gambar.
 # "Trusted by more than N customers" on treelogy.com: every distinct buyer since each
 # channel's first sale, written to the shop metafield treelogy.unique_buyers that the
 # theme reads (Theme settings > Pembeli Unik). A few minutes of order reads; a run with
@@ -30,7 +26,6 @@ ExecStart=/usr/bin/node bin/tts.mjs history:pull
 ExecStart=-/usr/bin/node bin/tts.mjs buyers:count --yes
 ExecStart=-/usr/bin/node bin/tts.mjs images
 ExecStart=-/usr/bin/node bin/tts.mjs shopify:prices
-ExecStart=-/usr/bin/node bin/tts.mjs mekari:images --yes
 # Forecast last: it reads the history the pull just refreshed, and the stock the
 # catalogues report. Failing here must not stop the backup below it.
 ExecStart=-/usr/bin/node bin/tts.mjs forecast --notify
@@ -39,16 +34,6 @@ ExecStart=-/usr/bin/node bin/tts.mjs forecast --notify
 ExecStart=-/usr/bin/node bin/tokopedia.mjs reviews --notify
 # Ulasan Shopee lewat Open API (product/get_comment), per produk, termasuk yang tanpa teks.
 ExecStart=-/usr/bin/node bin/shopee.mjs reviews --notify
-# The nightly proof that what arrived reached the books.
-#
-# Two days, not the whole corpus. The corpus version walked Jurnal's entire invoice list
-# every night - about fifty requests out of a monthly package - to re-report the same 979
-# August orders that a half-finished backfill never posted, which no nightly message was
-# ever going to fix, and which buried the thing worth watching. This asks only about new
-# data, answers most of it from the local ledger, and touches Jurnal once per order the
-# ledger does not already know: on an ordinary day, not at all. Two days rather than one
-# so a late-evening sale is never audited before the sweep has had its turn.
-ExecStart=-/usr/bin/node bin/tts.mjs mekari:audit --days=2 --notify
 # A dated copy of the state, kept 30 days.
 #
 # This used to `cp /var/lib/redis/dump.rdb`. That directory is redis:redis 0750 and this

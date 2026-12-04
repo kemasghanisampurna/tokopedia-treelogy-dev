@@ -3,7 +3,7 @@
  *
  * Node's fetch waits forever. A single marketplace CDN that accepts the connection and
  * then says nothing will hold a CLI open until something else kills it - which is exactly
- * what happened: `mekari:images` sat at 0% CPU for 78 minutes on an image download,
+ * what happened: a nightly image download sat at 0% CPU for 78 minutes on an image download,
  * holding the whole nightly job with it, until systemd's two-hour timeout would have
  * ended it.
  *
@@ -13,7 +13,7 @@
  */
 
 export const TIMEOUTS = {
-  /** JSON APIs: marketplaces, Jurnal, Telegram. Slow is a symptom, not a size. */
+  /** JSON APIs: marketplaces, Telegram. Slow is a symptom, not a size. */
   api: 30_000,
   /** Anything that carries a file: label PDFs, product images. */
   download: 120_000,

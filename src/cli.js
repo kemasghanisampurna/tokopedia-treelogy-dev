@@ -13,15 +13,12 @@ import { backfill } from './db/backfill.js';
 import { verifyAgainstPlatforms } from './db/verify.js';
 import { readCoverage, dbStats, DB_HISTORY_START, ordersInRange } from './db/orders.js';
 import { isSupabaseConfigured } from './db/client.js';
-import { activeSources, rememberOrders, loadOrders } from './orders-source.js';
+import { activeSources } from './orders-source.js';
 import { resolveRange, wibDate } from './range.js';
 import { buildPicklist } from './picklist.js';
 import { readCatalog } from './inventory.js';
 import { loadLedger, saveLedger, seedLedger, emptyLedger, masterQty } from './ledger.js';
 import { planSync, applySync, describePlan } from './stock-sync.js';
-import { runSync, loadSyncLedger } from './mekari/sync.js';
-import { loadRetryBook, overdue, escalations, markAlerted, retryNow } from './mekari/retry.js';
-import { auditRecent } from './mekari/audit.js';
 import { seedMissing, applyOrders, topUpMaster, planFollow } from './stock-follow.js';
 import { followStock } from './stock-watch.js';
 import { confirmCatalog } from './confirm-writes.js';
@@ -30,29 +27,14 @@ import { recordSample, loadHistory, drops } from './stock-history.js';
 import { raiseAlert } from './alerts.js';
 import { countUniqueBuyers, publishUniqueBuyers } from './unique-buyers.js';
 import { backendName } from './store/index.js';
-import { loadBudget, setBudget, dailyRation, RESERVE } from './mekari/budget.js';
-import { ordersForPrinting } from './orders-by-id.js';
-import { ensureCustomers, ensureProducts, ensureReady } from './mekari/setup.js';
-import { postingAccounts, requiredAccounts, AccountMissingError } from './mekari/accounts.js';
-import { isMekariConfigured, QuotaExhaustedError } from './mekari/client.js';
-import { setUpChartOfAccounts, describePolicy } from './mekari/coa.js';
-import { restate } from './mekari/restate.js';
-import { removeDuplicates } from './mekari/dedupe.js';
-import { reconcileLedger } from './mekari/reconcile.js';
 import { syncReceived } from './received.js';
 import { syncShipments, shipmentsAlert, WINDOW_DAYS } from './shipments/sync.js';
 import { isKlikResiConfigured } from './shipments/klikresi.js';
-import { settleOpenInvoices } from './mekari/settle.js';
-import { dailyRecap } from './mekari/recap.js';
 import { syncShopifyPrices } from './shopify/prices.js';
-import { sweepUndone } from './mekari/undone.js';
-import { redateInvoices } from './mekari/redate.js';
-import { repoolPayments } from './mekari/repool.js';
 import { webhookStatus, registerShopee, registerTikTok, registerShopify, webhookUrl, baseUrl } from './webhooks/register.js';
 import { recoverShopee } from './webhooks/recover.js';
-import { sendTelegram, notifySyncFailures, notifyStockRisk, notifyStuckOrders, notifyUninvoiced, isTelegramConfigured } from './notify/telegram.js';
-import { syncProductImages, refreshImageManifest } from './mekari/images.js';
-import { rebuildLedgerFromJurnal } from './mekari/rebuild.js';
+import { sendTelegram, notifyStockRisk, isTelegramConfigured } from './notify/telegram.js';
+import { refreshImageManifest } from './shopify/image-manifest.js';
 import { pullHistory } from './history/ingest.js';
 import { runForecast } from './forecast/engine.js';
 import { URGENCY_ORDER } from './forecast/policy.js';
@@ -78,32 +60,15 @@ Usage:
   npm run stock:plan          Rencana sinkronisasi (dry-run, tidak menulis apa pun)
   npm run stock:apply         Terapkan rencana ke marketplace (butuh --yes)
   npm run shopify             Cek koneksi Shopify (toko, produk, pesanan)
-  npm run mekari:setup        Siapkan pelanggan per channel di Jurnal (butuh --yes)
-  npm run mekari:plan         Rencana faktur ke Jurnal (dry-run, tidak menulis)
-  npm run mekari:sync         Kirim faktur ke Jurnal (butuh --yes)
   npm run hooks               Status webhook ketiga platform
   npm run hooks:register      Daftarkan URL webhook (butuh --yes)
   npm run hooks:recover       Ambil push Shopee yang sempat gagal terkirim
   npm run notify:test         Kirim pesan uji ke Telegram
   npm run images              Tarik gambar produk & varian dari Shopify ke dashboard
-  npm run mekari:images       Unggah gambar produk Shopify ke Jurnal & dashboard (butuh --yes)
-  npm run mekari:coa          Setel akun ongkir & tag di Jurnal, tampilkan kebijakan per sumber (butuh --yes)
-  npm run mekari:restate      Hapus & tulis ulang faktur sejak tanggal tertentu (butuh --yes)
-  npm run mekari:dedupe       Cari & hapus faktur kembar di Jurnal (butuh --yes)
-  npm run mekari:audit        Cek pesanan BARU sudah masuk Jurnal (--days=N, --notify) - hemat kuota
-  npm run mekari:budget       Sisa kuota bulanan Jurnal (--set=N --renews=YYYY-MM-DD)
   npm run alert:test          Bunyikan alarm uji ke semua dashboard yang terbuka
-  npm run mekari:retry        Pesanan yang gagal masuk Jurnal & jadwal percobaannya (--now untuk paksa)
-  npm run mekari:reconcile    Samakan ledger dengan isi Jurnal sebenarnya (butuh --yes)
   npm run finance:sync        Baca uang yang diterima dari marketplace (--all, --dry)
   node bin/tts.mjs shipments:track  Lacak resi Shopify + WhatsApp via Klik Resi, tandai DELIVERED/Terkirim
                               (--dry gratis: rencana & biaya; --limit=N; --only=<resi|#order>; --days=N)
-  npm run mekari:settle       Lunasi faktur kanal online yang masih terbuka (butuh --yes)
-  npm run mekari:recap        Bandingkan pesanan vs faktur per hari, seluruh korpus (mahal kuota)
-  npm run mekari:redate       Perbaiki tanggal faktur agar ikut jam platformnya (butuh --yes)
-  npm run mekari:repool       Pindahkan setoran dari bank ke akun penampung kanal (butuh --yes)
-                              --from=YYYY-MM-DD dan --limit=N untuk mencicil sesuai kuota
-  npm run mekari:rebuild      Bangun ulang ledger faktur dari Jurnal (butuh --yes)
   npm run db:backfill         Isi database dari 1 Agustus 2026 sampai sekarang (butuh --yes)
   npm run db:status           Isi database, cakupan per sumber, dan dari mana dashboard membaca
   npm run db:verify           Cocokkan isi database dengan platform aslinya (pakai kuota marketplace)
@@ -848,332 +813,6 @@ function describeApiError(error) {
   return parts.join(' | ');
 }
 
-/** Orders for the Mekari commands, over whatever window was asked for. */
-async function mekariOrders(args) {
-  // A calendar date beats a rolling preset for anything that touches the books.
-  //
-  // `--30d` means "thirty times twenty-four hours from this instant", so a run at 09:00
-  // silently excludes everything that happened before 09:00 on the first day of its own
-  // window. Invoicing a month that way leaves a sliver uninvoiced every time, and the
-  // sliver moves, which is why it took a day-by-day recap to see it at all.
-  const from = args.find((a) => a.startsWith('--from='))?.slice('--from='.length);
-  const to = args.find((a) => a.startsWith('--to='))?.slice('--to='.length);
-  const preset = args.find((a) => /^--(today|yesterday|7d|30d)$/.test(a))?.slice(2) ?? '30d';
-  // Tracking numbers cost an extra Shopee call per batch, and they are worth it: the
-  // invoice carries the waybill, which is how a delivery dispute gets settled later.
-  const range = from ? resolveRange({ from, to: to ?? wibDate(Math.floor(Date.now() / 1000)) }) : resolveRange({ preset });
-
-  // A cap that silently trims is how sales go missing from the books.
-  //
-  // This read live with maxPerPlatform at its default of 800. Shopify alone has 861
-  // orders in a thirty-day window, so roughly sixty were cut off every single run -
-  // never invoiced, never reported, and invisible because a truncated read looks exactly
-  // like a complete one. Sixty-two Shopify orders were sitting uninvoiced when this was
-  // found, which is the same number twice.
-  //
-  // loadOrders reads the database when it covers the window, and the database has no cap
-  // - it holds every order the webhooks and sweeps have ever stored. It falls back to a
-  // live read when coverage is missing, and stores what it read, so the seam closes
-  // itself. That also means the books no longer spend marketplace quota to find out what
-  // we already know.
-  const source = await loadOrders({ range, tracking: true, maxPerPlatform: 5000 });
-  const { orders, errors } = source;
-
-  // Posting is additive, so a dead channel only delays its own orders - but say so, never
-  // let a missing channel read as "nothing to post".
-  for (const [channel, message] of Object.entries(errors ?? {})) {
-    console.log(warn(`${channel} gagal dibaca: ${message} - pesanannya dilewati run ini`));
-  }
-  // A truncated read is not an error and says so nowhere else. It has to be loud here,
-  // because the orders it dropped are sales that will not reach the books.
-  for (const cut of source.truncated ?? []) {
-    console.log(warn(`${cut} terpotong - sebagian pesanan tidak ikut dibukukan run ini`));
-  }
-  if (source.from === 'live') await rememberOrders(source, range);
-  console.log(info(`${orders.length} pesanan dibaca dari ${source.from === 'db' ? 'database' : 'platform'}`));
-  return orders;
-}
-
-/**
- * The chart of accounts, which decides where each channel's settlement is deposited.
- *
- * There is no --deposit flag any more and no MEKARI_DEPOSIT_ACCOUNT: one account for every
- * channel is exactly what put the whole month's online turnover into BCA before the
- * marketplaces had paid out. The source table names a pooling account per channel and this
- * resolves their names; accountMap caches for a day, so it costs nothing to ask.
- */
-const chartArg = () => postingAccounts();
-
-function printSyncResult(result) {
-  const failed = result.results.filter((r) => r.status === 'failed' || r.status === 'mismatch');
-  const total = result.results.reduce((n, r) => n + (r.total ?? 0), 0);
-
-  console.log(`\n  ${result.considered} pesanan diproses` +
-    `  ·  dibuat ${result.created}  ·  sudah ada ${result.exists}  ·  gagal ${result.failed}` +
-    (result.deferred ? `  ·  tertunda ${result.deferred} (dicoba lagi run berikutnya)` : '') +
-    (result.mismatch ? `  ·  NILAI SELISIH ${result.mismatch}` : '') +
-    (result.voided ? `  ·  dibatalkan dihapus ${result.voided}` : '') +
-    (result.returned ? `  ·  retur penjualan ${result.returned}` : '') +
-    (result.needsReview ? `  ·  perlu ditinjau ${result.needsReview}` : ''));
-  console.log(`  nilai  Rp${total.toLocaleString('id-ID')}\n`);
-
-  for (const r of failed) console.log(fail(`${r.customId}: ${r.error}`));
-  return failed.length === 0 ? 0 : 1;
-}
-
-async function cmdMekariSetup(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-
-  const preview = await ensureReady({ dryRun: true });
-  console.log(`\n  pelanggan terbaca   : ${preview.customers.existing.join(', ') || '-'}`);
-  console.log(`  pelanggan akan dibuat: ${preview.customers.missing.join(', ') || '-'}`);
-  console.log(`  produk terbaca      : ${preview.products.existing}`);
-  console.log(`  produk akan dibuat  : ${preview.products.missing.length}${
-    preview.products.missing.length ? ` (${preview.products.missing.slice(0, 6).join(', ')}${preview.products.missing.length > 6 ? ', ...' : ''})` : ''}`);
-  // "akan dibuat" is a guess, not a promise: Jurnal's contact list does not report what it
-  // holds, so anything already there comes back as a 409 and is counted as existing.
-  console.log(`  ${'(yang ternyata sudah ada akan dilewati, bukan digandakan)'}\n`);
-
-  // Every account the books name - the receivables, the pooling accounts, the shipping
-  // account - checked in one read before anything is written. A missing pooling account is
-  // the failure worth catching here: the invoice would still post, silently open, and the
-  // money would simply never appear anywhere.
-  try {
-    const held = await requiredAccounts();
-    console.log(`  ${ok(`akun terpakai lengkap: ${Object.keys(held).join(', ')}`)}\n`);
-  } catch (error) {
-    if (!(error instanceof AccountMissingError)) throw error;
-    console.log(`  ${fail(error.message)}\n`);
-    return 1;
-  }
-
-  const todo = preview.customers.missing.length + preview.products.missing.length;
-  if (todo === 0) { console.log(`${ok('tidak ada yang perlu dibuat')}\n`); return 0; }
-  if (!args.includes('--yes')) { console.log(`${warn('belum dibuat. Ulangi dengan --yes')}\n`); return 1; }
-
-  const result = await ensureReady({ dryRun: false });
-  console.log(`${ok(`pelanggan dibuat: ${result.customers.created.join(', ') || '-'}`)}`);
-  console.log(`${ok(`produk dibuat: ${result.products.created.length}, sudah ada: ${result.products.alreadyThere?.length ?? 0}`)}\n`);
-  return 0;
-}
-
-async function cmdMekariPlan(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-
-  const orders = await mekariOrders(args);
-  const result = await runSync({ orders, accounts: await chartArg(), dryRun: true, limit: 1000 });
-  const code = printSyncResult(result);
-  console.log(info('dry-run: tidak ada yang ditulis. Kirim dengan `npm run mekari:sync -- --yes`') + '\n');
-  return code;
-}
-
-/**
- * A spent monthly package is not a fault to fix, it is a date to wait for.
- *
- * Exit 2 says so: the sweep unit treats it as a clean run (SuccessExitStatus=2), because
- * a unit left red for the rest of the month is a unit nobody looks at when something
- * actually breaks. One Telegram message per month, keyed by the month, not per run.
- */
-async function reportQuotaExhausted() {
-  console.log(`\n${fail('kuota API bulanan Mekari Jurnal habis - berhenti; pesanan menunggu, tidak hilang')}\n`);
-  await sendTelegram(
-    '<b>⛔ Kuota API bulanan Mekari Jurnal habis</b>\nSinkronisasi berhenti sampai kuota kembali (awal bulan) atau paket API Mekari di-upgrade. Pesanan tidak hilang: sapuan akan menyusul semuanya begitu kuota ada.',
-    { key: `mekari-monthly-quota-${new Date().toISOString().slice(0, 7)}` },
-  );
-  return 2;
-}
-
-async function cmdMekariSync(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-
-  const orders = await withOverdue(await mekariOrders(args));
-  const accounts = await chartArg();
-
-  const preview = await runSync({ orders, accounts, dryRun: true, limit: 1000 });
-  printSyncResult(preview);
-
-  // A refund or a final cancellation is work too: before 20 Nov the sweep stopped here
-  // whenever nothing was to post, and #14105's refund waited for the nightly pass.
-  if (preview.considered === 0 && !preview.amendsDue && !preview.undoneDue) {
-    // Orders backing off between retries are not in Jurnal; "all there" said they were
-    // while four Shopify orders had been refused for fifteen hours.
-    console.log(preview.waiting > 0
-      ? `${warn(`${preview.waiting} pesanan belum di Jurnal, menunggu giliran dicoba ulang`)}\n`
-      : `${ok('semua pesanan sudah ada di Jurnal')}\n`);
-    return 0;
-  }
-  if (!args.includes('--yes')) { console.log(`${warn('belum dikirim. Ulangi dengan --yes untuk menulis ke Jurnal')}\n`); return 1; }
-
-  // From here every step talks to Jurnal, and any of them can be the one that finds the
-  // monthly package spent - the ledger rebuild reaches it before ensureReady does, and
-  // ensureReady before the sync loop. Which one gets there first is an accident of state,
-  // not something the operator needs to know, so all three report it the same way. Left
-  // uncaught it printed as a bare FAIL and exited 1, which is how the sweep unit came to
-  // sit in "failed" for the rest of the month - the exact state a real failure would have
-  // to be noticed in.
-  try {
-    // An empty ledger next to a Jurnal full of invoices means the ledger was lost, not
-    // that nothing was ever posted. Rebuild it from the books first - two requests -
-    // rather than spend one request per already-posted order learning the same by 409.
-    const ledgerNow = await loadSyncLedger();
-    if (Object.keys(ledgerNow.orders ?? {}).length === 0) {
-      const rebuilt = await rebuildLedgerFromJurnal({ dryRun: false });
-      if (rebuilt.inJurnal > 0) console.log(info(`ledger kosong - dibangun ulang dari Jurnal: ${rebuilt.inJurnal} faktur`));
-    }
-
-    // Customers and products both have to exist before an invoice can name them; Jurnal
-    // rejects the whole invoice otherwise.
-    await ensureReady({ dryRun: false, readyAt: ledgerNow.ready_at ?? null, readyFor: ledgerNow.ready_for ?? null });
-
-    /*
-     * Cancellations that fell outside the posting window, before anything else is sent.
-     *
-     * The seven days this sync reads from is the right window for posting - anything older
-     * is either booked or deliberately not - and it was the wrong window for taking an
-     * invoice back out. A sale cancelled a fortnight after it was raised had nothing left
-     * looking at it. Which orders those are is answered from our own database and ledger,
-     * so this costs nothing at all until there is genuinely an invoice to remove.
-     */
-    const undone = await sweepUndone({ dryRun: false }).catch((error) => {
-      console.log(warn(`sapuan pembatalan gagal: ${error.message}`));
-      return null;
-    });
-    if (undone && (undone.voided > 0 || undone.review > 0 || undone.failed > 0)) {
-      console.log(`  ${undone.voided > 0 ? ok(`${undone.voided} faktur pembatalan lama dihapus`) : ''}${
-        undone.review > 0 ? ` ${warn(`${undone.review} perlu ditangani orang`)}` : ''}${
-        undone.failed > 0 ? ` ${warn(`${undone.failed} gagal`)}` : ''}`);
-    }
-
-    const limit = Number(args.find((a) => a.startsWith('--limit='))?.slice('--limit='.length)) || 1000;
-    const result = await runSync({ orders, accounts, dryRun: false, limit });
-    if (result.skipped) { console.log(`${warn('run lain sedang berjalan, dilewati')}\n`); return 0; }
-    if (result.quotaExhausted) return reportQuotaExhausted();
-    // Not notifySyncFailures here, deliberately. This runs every quarter of an hour in a
-    // fresh process, so its in-memory "same failure, same hour" guard is empty every time
-    // - ten orders with a missing SKU would have messaged the phone four times an hour for
-    // seven days. The retry book knows which orders have been tried enough times to be
-    // worth reporting, and remembers what it already said across runs.
-    await reportStuck();
-    for (const a of result.amended ?? []) {
-      console.log(a.status === 'amended' ? ok(`${a.customId}: faktur diperbarui (${a.total})`) : warn(`${a.customId}: ${a.error}`));
-    }
-    // Once each: a refusal clears the entry's retry marker, so the next sweep is silent.
-    const refused = (result.amended ?? []).filter((a) => a.status === 'failed' && a.permanent);
-    if (refused.length > 0) await notifySyncFailures({ source: 'sapuan otomatis', results: refused });
-    return printSyncResult(result);
-  } catch (error) {
-    if (!(error instanceof QuotaExhaustedError)) throw error;
-    return reportQuotaExhausted();
-  }
-}
-
-/**
- * The window, plus everything that failed before and is due again.
- *
- * Without this the sweep is bounded by its own `--7d`: an order that keeps failing for
- * eight days falls out of the window and is never attempted again - silently, with the
- * sale missing from the accounts and nobody told. The book remembers them past the edge
- * of the window, and this is where they are read back in.
- */
-async function withOverdue(orders) {
-  const book = await loadRetryBook();
-  const due = overdue(book);
-  if (due.length === 0) return orders;
-
-  const have = new Set(orders.map((o) => `${o.channel}:${o.id}`));
-  const missing = due
-    .filter((e) => e.channel && e.id && !have.has(`${e.channel}:${e.id}`))
-    .map((e) => ({ channel: e.channel, id: e.id }));
-  if (missing.length === 0) return orders;
-
-  // The database first, the platform only for what it does not hold - the same reader the
-  // label printer uses, for the same reason.
-  const found = await ordersForPrinting(missing).catch(() => ({ orders: [] }));
-  if (found.orders.length > 0) {
-    console.log(info(`${found.orders.length} pesanan gagal lama diambil kembali di luar jendela`));
-  }
-  const unreadable = missing.length - found.orders.length;
-  if (unreadable > 0) console.log(warn(`${unreadable} pesanan gagal lama tidak bisa dibaca ulang - dicoba lagi run berikutnya`));
-  return [...orders, ...found.orders];
-}
-
-/** Tell a person about the orders that have been refused often enough to matter. */
-async function reportStuck() {
-  const stuck = escalations(await loadRetryBook());
-  if (stuck.length === 0) return;
-  const sent = await notifyStuckOrders(stuck);
-  console.log(fail(`${stuck.length} pesanan macet belum masuk Jurnal${sent.sent ? ' - dikabarkan ke Telegram' : ''}`));
-  for (const e of stuck.slice(0, 10)) console.log(`    ${e.customId} (gagal ${e.attempts}x): ${e.error}`);
-  // Only after the message is away: a send that failed must be tried again next run.
-  if (sent.sent) await markAlerted(stuck.map((e) => e.customId));
-}
-
-/** What is waiting, why, and how long it has been waiting. */
-async function cmdMekariRetry(args = []) {
-  if (args.includes('--now')) {
-    const n = await retryNow();
-    console.log(`\n  ${ok(`${n} pesanan dijadwalkan ulang untuk run berikutnya`)}\n`);
-    return 0;
-  }
-  const book = await loadRetryBook();
-  const rows = Object.entries(book.orders ?? {});
-  if (rows.length === 0) { console.log(`\n  ${ok('tidak ada pesanan yang gagal')}\n`); return 0; }
-
-  console.log(`\n  ${rows.length} pesanan belum masuk Jurnal\n`);
-  for (const [customId, e] of rows.sort((a, b) => (b[1].attempts ?? 0) - (a[1].attempts ?? 0))) {
-    const due = Number(e.next_at ?? 0) <= Date.now()
-      ? 'siap dicoba' : `tunggu ${Math.ceil((Number(e.next_at) - Date.now()) / 60000)} menit`;
-    console.log(`    ${customId.padEnd(34)} gagal ${String(e.attempts ?? '?').padStart(3)}x  ${due}`);
-    console.log(`      sejak ${e.first_failed_at ?? '-'}  ·  ${String(e.error ?? '').slice(0, 90)}`);
-  }
-  console.log(`\n  ${info('--now untuk mencoba semuanya lagi di run berikutnya')}\n`);
-  return 0;
-}
-
-/**
- * Did what arrived recently reach the books?
- *
- * Deliberately not mekari:recap. That walks Jurnal's whole invoice list - fifty requests
- * out of a monthly package - and re-reports the same 979 August orders every night, none
- * of which a message was ever going to fix. This asks about new data only, mostly from
- * the local ledger, and touches Jurnal once per order the ledger does not already know.
- * On an ordinary day that is no requests at all.
- */
-async function cmdMekariAudit(config, args = []) {
-  const days = Number(args.find((a) => a.startsWith('--days='))?.slice('--days='.length)) || 1;
-  const r = await auditRecent({ days });
-
-  console.log(`\n  ${r.checked} pesanan layak faktur sejak ${r.from}  ·  ${r.ledgered} sudah tercatat  ·  ${r.probed} ditanyakan ke Jurnal`);
-  if (r.capped) console.log(`  ${warn('terlalu banyak yang tidak dikenal ledger - hanya sebagian ditanyakan agar kuota tidak habis')}`);
-
-  if (r.missingOrders.length === 0) {
-    console.log(`  ${ok('setiap pesanan baru sudah masuk Jurnal')}\n`);
-  } else {
-    console.log(`  ${fail(`${r.missingOrders.length} pesanan belum ada fakturnya (${rupiah(r.missingValue)})`)}`);
-    for (const o of r.missingOrders.slice(0, 20)) {
-      console.log(`    ${o.day}  ${String(o.channel).padEnd(12)} ${String(o.id).padEnd(22)} ${rupiah(o.total).padStart(14)}  ${o.stage}`);
-    }
-    console.log('');
-  }
-  if (r.uninvoiceable.length > 0) {
-    console.log(`  ${warn(`${r.uninvoiceable.length} pesanan tidak bisa dibuat faktur sama sekali (tanpa baris keuangan)`)}\n`);
-  }
-
-  if (args.includes('--notify')) {
-    const sent = await notifyUninvoiced(r);
-    if (sent.sent) console.log(`  ${info('dikabarkan ke Telegram')}\n`);
-  }
-  return r.missingOrders.length > 0 ? 1 : 0;
-}
-
-/**
- * What is left of the month's package, and what a day actually costs.
- *
- * Jurnal will not say - its quota endpoint answers 404 - so the figure is read off the
- * Mekari console and typed in here. A number entered by hand and counted down honestly
- * is worth more than a number nobody has, which is the state that let the account reach
- * 10,886 of 12,000 with a fortnight to go.
- */
 /**
  * Ring the bench, on purpose.
  *
@@ -1215,48 +854,6 @@ async function cmdAlertTest() {
     return 0;
   }
   console.log(`  ${info('dashboard yang terbuka harus berbunyi dalam beberapa detik')}\n`);
-  return 0;
-}
-
-async function cmdMekariBudget(config, args = []) {
-  const set = args.find((a) => a.startsWith('--set='))?.slice('--set='.length);
-  const renews = args.find((a) => a.startsWith('--renews='))?.slice('--renews='.length);
-  if (set !== undefined) {
-    await setBudget({ remaining: Number(set), renewsOn: renews ?? null });
-    console.log(`\n  ${ok(`sisa kuota disetel ke ${Number(set).toLocaleString('id-ID')}${renews ? ` sampai ${renews}` : ''}`)}\n`);
-  }
-
-  const budget = await loadBudget();
-  if (budget.remaining === null || budget.remaining === undefined) {
-    console.log(`\n  ${warn('sisa kuota belum diisi - tidak ada yang membatasi')}`);
-    console.log(`  ${info('isi dari console Mekari: npm run mekari:budget -- --set=1114 --renews=2026-10-11')}\n`);
-  } else {
-    const ration = dailyRation(budget);
-    console.log(`\n  sisa ${Number(budget.remaining).toLocaleString('id-ID')} permintaan` +
-      (budget.renewsOn ? `  ·  diperbarui ${budget.renewsOn}` : '') +
-      (ration === null ? '' : `  ·  jatah ${ration}/hari`));
-    console.log(`  cadangan ${RESERVE} - di bawah itu hanya posting faktur yang boleh jalan`);
-    console.log(`  terakhir disetel ${budget.at ?? '-'}`);
-  }
-
-  const spent = Object.entries(budget.spent ?? {}).sort();
-  if (spent.length > 0) {
-    console.log(`\n  terpakai per hari (dihitung sendiri, bukan dari Mekari):`);
-    for (const [d, n] of spent.slice(-10)) console.log(`    ${d}  ${String(n).padStart(5)}`);
-  }
-  console.log('');
-  return 0;
-}
-
-async function cmdMekariStatus() {
-  const ledger = await loadSyncLedger();
-  const rows = Object.entries(ledger.orders ?? {});
-  const total = rows.reduce((n, [, v]) => n + (v.total ?? 0), 0);
-  console.log(`\n  ${rows.length} faktur tercatat  ·  Rp${total.toLocaleString('id-ID')}\n`);
-  for (const [customId, row] of rows.slice(-10)) {
-    console.log(`  ${customId.padEnd(34)} faktur ${String(row.invoice_id ?? '-').padEnd(12)} ${row.at ?? ''}`);
-  }
-  console.log('');
   return 0;
 }
 
@@ -1323,7 +920,7 @@ async function cmdHooksRecover(config, args = []) {
   const dryRun = !args.includes('--yes');
   const result = await recoverShopee({ dryRun });
   console.log(`\n  ${result.messages} pesan tertunda` +
-    (dryRun ? '' : `  ·  dibuat ${result.created}  ·  sudah ada ${result.exists}  ·  gagal ${result.failed}`));
+    (dryRun ? '' : `  ·  tersimpan ${result.stored}  ·  gagal ${result.failed}`));
   for (const s of result.seen.slice(0, 20)) console.log(`    ${s.id.padEnd(22)} code ${s.code}  ${s.status}`);
   console.log(dryRun ? `\n${info('dry-run: antrean Shopee tidak dikosongkan. Proses dengan --yes')}\n` : '\n');
   return 0;
@@ -1335,21 +932,13 @@ async function cmdNotifyTest() {
     return 1;
   }
   const result = await sendTelegram(
-    '<b>✅ Uji notifikasi Treelogy</b>\nKalau pesan ini sampai, kegagalan sinkronisasi ke Jurnal akan dilaporkan ke sini.',
+    '<b>✅ Uji notifikasi Treelogy</b>\nKalau pesan ini sampai, peringatan otomatis akan dikirim ke sini.',
     { key: `uji-${Date.now()}` },
   );
   console.log(result.sent ? ok('pesan uji terkirim') : fail(`gagal: ${result.reason}`));
   return result.sent ? 0 : 1;
 }
 
-/**
- * Pictures onto the dashboard, with Jurnal left out of it entirely.
- *
- * Kept separate from mekari:images because the pictures on the dashboard have nothing to
- * do with the books: when Jurnal's monthly package ran out, the combined job died on its
- * first request and every product showed "tanpa gambar" for a week for a reason that had
- * nothing to do with the pictures.
- */
 /**
  * Copy Shopify's prices into our own store, where the manual form can read them without
  * waiting on Shopify - or being blocked by it.
@@ -1370,6 +959,7 @@ async function cmdShopifyPrices() {
   return 0;
 }
 
+/** Pictures onto the dashboard, from Shopify. */
 async function cmdImages() {
   const t0 = Date.now();
   const { total, changed, unknown } = await refreshImageManifest();
@@ -1378,182 +968,6 @@ async function cmdImages() {
     console.log(`  ${warn(`${unknown.length} SKU Shopify tidak ada di data master: ${unknown.slice(0, 6).join(', ')}${unknown.length > 6 ? '...' : ''}`)}`);
   }
   console.log(`  ${changed > 0 ? ok('manifest dashboard diperbarui') : info('sudah sesuai, tidak ada yang ditulis')}\n`);
-  return 0;
-}
-
-async function cmdMekariImages(config, args = []) {
-  const dryRun = !args.includes('--yes');
-  const result = await syncProductImages({ dryRun });
-  console.log(`\n  ${result.withImage} SKU bergambar di Shopify` +
-    `  ·  ${dryRun ? 'akan diunggah' : 'diunggah'} ${dryRun ? result.wouldUpload : result.uploaded}` +
-    `  ·  tidak berubah ${result.unchanged}  ·  belum ada di Jurnal ${result.noJurnalProduct}  ·  gagal ${result.failed}`);
-  for (const r of result.results) {
-    if (r.status === 'unchanged') continue;
-    console.log(`    ${r.status.padEnd(18)} ${r.sku.padEnd(30)} ${r.source ?? ''} ${r.bytes ? Math.round(r.bytes / 1024) + ' KB' : ''} ${r.error ?? ''}`);
-  }
-  if (result.unknown.length) console.log(`\n  SKU Shopify di luar data master: ${result.unknown.join(', ')}`);
-  console.log(dryRun ? `\n${info('dry-run: tidak ada yang diunggah. Jalankan dengan --yes')}\n` : '\n');
-  return result.failed ? 1 : 0;
-}
-
-/**
- * The two settings that live in Jurnal rather than here, plus the policy table printed so
- * a person can check it against what the business actually decided.
- */
-async function cmdMekariCoa(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-  const dryRun = !args.includes('--yes');
-
-  const result = await setUpChartOfAccounts({ dryRun });
-
-  const now = result.currentShipping;
-  const right = now?.number === result.shipping.number;
-  console.log(`\n  ${result.company.name}`);
-  console.log(`  akun pengiriman penjualan: ${now ? `${now.number} ${now.name}` : '(tidak terbaca)'}  ${right ? ok('sudah benar') : fail(`harus ${result.shipping.number} ${result.shipping.name}`)}`);
-  if (!right) {
-    // Not a warning to be scrolled past: while this is wrong, every order carrying
-    // postage is held back rather than booked into the wrong account.
-    console.log(`  ${warn('selama ini belum diubah, pesanan berongkir DITAHAN dan tidak dibukukan')}`);
-    console.log(`  ${info('ubah di Jurnal: ikon roda gigi → Pengaturan → cari "pengiriman" → akun pengiriman penjualan')}`);
-  }
-  console.log('');
-  console.log(`  ${'SUMBER'.padEnd(14)}${'TAG'.padEnd(14)}${'PIUTANG'.padEnd(10)}${'TERMIN'.padEnd(9)}PEMBAYARAN`);
-  for (const row of await describePolicy()) {
-    console.log(`  ${row.label.padEnd(14)}${row.tag.padEnd(14)}${row.receivable.padEnd(10)}${`Net ${row.termDays}`.padEnd(9)}${row.autoPaid ? ok('otomatis lunas') : warn('manual')}`);
-  }
-
-  if (dryRun) {
-    if (result.tagsToCreate.length > 0) console.log(`\n  ${info(`tag yang akan dibuat: ${result.tagsToCreate.join(', ')}`)}`);
-    console.log(`\n  ${info('dry-run: belum ada yang disetel. Ulangi dengan --yes')}\n`);
-    return 0;
-  }
-
-  if (result.tagsCreated.length > 0) console.log(`  ${ok(`tag dibuat: ${result.tagsCreated.join(', ')}`)}`);
-  console.log('');
-  return 0;
-}
-
-/**
- * Re-book what was written under the old rules.
- *
- * Destructive by nature - Jurnal cannot move an invoice between receivables, so restating
- * means deleting and writing again, and the old invoice numbers do not come back. The
- * plan is always printed first and --yes is always required.
- */
-async function cmdMekariRestate(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-  const from = args.find((a) => a.startsWith('--from='))?.slice('--from='.length) || '2026-09-01';
-  const dryRun = !args.includes('--yes');
-  const t0 = Date.now();
-
-  const result = await restate({
-    from,
-    dryRun,
-    onProgress: (p) => {
-      if (p.stage === 'piutang' && p.changed % 50 === 0) console.log(`  piutang pelanggan dipindah ${p.changed}/${p.of}`);
-      // Deletes used to report nothing at all, so a slow run - Jurnal answering 504s, as
-      // it did - was indistinguishable from a hung one, and got killed on suspicion.
-      if (p.stage === 'hapus' && p.processed % 25 === 0) console.log(`  diperiksa ${p.processed}/${p.of}  ·  dihapus ${p.deleted}  ·  sudah tidak ada ${p.alreadyGone}`);
-      if (p.stage === 'buat') console.log(`  ditulis ${p.created}/${p.of}`);
-    },
-  });
-
-  console.log(`\n  sejak ${from}  ·  ${result.ordersInWindow} pesanan di database  ·  ${result.doomed} faktur milik sistem ini\n`);
-  console.log(`  ${result.rebuildable.length} bisa ditulis ulang  ·  ${result.autoPaid} di antaranya otomatis lunas`);
-  if (result.unbuildable.length > 0) {
-    console.log(`  ${warn(`${result.unbuildable.length} tidak bisa dibangun ulang - akan dihapus dan tidak ditulis kembali:`)}`);
-    for (const row of result.unbuildable.slice(0, 8)) console.log(`    ${row.customId}: ${row.error}`);
-  }
-
-  if (dryRun) {
-    console.log(`\n  ${result.receivables.size} pelanggan perlu dipindahkan ke piutang sumbernya`);
-    console.log(`  perkiraan biaya API: ${result.apiCalls} panggilan (5 baca pelanggan + ${result.receivables.size} pindah + ${result.doomed} hapus + ${Math.ceil(result.rebuildable.length / 50)} batch tulis)`);
-    console.log(`\n  ${info('dry-run: tidak ada yang dihapus. Ulangi dengan --yes')}\n`);
-    return 0;
-  }
-
-  console.log(`\n  ${result.aligned.changed} pelanggan dipindah  ·  ${result.deleted} dihapus` +
-    (result.alreadyGone > 0 ? `  ·  ${result.alreadyGone} sudah tidak ada` : '') +
-    `  ·  ${result.created} ditulis ulang  ·  ${Math.round((Date.now() - t0) / 1000)} detik`);
-  if (result.failures.length > 0) {
-    console.log(`  ${fail(`${result.failures.length} gagal:`)}`);
-    for (const f of result.failures.slice(0, 10)) console.log(`    ${f.customId} (${f.stage}): ${f.error}`);
-    console.log('');
-    return 1;
-  }
-  console.log(`  ${ok('selesai')}\n`);
-  return 0;
-}
-
-/**
- * Faktur kembar: cari, tampilkan, lalu hapus salinannya.
- *
- * They should not exist - the single-invoice endpoint rejects a repeated custom_id - but
- * batch_create does not, and a create that timed out at our end after Jurnal had already
- * written it was retried as if it were a read. The oldest copy is kept, because it is the
- * one anything else may already be pointing at.
- */
-async function cmdMekariDedupe(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-  const since = args.find((a) => a.startsWith('--from='))?.slice('--from='.length) || '2026-09-01';
-  const dryRun = !args.includes('--yes');
-
-  const result = await removeDuplicates({
-    since,
-    dryRun,
-    onProgress: (p) => { if (p.removed % 20 === 0) console.log(`  dihapus ${p.removed}/${p.of}`); },
-  });
-
-  console.log(`\n  ${result.scanned} faktur ditelusuri sejak ${since}  ·  ${result.ours} custom_id milik sistem ini`);
-  if (result.groups.length === 0) { console.log(`  ${ok('tidak ada faktur kembar')}\n`); return 0; }
-
-  console.log(`  ${fail(`${result.groups.length} pesanan punya faktur ganda  ·  ${result.extra} salinan berlebih`)}\n`);
-  for (const g of result.groups.slice(0, 10)) {
-    console.log(`    ${g.customId.padEnd(34)} simpan #${g.keep.no ?? g.keep.id}  hapus ${g.drop.map((d) => `#${d.no ?? d.id}`).join(' ')}`);
-  }
-  if (result.groups.length > 10) console.log(`    ...dan ${result.groups.length - 10} lagi`);
-
-  if (dryRun) { console.log(`\n  ${info('dry-run: belum ada yang dihapus. Ulangi dengan --yes')}\n`); return 0; }
-  console.log(`\n  ${result.removed} salinan dihapus`);
-  if (result.failures.length > 0) {
-    console.log(`  ${fail(`${result.failures.length} gagal dihapus`)}`);
-    for (const f of result.failures.slice(0, 5)) console.log(`    ${f.customId} #${f.id}: ${f.error.slice(0, 70)}`);
-  }
-  console.log('');
-  return result.failures.length > 0 ? 1 : 0;
-}
-
-/**
- * Make the ledger say what Jurnal actually holds.
- *
- * The rebuild cannot: it merges with the stored ledger winning, so an entry pointing at a
- * deleted invoice is exactly what it can never repair - and that entry is what tells the
- * sweep the order is booked. Jurnal is the books; this is a cache of them, so Jurnal wins.
- */
-async function cmdMekariReconcile(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-  const from = args.find((a) => a.startsWith('--from='))?.slice('--from='.length) || '2026-09-01';
-  const dryRun = !args.includes('--yes');
-
-  const r = await reconcileLedger({ from, dryRun });
-
-  console.log(`\n  sejak ${from}  ·  ${r.ordersInWindow} pesanan di database  ·  ${r.inJurnal} faktur di Jurnal  ·  ${r.inLedger} entri ledger\n`);
-  console.log(`  ${r.corrected.length} nomor faktur dikoreksi  ·  ${r.forgotten.length} entri dilupakan (fakturnya tidak ada di Jurnal)`);
-  for (const row of r.forgotten.slice(0, 8)) console.log(`    lupakan ${row.customId} (dulu #${row.was ?? '-'})`);
-  if (r.forgotten.length > 8) console.log(`    ...dan ${r.forgotten.length - 8} lagi`);
-  if (r.kept.length > 0) {
-    console.log(`  ${r.kept.length} entri dipertahankan walau fakturnya tidak ada (memang sengaja dihapus)`);
-    for (const row of r.kept.slice(0, 8)) console.log(`    simpan  ${row.customId} (${row.why}, dulu #${row.was ?? '-'})`);
-  }
-
-  // What the sweep will have to write afterwards, which is the number that matters.
-  const akanDitulis = r.forgotten.length;
-  if (dryRun) {
-    console.log(`\n  setelah ini sapuan akan menulis ulang ${akanDitulis} faktur yang hilang`);
-    console.log(`\n  ${info('dry-run: ledger belum diubah. Ulangi dengan --yes')}\n`);
-    return 0;
-  }
-  console.log(`\n  ${ok('ledger sekarang menggambarkan isi Jurnal')}\n`);
   return 0;
 }
 
@@ -1600,190 +1014,6 @@ async function cmdShipmentsTrack(config, args = []) {
   }
   console.log('');
   return r.failures.some((f) => f.step === 'lacak') ? 1 : 0;
-}
-
-/**
- * Pay off the invoices that were raised before there was an account to pay them into.
- *
- * Only the sources the platform really does settle. A consignment shop is open because
- * nobody has paid yet, and marking that paid would be inventing a payment.
- */
-async function cmdMekariSettle(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-  const since = args.find((a) => a.startsWith('--from='))?.slice('--from='.length) || null;
-  const dryRun = !args.includes('--yes');
-
-  const r = await settleOpenInvoices({
-    since,
-    dryRun,
-    onProgress: (p) => { if (p.paid % 10 === 0) console.log(`  dilunasi ${p.paid}/${p.of}`); },
-  });
-
-  console.log(`\n  ${r.open} faktur masih terbuka  ·  disetor ke akun penampung kanalnya  ·  metode ${r.method?.name ?? '?'}\n`);
-  console.log(`  ${r.settle.length} akan dilunasi (kanal online, uangnya sudah di platform):`);
-  for (const i of r.settle.slice(0, 12)) console.log(`    #${i.no}  ${i.date}  ${rupiah(i.remaining).padStart(14)}  ${i.channel}`);
-  if (r.settle.length > 12) console.log(`    ...dan ${r.settle.length - 12} lagi`);
-  if (r.leave.length > 0) {
-    console.log(`\n  ${info(`${r.leave.length} dibiarkan terbuka - sumbernya memang ditagih manual:`)}`);
-    for (const i of r.leave.slice(0, 6)) console.log(`    #${i.no}  ${i.date}  ${rupiah(i.remaining).padStart(14)}  ${i.channel ?? 'manual'}`);
-  }
-
-  if (dryRun) { console.log(`\n  ${info('dry-run: belum ada pembayaran dicatat. Ulangi dengan --yes')}\n`); return 0; }
-  console.log(`\n  ${ok(`${r.paid} faktur dilunasi`)}`);
-  if (r.failures.length > 0) {
-    console.log(`  ${fail(`${r.failures.length} gagal`)}`);
-    for (const f of r.failures.slice(0, 5)) console.log(`    #${f.no}: ${f.error.slice(0, 80)}`);
-  }
-  console.log('');
-  return r.failures.length > 0 ? 1 : 0;
-}
-
-/**
- * The reconciliation finance actually does, done by the machine instead.
- *
- * Orders per day beside invoices per day, with every gap named. The alternative - which
- * is what happened for weeks - is comparing two screenshots and guessing.
- */
-async function cmdMekariRecap(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-  const from = args.find((a) => a.startsWith('--from='))?.slice('--from='.length) || '2026-09-01';
-  const r = await dailyRecap({ from });
-
-  console.log(`\n  ${'HARI'.padEnd(12)}${'PESANAN'.padStart(8)}${'FAKTUR'.padStart(8)}${'NILAI PESANAN'.padStart(17)}${'NILAI FAKTUR'.padStart(17)}   KETERANGAN`);
-  for (const row of r.rows) {
-    const cocok = row.difference === 0 && row.orders === row.invoices;
-    const note = cocok ? ok('cocok')
-      : row.missing > 0 ? fail(`${row.missing} belum difakturkan (${rupiah(row.missingValue)})`)
-      : warn(`selisih ${rupiah(row.difference)}`);
-    console.log(`  ${row.day.padEnd(12)}${String(row.orders).padStart(8)}${String(row.invoices).padStart(8)}` +
-      `${rupiah(row.orderValue).padStart(17)}${rupiah(row.invoiceValue).padStart(17)}   ${note}`);
-  }
-
-  console.log(`\n  ${r.matched}/${r.rows.length} hari cocok persis`);
-  console.log(`  nilai pesanan ${rupiah(r.orderValue)}  ·  nilai faktur ${rupiah(r.invoiceValue)}  ·  selisih ${rupiah(r.invoiceValue - r.orderValue)}`);
-  if (r.missing > 0) console.log(`  ${fail(`${r.missing} pesanan belum difakturkan senilai ${rupiah(r.missingValue)}`)}`);
-  else console.log(`  ${ok('setiap pesanan yang layak sudah punya faktur')}`);
-  if (r.complete === false) {
-    // Said before the findings, not after: every "belum difakturkan" above is suspect when
-    // the scan that produced it came back short.
-    console.log(`  ${fail(`PINDAI TIDAK LENGKAP - ${r.walked} dari ${r.expected} faktur terbaca, angka di atas tidak bisa dipercaya`)}`);
-  }
-  console.log(`  ${info(`${r.requests} permintaan ke Jurnal${r.cached ? ' (pakai hasil pindai tersimpan)' : ''}`)}\n`);
-
-  if ((r.missingOrders ?? []).length > 0) {
-    console.log(`  pesanan yang belum punya faktur:`);
-    for (const o of r.missingOrders.slice(0, 20)) {
-      console.log(`    ${o.day}  ${String(o.channel).padEnd(12)} ${String(o.id).padEnd(22)} ${rupiah(o.total).padStart(14)}  ${o.stage}`);
-    }
-    if (r.missingOrders.length > 20) console.log(`    ...dan ${r.missingOrders.length - 20} lagi`);
-    console.log('');
-  }
-  if ((r.uninvoiceable ?? []).length > 0) {
-    console.log(`  ${warn(`${r.uninvoiceable.length} pesanan tidak bisa dibuat faktur sama sekali (tanpa baris keuangan)`)}`);
-    for (const o of r.uninvoiceable.slice(0, 10)) console.log(`    ${o.day}  ${o.channel} ${o.id}`);
-    console.log('');
-  }
-
-  // The nightly proof. Asks Jurnal, not our ledger, so it catches an order the sweep
-  // never even saw - which is the one case the retry book cannot know about.
-  if (args.includes('--notify')) {
-    const sent = await notifyUninvoiced(r);
-    if (sent.sent) console.log(`  ${info('dikabarkan ke Telegram')}\n`);
-  }
-  return r.missing > 0 ? 1 : 0;
-}
-
-/**
- * Move invoices onto the day their platform says the sale happened.
- *
- * Corrected in place: Jurnal's PATCH takes a transaction date, so no invoice is deleted
- * and no number changes. Deleting and rewriting is what turned 472 invoices into 891
- * earlier in this integration's life, and it is not worth repeating for a date.
- */
-async function cmdMekariRedate(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-  const from = args.find((a) => a.startsWith('--from='))?.slice('--from='.length) || '2026-08-01';
-  const dryRun = !args.includes('--yes');
-
-  const r = await redateInvoices({
-    from,
-    dryRun,
-    onProgress: (p) => { if (p.moved % 10 === 0) console.log(`  dipindah ${p.moved}/${p.of}`); },
-  });
-
-  console.log(`\n  ${r.checked} faktur diperiksa sejak ${from}  ·  ${r.wrong.length} tanggalnya salah\n`);
-  const perChannel = {};
-  for (const w of r.wrong) perChannel[w.channel] = (perChannel[w.channel] ?? 0) + 1;
-  for (const [channel, n] of Object.entries(perChannel)) console.log(`  ${channel.padEnd(14)}${String(n).padStart(4)} faktur`);
-  console.log('');
-  for (const w of r.wrong.slice(0, 12)) {
-    console.log(`    #${String(w.no).padEnd(7)} ${w.was} -> ${w.should}  ${rupiah(w.total).padStart(14)}  ${w.channel}`);
-  }
-  if (r.wrong.length > 12) console.log(`    ...dan ${r.wrong.length - 12} lagi`);
-
-  if (dryRun) { console.log(`\n  ${info('dry-run: belum ada yang diubah. Ulangi dengan --yes')}\n`); return 0; }
-  console.log(`\n  ${ok(`${r.moved} faktur dipindah ke tanggal yang benar`)}`);
-  if (r.failures.length > 0) {
-    console.log(`  ${fail(`${r.failures.length} gagal`)}`);
-    for (const f of r.failures.slice(0, 5)) console.log(`    #${f.no}: ${f.error.slice(0, 80)}`);
-  }
-  console.log('');
-  return r.failures.length > 0 ? 1 : 0;
-}
-
-/**
- * Move settled marketplace sales out of the bank and into their channel's pooling account.
- *
- * Every payment this system wrote went into one account, and that account was the bank - so
- * the books held the cash from the moment the buyer paid, while the marketplace was still
- * holding it. This is the correction; sources.js records why the pooling account is in Cash
- * & Bank rather than the channel's A/R, which is what Jurnal refuses.
- */
-async function cmdMekariRepool(config, args = []) {
-  if (!isMekariConfigured()) { console.log(fail('MEKARI_APP_CLIENT_ID / SECRET belum diisi')); return 1; }
-  const dryRun = !args.includes('--yes');
-  const since = args.find((a) => a.startsWith('--from='))?.slice('--from='.length) ?? null;
-  // Jurnal's monthly package is finite and every payment moved is one write, so the
-  // correction is taken in pieces the operator chooses rather than all at once.
-  const limit = Number(args.find((a) => a.startsWith('--limit='))?.slice('--limit='.length)) || null;
-
-  const r = await repoolPayments({
-    since,
-    limit,
-    dryRun,
-    onProgress: (p) => { if (p.moved % 25 === 0) console.log(`  dipindah ${p.moved}/${p.of}`); },
-  });
-
-  console.log(`\n  ${r.checked} pembayaran diperiksa  ·  ${r.wrong.length} masih di akun yang salah\n`);
-  const per = {};
-  for (const w of r.wrong) per[w.to] = { n: (per[w.to]?.n ?? 0) + 1, rp: (per[w.to]?.rp ?? 0) + w.amount };
-  for (const [to, v] of Object.entries(per)) {
-    console.log(`  ${to.padEnd(32)}${String(v.n).padStart(5)} pembayaran  ${rupiah(v.rp).padStart(16)}`);
-  }
-  if (r.unknown.length > 0) {
-    console.log(`\n  ${warn(`${r.unknown.length} dilewati karena tidak jelas kanalnya`)}`);
-    for (const u of r.unknown.slice(0, 5)) console.log(`    #${u.no}: ${u.reason}`);
-  }
-
-  if (dryRun) { console.log(`\n  ${info('dry-run: belum ada yang diubah. Ulangi dengan --yes')}\n`); return 0; }
-  console.log(`\n  ${ok(`${r.moved} pembayaran dipindah ke akun penampung kanalnya`)}`);
-  if (r.remaining > 0) console.log(`  ${info(`${r.remaining} masih menunggu - ulangi perintah yang sama untuk melanjutkan`)}`);
-  if (r.failures.length > 0) {
-    console.log(`  ${fail(`${r.failures.length} gagal`)}`);
-    for (const f of r.failures.slice(0, 5)) console.log(`    #${f.no}: ${f.error.slice(0, 90)}`);
-  }
-  console.log('');
-  return r.failures.length > 0 ? 1 : 0;
-}
-
-async function cmdMekariRebuild(config, args = []) {
-  const result = await rebuildLedgerFromJurnal({ dryRun: !args.includes('--yes') });
-  console.log(`\n  faktur TRL di Jurnal: ${result.inJurnal} (${result.pages} halaman)  ·  di ledger sekarang: ${result.before}  ·  akan ditambahkan: ${result.added}  ·  akan dikoreksi: ${result.corrected}`);
-  // An amount Jurnal did not send as a number is stored as unknown rather than as zero,
-  // and saying so here is the only place anybody would find out.
-  if (result.unreadable > 0) console.log(`  ${info(`${result.unreadable} faktur nilainya tidak terbaca - dicatat null, bukan nol`)}`);
-  console.log(result.dryRun ? `\n${info('dry-run. Terapkan dengan --yes')}\n` : `\n${ok('ledger dibangun ulang')}\n`);
-  return 0;
 }
 
 /**
@@ -2002,32 +1232,15 @@ const COMMANDS = {
   'stock:topup': cmdStockTopup,
   'ops:disk': cmdOpsDisk,
   'stock:history': cmdStockHistory,
-  'mekari:setup': cmdMekariSetup,
-  'mekari:plan': cmdMekariPlan,
-  'mekari:sync': cmdMekariSync,
-  'mekari:status': cmdMekariStatus,
   hooks: cmdHooks,
   'hooks:register': cmdHooksRegister,
   'hooks:recover': cmdHooksRecover,
   'notify:test': cmdNotifyTest,
   images: cmdImages,
   'shopify:prices': cmdShopifyPrices,
-  'mekari:images': cmdMekariImages,
-  'mekari:coa': cmdMekariCoa,
-  'mekari:restate': cmdMekariRestate,
-  'mekari:dedupe': cmdMekariDedupe,
-  'mekari:retry': (config, args) => cmdMekariRetry(args),
-  'mekari:audit': cmdMekariAudit,
-  'mekari:budget': cmdMekariBudget,
   'alert:test': cmdAlertTest,
-  'mekari:reconcile': cmdMekariReconcile,
-  'mekari:settle': cmdMekariSettle,
   'finance:sync': cmdFinanceSync,
   'shipments:track': cmdShipmentsTrack,
-  'mekari:recap': cmdMekariRecap,
-  'mekari:redate': cmdMekariRedate,
-  'mekari:repool': cmdMekariRepool,
-  'mekari:rebuild': cmdMekariRebuild,
   'db:backfill': cmdDbBackfill,
   'db:status': cmdDbStatus,
   'db:verify': cmdDbVerify,

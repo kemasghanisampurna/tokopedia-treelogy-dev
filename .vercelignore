@@ -10,6 +10,5 @@
 test/
 scratch/
 *.docx
-mekarijurnal.json
 .github/
 README*.md

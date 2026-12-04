@@ -16,12 +16,12 @@ Status: rancangan (sc:design), 6 Okt 2026. Pembanding: alur produk Jubelio/Ginee
 | Data | Pemilik (sumber kebenaran) | Disimpan di | Ditulis oleh |
 |---|---|---|---|
 | Identitas produk: SKU, nama, varian, kategori, keluarga, alias, isi bundle, hadiah | **Dashboard** | `src/master.js` (dasar) + `catalog/master.json` (lapisan) | Edit produk, Tambah produk, Hapus dari daftar |
-| Stok | **Dashboard** (stok induk) | `inventory/ledger.json` (`skus`, `applied`) | Edit produk, tab Stok, pesanan (webhook/sweep), top-up +100 |
+| Stok | **Dashboard** (stok induk) | `inventory/ledger.json` (`skus`, `applied`) | Edit produk, tab Stok, pesanan (webhook/pembacaan ulang), top-up +100 |
 | Konten listing: judul, deskripsi, foto, berat, dimensi | **Kanal** | Tokopedia/TikTok, Shopee, Shopify | Edit produk (dikirim), Tambah/Publikasikan (dibuat) |
 | Harga | **Kanal** | Masing-masing kanal | Edit produk, aksi massal |
 | Status tayang | **Kanal** | Masing-masing kanal | Nonaktifkan / Aktifkan |
 | Kategori, atribut, brand, logistik, sertifikat | **Kanal** | Disalin dari listing contoh | Tambah / Publikasikan |
-| Thumbnail dashboard | Shopify | `mekari/images.json` (manifest) | Job harian + segarkan manual |
+| Thumbnail dashboard | Shopify | manifest gambar di state store | Job harian + segarkan manual |
 | Jejak perubahan | Dashboard | `audit/{tanggal}` | Setiap aksi tulis |
 
 Konsekuensi: dashboard **tidak** menyimpan salinan judul atau harga. Saat halaman dibuka, konten dibaca dari kanal sumber (kanal pertama yang tayang, cache 60 detik), jadi tidak pernah basi.
@@ -45,11 +45,11 @@ Konsekuensi: dashboard **tidak** menyimpan salinan judul atau harga. Saat halama
           │                ▼                                    productUpdate         │
           │        stock follower ──► semua listing semua kanal = stok induk          │
           ▼                                                                            │
-   applyMasterOverlay ──► semua modul (daftar, form manual, ekspor, forecast, Jurnal)  │
+   applyMasterOverlay ──► semua modul (daftar, form manual, ekspor, forecast)           │
                                                                                        │
  Ringkasan hasil per bagian & per kanal ◄────────────────────────────────────────────┘
 
- Pesanan (webhook / input manual / sweep 7 hari) ──► ledger.applied (sekali per pesanan)
+ Pesanan (webhook / input manual / pembacaan ulang) ──► ledger.applied (sekali per pesanan)
    ──► stok induk −qty ──► follower menulis ke semua kanal       batal/retur ──► +qty sekali
 ```
 
@@ -112,7 +112,7 @@ Semua aksi mencatat audit dan mengembalikan ringkasan per kanal. Aksi massal dib
 ## 6. Validasi rancangan
 - **Satu pemilik per data:** dipenuhi (tabel §2).
 - **Tidak ada penulisan ganda:** stok hanya lewat ledger → follower. Harga dan konten langsung ke kanal.
-- **Aman untuk Jurnal:** SKU yang dihapus tetap dikenali. SKU tidak bisa diubah setelah dibuat, karena SKU menyambungkan pesanan, stok, dan faktur.
+- **Aman untuk riwayat:** SKU yang dihapus tetap dikenali. SKU tidak bisa diubah setelah dibuat, karena SKU menyambungkan pesanan, stok, dan faktur.
 - **Sebagian gagal tidak membatalkan yang berhasil.** Semuanya dilaporkan.
 - **Tetap dalam batas API:** pembatas per menit di klien yang sudah ada, dan aksi massal dijalankan berurutan.
 

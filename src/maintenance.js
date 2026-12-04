@@ -5,8 +5,8 @@
  * push to reopen. MAINTENANCE=0 or MAINTENANCE=1 in /etc/treelogy/env overrides it.
  *
  * Only the pages a person opens are closed. Marketplace webhooks, OAuth callbacks, the
- * Jurnal sync, the print agent, the AI Agent catalogue and the health check stay open, so
- * no order or invoice is lost while the screens are dark. /api/deploy stays open too: SSH
+ * print agent, the AI Agent catalogue and the health check stay open, so
+ * no order is lost while the screens are dark. /api/deploy stays open too: SSH
  * to this box can be blocked, and a push is then the only way to undo this.
  *
  * A request counts as "from outside" when nginx forwarded it (it sets X-Real-IP). Port

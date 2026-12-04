@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recordActivity, readActivity, daysBetween, actorsIn, AUDIT_PREFIX, MENUS, VERBS } from '../src/audit.js';
-import { listDocs, deleteDoc, closeStore } from '../src/store/index.js';
+import { listDocs, deleteDoc, writeDoc, closeStore } from '../src/store/index.js';
 import { wibDate } from '../src/range.js';
 
 test.after(async () => { await closeStore(); });
@@ -33,17 +33,29 @@ test('entries are appended, never overwritten, and come back newest first', asyn
   await Promise.all([
     recordActivity({ actor: kemas, menu: 'stock', action: 'ledger_batch', summary: 'a' }),
     recordActivity({ actor: dewi, menu: 'process', action: 'fulfil', verb: 'send', summary: 'b' }),
-    recordActivity({ actor: dewi, menu: 'jurnal', action: 'manual_invoice', verb: 'add', summary: 'c', status: 'failed', error: 'kode dipakai' }),
+    recordActivity({ actor: dewi, menu: 'manual', action: 'manual_invoice', verb: 'add', summary: 'c', status: 'failed', error: 'kode dipakai' }),
   ]);
   const all = await readActivity({ from: today(), to: today() });
   assert.equal(all.length, 3);
   for (let i = 1; i < all.length; i++) assert.ok(all[i - 1].at >= all[i].at);
 
   assert.equal((await readActivity({ from: today(), to: today(), actor: 'u-dewi' })).length, 2);
-  assert.equal((await readActivity({ from: today(), to: today(), menu: 'jurnal' })).length, 1);
+  assert.equal((await readActivity({ from: today(), to: today(), menu: 'manual' })).length, 1);
   assert.equal((await readActivity({ from: today(), to: today(), status: 'failed' }))[0].error, 'kode dipakai');
   assert.equal((await readActivity({ from: today(), to: today(), q: 'DEWI' })).length, 2);
   assert.deepEqual(actorsIn(all).map((a) => a.id), ['u-dewi', 'owner']);
+});
+
+test('entries stored under the old menu id still show, as manual transactions', async () => {
+  await writeDoc(`${AUDIT_PREFIX}${today()}.json`, { entries: [
+    { id: 'old', at: Math.floor(Date.now() / 1000), actor: kemas, ip: '', menu: 'jurnal', action: 'manual_invoice', verb: 'add', target: 'CS-1', summary: 'old', status: 'ok', error: null, changes: [] },
+  ] });
+  const viaNew = await readActivity({ from: today(), to: today(), menu: 'manual' });
+  assert.equal(viaNew.length, 1);
+  assert.equal(viaNew[0].menu, 'manual');
+  assert.equal((await readActivity({ from: today(), to: today(), menu: 'jurnal' })).length, 1);
+  assert.equal(MENUS.manual, 'Manual transactions');
+  assert.equal((await recordActivity({ actor: kemas, menu: 'jurnal', action: 'x', summary: 's' })).menu, 'manual', 'nothing writes the old id any more');
 });
 
 test('a failed action is part of the record, and unknown menus or verbs fall back rather than throw', async () => {

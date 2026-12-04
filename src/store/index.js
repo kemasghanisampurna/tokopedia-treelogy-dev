@@ -4,7 +4,7 @@ import { loadConfig } from '../config.js';
  * Where the application's state lives, behind one door.
  *
  * Every piece of state here is a small JSON document with a path-like key: token
- * bundles, the invoice ledger, heartbeats, sales history by month. Ten modules used to
+ * bundles, sales history by month. Ten modules used to
  * talk to Vercel Blob directly; when the Blob store was suspended for exceeding the
  * Hobby quota, all ten went down together and none of their data could be read back.
  *
@@ -69,7 +69,7 @@ async function sqlite() {
   db = new DatabaseSync(wanted);
   dbPath = wanted;
   // WAL lets the dashboard read while a sweep writes; synchronous=NORMAL is durable
-  // enough for a ledger that is also reconstructible from Jurnal.
+  // enough for state that can be rebuilt.
   db.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;');
   db.exec(`CREATE TABLE IF NOT EXISTS docs (
     key TEXT PRIMARY KEY,
@@ -206,31 +206,6 @@ function queued(key, run) {
 }
 
 const redisBackend = {
-  /*
-   * A sliding-window reservation shared by every process.
-   *
-   * On the VPS the web service, the 15-minute sweep and the daily job are three separate
-   * processes, each of which used to keep its own in-memory budget of 34 requests a
-   * minute against a Jurnal limit of about 40. Two of them running at once was already
-   * over. The window lives in Redis so the budget belongs to the account, not to one
-   * process.
-   */
-  async reserveSlot(key, limit, windowMs) {
-    const client = await redis();
-    const k = rkey(`rate:${key}`);
-    const now = Date.now();
-    await client.zRemRangeByScore(k, 0, now - windowMs);
-    const used = await client.zCard(k);
-    if (used < limit) {
-      await client.zAdd(k, { score: now, value: `${now}:${Math.random().toString(36).slice(2, 8)}` });
-      await client.pExpire(k, windowMs * 2);
-      return 0;
-    }
-    const oldest = await client.zRangeWithScores(k, 0, 0);
-    const freesAt = (oldest[0]?.score ?? now) + windowMs;
-    return Math.max(50, freesAt - now + 50);
-  },
-
   async read(key) {
     const raw = await (await redis()).get(rkey(key));
     return raw === null ? null : JSON.parse(raw);
@@ -303,9 +278,9 @@ const BLOB_CAS_ATTEMPTS = 8;
  * There is no conditional put here and no etag precondition: `put` with allowOverwrite is
  * last-write-wins, so the read-then-write this used to be let two processes both believe
  * they had changed the document, and the earlier one's change was gone with no error
- * anywhere. acquireLock in src/mekari/sync.js is built on updateDoc and calls it a
- * compare-and-set, which it is inside SQLite's BEGIN IMMEDIATE and inside Redis's WATCH -
- * and was not here. Two sweeps racing on Vercel would both have taken the lock.
+ * anywhere. A lock built on updateDoc calls it a compare-and-set, which it is inside
+ * SQLite's BEGIN IMMEDIATE and inside Redis's WATCH - and was not here. Two runs racing
+ * on Vercel would both have taken the lock.
  *
  * What Blob can do is say what is there now. So a write is followed by a read of the same
  * key, and a document that is not the one just written means somebody landed after us: the
@@ -408,17 +383,6 @@ export async function closeStore() {
 }
 
 /** @returns {Promise<any|null>} the document, or null when there is none. Never throws on absence. */
-/**
- * Ask for permission to make one rate-limited request.
- *
- * @returns {Promise<number>} 0 when there is room now, otherwise milliseconds to wait.
- *   A backend with no shared view returns 0 and leaves the caller's own budget in charge.
- */
-export const reserveSlot = (key, limit, windowMs) => {
-  const b = backend();
-  return b.reserveSlot ? b.reserveSlot(key, limit, windowMs) : Promise.resolve(0);
-};
-
 export const readDoc = (key) => backend().read(key);
 export const writeDoc = (key, value) => backend().write(key, value);
 /**

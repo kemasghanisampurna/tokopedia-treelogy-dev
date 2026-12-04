@@ -9,7 +9,7 @@ import { findProduct } from '../master.js';
  * marketplaces have pictures too, but behind their own CDNs with expiring links, so
  * Shopify is the source. Every picture is keyed by our master SKU - the master catalogue
  * resolves a channel's own SKU onto ours - so one picture serves the same product on
- * every channel, in Jurnal and on the dashboard alike.
+ * every channel, on the dashboard.
  */
 
 /** Validated against the live 2026-07 schema via the Shopify Admin skill. */
@@ -40,7 +40,7 @@ query TreelogyProductImages($cursor: String) {
 
 /**
  * Shopify's CDN takes a size in the URL, so the same picture can be fetched as a thumbnail
- * for a card and at full size for Jurnal without storing two files.
+ * for a card and at full size without storing two files.
  */
 export function sizedUrl(url, size) {
   if (!url) return '';

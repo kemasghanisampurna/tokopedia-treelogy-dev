@@ -8,7 +8,7 @@ import { fetchWithTimeout, TimeoutError, TIMEOUTS } from '../src/http.js';
  *
  * This is written against a real socket rather than a stubbed fetch, because the thing
  * being tested is exactly what a stub cannot reproduce: a server that accepts the
- * connection, answers nothing, and never closes. That is what held `mekari:images` for
+ * connection, answers nothing, and never closes. That is what held an image download for
  * 78 minutes at 0% CPU, and what kept the daily job sitting in "activating".
  */
 async function withServer(handler, run) {

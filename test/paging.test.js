@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { parsePaging, paginate, withoutPaging, pageHref, pageWindow, DEFAULT_PER_PAGE } from '../src/paging.js';
 import { filterOrders, summarize } from '../src/omni.js';
-import { renderDashboard, renderJurnal, renderReviews } from '../src/dashboard-page.js';
-import { syncOverview } from '../src/mekari/sync.js';
+import { renderDashboard, renderReviews } from '../src/dashboard-page.js';
 
 const params = (s) => new URLSearchParams(s);
 
@@ -84,14 +83,7 @@ test('the orders view renders one page, links the others, and keeps filters in e
   assert.match(none, /Clear search/);
 });
 
-test('jurnal and reviews page the same way', () => {
-  const booked = { ...order(1), finance: { lines: [{ sku: 'OMP-45-001', name: 'A', qty: 1, unitPrice: 50_000, unitDiscount: 0 }], shipping: 0 } };
-  const many = Array.from({ length: 60 }, (_, i) => ({ ...booked, id: `J${i}`, createdAt: booked.createdAt + i }));
-  const overview = syncOverview({ orders: many, ledger: { orders: {} } });
-  const jurnal = renderJurnal({ overview, live: false, depositTo: null, configured: true, paging: { page: 2, perPage: 50 }, baseQuery: 'view=jurnal&preset=30d', ...common });
-  assert.equal((jurnal.match(/<tr data-state/g) ?? []).length, 10);
-  assert.match(jurnal, /of <b>60<\/b> orders/);
-
+test('reviews page the same way', () => {
   const review = (i) => ({ id: String(i), channel: 'shopee', productName: 'X', productUrl: '', variantName: '', sku: null, rating: 5, text: 't', reviewerName: 'a', anonymous: false, createdAt: '2026-09-01T00:00:00.000Z', createdAtEpoch: 1_788_000_000 + i, createdAtPrecision: 'exact', createdAtRelative: '', reply: null, images: [], videos: [], likes: 0 });
   const reviews = Array.from({ length: 120 }, (_, i) => review(i));
   const doc = { syncedAt: '2026-09-15T00:00:00.000Z', channels: { shopee: { syncedAt: '2026-09-15T00:00:00.000Z', summary: { score: 5, totalRatings: 120, distribution: { 5: 120 } } } }, reviews: Object.fromEntries(reviews.map((r) => [`shopee:${r.id}`, r])) };

@@ -1,39 +1,19 @@
 import { fetchOrdersByIds } from '../omni.js';
 import { fetchOrderByGid } from '../shopify/shop.js';
-import { runSync, loadSyncLedger, saveSyncLedger, POSTABLE_STAGES, UNDONE_STAGES, voidInvoice, isTransient } from '../mekari/sync.js';
-import { postingAccounts } from '../mekari/accounts.js';
-import { customIdFor } from '../mekari/invoice.js';
-import { amendManualInvoice } from '../mekari/amend.js';
-import { invoiceDrift, invoiceSignature } from '../mekari/drift.js';
-import { ensureReady } from '../mekari/setup.js';
-import { isMekariConfigured } from '../mekari/client.js';
 import { invalidate } from '../cache.js';
-import { beatWebhook } from '../mekari/heartbeat.js';
-import { notifySyncFailures } from '../notify/telegram.js';
+import { notifyCrash } from '../notify/telegram.js';
 import { announceExpress } from '../alerts-express.js';
 import { followAfterOrder } from '../stock-watch.js';
 import { warehouseAfterOrder } from '../warehouse-run.js';
 import { rememberOrder } from '../orders-source.js';
 
 /**
- * What happens between a push arriving and an invoice existing.
+ * What happens between a push arriving and the order being in our table.
  *
  * The push is treated as a rumour, never as data: all we take from it is which order
  * changed. The order is then re-read from the platform over our own signed connection,
  * so a forged or replayed push can at worst make us look up an order we already own.
- *
- * Whether the channel customers and products exist is remembered by ensureReady for as
- * long as the catalogue stays the same, so a push does not ask Jurnal every time.
  */
-
-export const liveEnabled = () => process.env.MEKARI_SYNC_LIVE === '1';
-/**
- * The chart of accounts, which decides where a marketplace settlement is deposited.
- *
- * Read through accountMap's own day-long cache in the state store, so a push costs no
- * extra request for a fact that changes twice a year.
- */
-export const chartOfAccounts = () => postingAccounts().catch(() => null);
 
 /**
  * Re-read the one order the push named.
@@ -62,14 +42,11 @@ export async function handlePush(push) {
     if (push.unverified) outcome = { ...outcome, status: `${outcome.status} · tak-terverifikasi` };
   } catch (error) {
     // A crash here would answer the platform with a 500 and nothing else; say so.
-    await notifySyncFailures({ source: `webhook ${push.channel}`, results: [{ status: 'failed', customId: push.id ?? push.gid, error: error.message }] });
+    await notifyCrash({ source: `webhook ${push.channel}`, error });
     throw error;
   }
-  // Recorded on every verified push, whatever it led to: a "skipped" because the order is
-  // not paid yet is as much proof the channel is alive as a "created".
-  await beatWebhook(push.channel, { ...outcome, id: push.id ?? push.gid ?? null });
   if (outcome.status === 'failed') {
-    await notifySyncFailures({ source: `webhook ${push.channel}`, results: [outcome] });
+    await notifyCrash({ source: `webhook ${push.channel}`, error: outcome.error });
   }
   return outcome;
 }
@@ -77,44 +54,34 @@ export async function handlePush(push) {
 async function handleVerifiedPush({ channel, id, gid = null, reason = 'push' }) {
   if (!id && !gid) return { status: 'ignored', reason: 'tanpa nomor pesanan' };
 
-  // The order is read first and kept first, before anything is decided about accounting.
-  //
-  // It used to be the other way round: an unconfigured Jurnal, or a Shopee order already
-  // in the ledger, returned before the platform was ever called. That was the right trade
-  // when the books were the only consumer - it saved a request for an answer we already
-  // had. They are not any more. The dashboard reads orders from the database now, so a
-  // push is the moment a stage changes from "to_ship" to "shipping", and skipping the
-  // read to save a call would mean the screen shows yesterday's state until the next
-  // sweep. One call per push is what realtime costs.
+  // One call per push is what realtime costs: the dashboard reads orders from the
+  // database, so a push is the moment a stage changes from "to_ship" to "shipping", and
+  // skipping the read would mean the screen shows yesterday's state until the next sweep.
   const order = await readOrder({ channel, id, gid });
   if (!order) return { status: 'ignored', reason: 'pesanan tidak ditemukan di platform' };
   const saved = await rememberOrder(order, { source: `webhook:${channel}` });
   const stored = !saved?.error;
 
   // Once the order is in the database the push has done what only a push can do. What
-  // follows is bookkeeping, and the sweep retries that from the stored order anyway.
-  //
-  // A bookkeeping failure used to crash the push into a 500. From 28 Nov 2026 every
-  // Shopify push failed that way (first the Jurnal quota counter, then Mekari's 401), and
-  // Shopify deletes a subscription after 8 consecutive failures: ORDERS_UPDATED vanished,
-  // and an address corrected in the admin (#14946, 3 Dec) never reached the dashboard.
-  // `stored` is what lets statusFor answer 200 while still reporting the failure.
+  // follows is follow-up, and the sweep retries it from the stored order anyway. A
+  // follow-up failure must not crash the push into a 500: Shopify deletes a subscription
+  // after 8 consecutive failures. `stored` is what lets statusFor answer 200 while still
+  // reporting the failure.
   try {
-    const outcome = await afterStored(order, { channel, reason });
+    await afterStored(order);
+    const outcome = { status: stored ? 'stored' : 'ignored', id: order.id, stage: order.stage };
+    console.log(`webhook/${channel}: ${order.id} ${reason} -> ${outcome.status}`);
     return stored ? { ...outcome, stored } : outcome;
   } catch (error) {
     if (!stored) throw error;
-    return { status: 'failed', stored, customId: customIdFor(order), error: `pesanan tersimpan, pembukuan gagal: ${error.message}` };
+    return { status: 'failed', stored, id: order.id, error: `pesanan tersimpan, tindak lanjut gagal: ${error.message}` };
   }
 }
 
-/** Everything a push does after the order is read and stored: alerts, stock, the books. */
-async function afterStored(order, { channel, reason }) {
-
-  // A driver may already be on the way for this one. Raised here, before anything is
-  // decided about accounting, because the useful window is minutes and whether the
-  // invoice posts has nothing to do with whether the parcel needs packing. It rings once
-  // per order however many times the platform pushes it.
+/** Everything a push does after the order is read and stored: alerts and stock. */
+async function afterStored(order) {
+  // A driver may already be on the way for this one. The useful window is minutes, and it
+  // rings once per order however many times the platform pushes it.
   await announceExpress(order);
 
   /*
@@ -131,123 +98,19 @@ async function afterStored(order, { channel, reason }) {
   void warehouseAfterOrder(order);
 
   // The order has just changed in the database, so every cached list of orders is now a
-  // description of the past. Without this the push was only half a push: the row was
-  // written within seconds of the buyer paying, and the screen kept serving the snapshot
-  // from before it - handing one reader the old list and starting a refresh for whoever
-  // came next. An order paid at 15:18 could sit unseen until somebody happened to load
-  // the page twice. `jurnal` is invalidated further down for its own reasons.
+  // description of the past: without this the screen keeps serving the snapshot from
+  // before the push, and an order paid at 15:18 could sit unseen until somebody happened
+  // to load the page twice.
   invalidate('orders');
-
-  if (!isMekariConfigured()) return { status: 'ignored', reason: 'kredensial Mekari belum diisi' };
-
-  const ledger = await loadSyncLedger();
-  const customId = customIdFor(order);
-  const known = ledger.orders?.[customId];
-  if (known) {
-    // Invoiced earlier and now undone: the push is exactly the moment to act on it.
-    if (known.invoice_id && !known.voided && !known.needs_review && UNDONE_STAGES.has(order.stage) && liveEnabled()) {
-      const outcome = await voidInvoice(order, known, { dryRun: false });
-      if (outcome.outcome === 'voided' || outcome.outcome === 'gone' || outcome.outcome === 'needs_review') {
-        ledger.orders[customId] = {
-          ...known,
-          ...(outcome.outcome === 'needs_review' ? { needs_review: outcome.reason } : { voided: true, voided_at: new Date().toISOString() }),
-        };
-        await saveSyncLedger(ledger);
-        if (outcome.outcome === 'needs_review') {
-          await notifySyncFailures({ source: `webhook ${channel}`, results: [{ status: 'failed', customId, error: outcome.reason }] });
-        }
-      }
-      return { status: outcome.outcome === 'voided' ? 'voided' : outcome.outcome, customId, invoiceId: known.invoice_id };
-    }
-    // Edited after it was invoiced: the invoice is rewritten in place to what the order
-    // now says, keeping its number. Same builder and the same refusal as an edited
-    // typed-in sale - an invoice that already has a payment against it is not rewritten,
-    // and that failure goes to Telegram because somebody has to fix it by hand.
-    //
-    // Any push counts, not only orders/edited: orders/updated fires for every change, and
-    // the fingerprint decides whether the change touched the invoice at all - a new tag
-    // or a fulfilment does not, a removed line or a changed discount does.
-    const drift = invoiceDrift(order, known);
-    if (drift === 'adopt') {
-      ledger.orders[customId] = { ...known, sig: invoiceSignature(order) };
-      await saveSyncLedger(ledger);
-    }
-    if ((isOrderEdit({ channel, reason }) || drift === 'changed') && known.invoice_id && !known.voided && POSTABLE_STAGES.has(order.stage) && liveEnabled()) {
-      try {
-        // An edit can add a product; it has to exist in Jurnal before a line can name it.
-        await ensureReady({ dryRun: false, readyAt: ledger.ready_at ?? null, readyFor: ledger.ready_for ?? null });
-        const amended = await amendManualInvoice(order);
-        invalidate('jurnal');
-        console.log(`webhook/${channel}: ${order.id} ${reason} -> faktur diperbarui (${amended.total})`);
-        return { status: 'amended', customId, invoiceId: known.invoice_id, total: amended.total };
-      } catch (error) {
-        // A lock or an outage is not the end of it: the entry is marked and the
-        // half-hourly sync rewrites the invoice from the order as it stands then. A
-        // refusal (a payment already recorded) is left for a person, as before.
-        const retrying = isTransient(error);
-        if (retrying) {
-          const fresh = await loadSyncLedger().catch(() => null);
-          if (fresh?.orders?.[customId]) {
-            fresh.orders[customId] = { ...fresh.orders[customId], amend_pending: new Date().toISOString() };
-            await saveSyncLedger(fresh).catch(() => {});
-          }
-        }
-        return {
-          status: 'failed', customId, invoiceId: known.invoice_id,
-          error: `pesanan diedit tapi faktur Jurnal tidak bisa diperbarui: ${error.message}${retrying ? ' - dicoba ulang otomatis' : ''}`,
-        };
-      }
-    }
-    return { status: 'exists', customId, invoiceId: known.invoice_id ?? null };
-  }
-
-  // An order that is not paid yet is not an error, it is simply early. The platform will
-  // push again when it moves, so this is a success, not something to retry.
-  if (!POSTABLE_STAGES.has(order.stage)) {
-    return { status: 'skipped', customId, stage: order.stage, reason: 'belum dibayar atau dibatalkan' };
-  }
-  if (!liveEnabled()) {
-    return { status: 'held', customId, stage: order.stage, reason: 'MEKARI_SYNC_LIVE belum disetel' };
-  }
-
-  // Remembered inside ensureReady, per catalogue: free when nothing changed, and a
-  // product added from the dashboard is created in Jurnal before its first invoice.
-  await ensureReady({ dryRun: false, readyAt: ledger.ready_at ?? null, readyFor: ledger.ready_for ?? null });
-
-  // No lock here. Locking would serialise unrelated pushes for the sake of a race the
-  // custom_id probe already closes; the worst a lost race costs is a ledger entry that
-  // has to be re-learned from Jurnal.
-  const result = await runSync({ orders: [order], accounts: await chartOfAccounts(), dryRun: false, limit: 1, lock: false });
-  // Held back by its own backoff: this order has failed before and its next attempt is
-  // not due yet. Said plainly rather than as "nothing was processed", because those are
-  // different facts and only one of them means somebody should look.
-  if (result.results.length === 0 && result.waiting > 0) {
-    const held = result.waitingOrders[0] ?? {};
-    const outcome = {
-      status: 'waiting', customId, attempts: held.attempts ?? null,
-      reason: `gagal ${held.attempts ?? '?'}x sebelumnya - menunggu percobaan berikutnya`,
-    };
-    console.log(`webhook/${channel}: ${order.id} ${reason} -> ${outcome.status} (${outcome.reason})`);
-    return outcome;
-  }
-  const outcome = result.results[0] ?? { status: 'ignored', reason: 'tidak ada yang diproses' };
-
-  if (outcome.status === 'created') invalidate('jurnal');
-  console.log(`webhook/${channel}: ${order.id} ${reason} -> ${outcome.status}${outcome.error ? ` (${outcome.error})` : ''}`);
-  return { ...outcome, customId };
 }
 
 /**
  * Which HTTP status a push gets back.
  *
- * Only a genuine, retryable failure returns 5xx. Everything else is a 200 even when no
- * invoice was written, because the platforms read a non-2xx as "deliver it again" and a
- * stream of them gets the whole push channel suspended - which would cost us far more
- * orders than the one we could not book.
+ * Only a genuine, retryable failure returns 5xx. Everything else is a 200, because the
+ * platforms read a non-2xx as "deliver it again" and a stream of them gets the whole push
+ * channel suspended - which would cost us far more orders than the one we could not save.
  */
-/** A Shopify order edited in the admin; the topic header is lower-case with a slash. */
-export const isOrderEdit = ({ channel, reason }) => channel === 'shopify' && /^orders\/edited$/i.test(String(reason ?? ''));
-
 // A failure after the order is stored is still a 200: a redelivery would only repeat the
-// failed bookkeeping, and enough non-2xx in a row makes the platform drop the subscription.
+// failed follow-up, and enough non-2xx in a row makes the platform drop the subscription.
 export const statusFor = (outcome) => (outcome.status === 'failed' && !outcome.stored ? 500 : 200);

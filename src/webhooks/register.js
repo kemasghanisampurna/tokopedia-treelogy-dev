@@ -32,16 +32,16 @@ export const TIKTOK_EVENTS = ['ORDER_STATUS_CHANGE'];
 /**
  * Paid is the only event that matters. ORDERS_CREATE was subscribed too, but Shopify fires
  * both within seconds for an order paid at checkout, and the two invocations raced each
- * other to Jurnal - the loser got a 409 and rang the phone. orders/paid fires for every
+ * other to save the same order and alert the same phone. orders/paid fires for every
  * paid order, including ones paid at creation, so create adds nothing but the race.
  */
 /*
  * ORDERS_EDITED because paid is not final on Shopify: an order can be edited in the admin
- * after payment, and #13131 was - the bundle swapped for capsules - while our row and its
- * Jurnal invoice kept describing the cart at checkout. Nothing else announces an edit.
+ * after payment, and #13131 was - the bundle swapped for capsules - while our row
+ * kept describing the cart at checkout. Nothing else announces an edit.
  */
 // ORDERS_UPDATED since 13 Nov 2026: every change to an order, so whatever moves the
-// invoice - a cancelled line, a changed discount - reaches Jurnal, not only admin edits.
+// order - a cancelled line, a changed discount - reaches us, not only admin edits.
 export const SHOPIFY_TOPICS = ['ORDERS_PAID', 'ORDERS_EDITED', 'ORDERS_UPDATED'];
 export const SHOPIFY_RETIRED_TOPICS = ['ORDERS_CREATE'];
 

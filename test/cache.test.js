@@ -98,13 +98,13 @@ test('clearing "orders" clears every list a push has just made wrong', async () 
   invalidate();
   const keys = ['orders:today', 'orders:7d', 'orders:2026-09-01:2026-09-22', 'orders:outstanding'];
   await Promise.all(keys.map((key) => cached(key, 60_000, async () => key)));
-  await cached('jurnal', 60_000, async () => 'ledger');
+  await cached('books', 60_000, async () => 'ledger');
   await cached('reviews', 60_000, async () => 'reviews');
   assert.equal(cacheSize(), keys.length + 2);
 
   invalidate('orders');
   // A push changes an order, so every cached list of orders is now a description of the
   // past - including the worklists, which is where a newly paid order has to appear.
-  assert.equal(cacheSize(), 2, 'hanya jurnal dan reviews yang tersisa');
-  assert.equal(await cached('jurnal', 60_000, async () => 'baru'), 'ledger', 'yang lain tidak ikut dibuang');
+  assert.equal(cacheSize(), 2, 'hanya books dan reviews yang tersisa');
+  assert.equal(await cached('books', 60_000, async () => 'baru'), 'ledger', 'yang lain tidak ikut dibuang');
 });

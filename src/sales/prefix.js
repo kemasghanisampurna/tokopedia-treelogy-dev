@@ -2,9 +2,9 @@
  * Treelogy's own order-code prefixes.
  *
  * Every order already carries a source prefix in the way the business talks about it -
- * SP-260911QF5PA82R, not 260911QF5PA82R - so the invoices in Jurnal use the same
- * convention. Without it an accountant reading the books has to know by heart that a
- * code starting with 25 is Shopee and one starting with # is Shopify.
+ * SP-260911QF5PA82R, not 260911QF5PA82R - so every screen and invoice uses the same
+ * convention. Without it a reader has to know by heart that a code starting with 25 is
+ * Shopee and one starting with # is Shopify.
  *
  * Shopify is the only source whose prefix is not decided by the channel alone: it
  * depends on how the buyer paid, so it is detected from the order and falls back to the
@@ -15,8 +15,8 @@
  * The prefixes themselves, and only what a prefix is.
  *
  * Payment terms used to live here too, alongside a copy of the same fact in the source
- * table - two places to change and one of them always forgotten. Terms, tags, receivables
- * and whether the platform already took the money are all properties of the *source*, and
+ * table - two places to change and one of them always forgotten. Terms and whether the
+ * platform already took the money are properties of the *source*, and
  * they live together in sources.js. This file answers one question: what does an order
  * code start with.
  */
@@ -26,7 +26,7 @@ export const PREFIXES = {
   TP: { label: 'Tokopedia', channel: 'tokopedia' },
   TT: { label: 'TikTok Shop', channel: 'tiktok_shop' },
   // Sources that never reach this system automatically. They are listed so the one table
-  // describes the whole convention, and so a manual invoice can be looked up here.
+  // describes the whole convention, and so a manual code can be looked up here.
   CS: { label: 'Consignment', channel: null },
   LB: { label: 'La Brisa', channel: null },
   // The only offline source whose goods leave in a parcel, and therefore the only one a
@@ -56,16 +56,16 @@ const BY_CHANNEL = { shopee: 'SP', tokopedia: 'TP', tiktok_shop: 'TT', shopify: 
  * The sources that never arrive over an API.
  *
  * A consignment shop, a walk-in, a WhatsApp order - none of these has a marketplace to
- * push them, so they are typed in. They still become the same kind of invoice as an
- * online sale, which is the whole point: one set of books, not two.
+ * push them, so they are typed in. They are still stored as the same kind of order as an
+ * online sale, which is the whole point: one orders table, not two.
  */
 export const MANUAL_SOURCES = ['CS', 'LB', 'DP', 'DW', 'WS', 'RS'];
 
 /**
  * The ones that are a sale. RS is typed in like the rest and is not one of them: the
- * customer paid on the order it is attached to, and a second invoice would count that
+ * customer paid on the order it is attached to, and a second sale would count that
  * once-paid sale twice. It is listed above because everything about entering it by hand
- * is identical, and separated here because everything about billing it is not.
+ * is identical, and separated here because everything about counting it is not.
  */
 export const SELLING_SOURCES = ['CS', 'LB', 'DP', 'DW', 'WS'];
 export const isSellingSource = (prefix) => SELLING_SOURCES.includes(prefix);
@@ -127,7 +127,7 @@ const SOURCE_WORDS = {
 /**
  * The note as a customer-facing document should print it.
  *
- * Two things come off. The memo carries "- ditambahkan oleh X" so the books know who
+ * Two things come off. The note carries "- ditambahkan oleh X" so the team knows who
  * typed the sale in; an invoice and a parcel label are read by the customer, and that
  * is not their business. And a note that says nothing but where the sale came from -
  * "WhatsApp Order" on a WhatsApp sale - is a filing habit, not an instruction: the code

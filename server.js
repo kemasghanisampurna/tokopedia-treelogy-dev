@@ -29,7 +29,6 @@ const ROUTES = {
   '/api/events': './api/events.js',
   '/api/alert-test': './api/alert-test.js',
   '/api/callback': './api/callback.js',
-  '/api/mekari-sync': './api/mekari-sync.js',
   '/api/shopee/callback': './api/shopee/callback.js',
   '/api/shopee/status': './api/shopee/status.js',
   '/api/tokopedia/reviews': './api/tokopedia/reviews.js',

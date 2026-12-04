@@ -95,7 +95,7 @@ const BASE_PRODUCTS = [
    * with the same stock on both. The-Discovery-Pack was a Shopee listing of the Discovery
    * Pack and is live nowhere now. Kept apart, each sat on the products page as a card
    * with no picture and a stock figure for one channel only, and its sales counted as a
-   * product of their own. Jurnal already holds the master codes these now post under.
+   * product of their own. The master codes these now sell under already exist.
    */
   {
     sku: 'Discovery-Pack', name: 'The Discovery Pack', category: 'bundle',
@@ -150,7 +150,7 @@ const BASE_PRODUCTS = [
  * An entry for a SKU above replaces the fields it names; an entry for a new SKU adds a
  * product; a SKU listed as removed leaves the catalogue the screens offer - the products
  * page, the manual form, the export, the forecast - but is still found by its spelling.
- * Old orders still name it, and an invoice for one must still find its Jurnal code.
+ * Old orders still name it, and an invoice for one must still find its master code.
  *
  * PRODUCTS is a live binding: reassigned when the overlay changes, so every module that
  * imports it reads the current list. Anything that builds its own copy at load time

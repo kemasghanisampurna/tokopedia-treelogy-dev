@@ -2,16 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PREFIXES, MANUAL_SOURCES, orderPrefix, orderCode, shopifyPrefix, isManualSource, customerNote } from '../src/sales/prefix.js';
 import { SOURCES, sourceOf } from '../src/sales/sources.js';
-import { customIdFor } from '../src/mekari/invoice.js';
 
 /**
- * The order code an accountant reads, and the two things it must never do.
+ * The order code a person reads, and the things it must never do.
  *
- * test/mekari.test.js covers the four marketplace channels and the ordinary Shopify
+ * test/manual-order.test.js covers the four marketplace channels and the ordinary Shopify
  * gateways. These fill in what it does not: the typed-in branch, which decides how a
- * consignment or walk-in sale is booked; the order in which several gateways are
+ * consignment or walk-in sale is recorded; the order in which several gateways are
  * considered, which decides which half of the web shop a sale lands in; and the '#' in a
- * Shopify order name, which broke idempotency once already.
+ * Shopify order name, which must never reach a code.
  */
 
 /* ------------------------------------------------------- a sale somebody typed in */
@@ -89,15 +88,10 @@ test('an unrecognised or unusable gateway is SHF, and never an exception', () =>
 
 /* --------------------------------------------------- the '#' in a Shopify order name */
 
-test("the '#' in a Shopify order name reaches neither the code nor the key", () => {
-  // Jurnal cannot hold one. Proved live: invoices #13230 and #13231 both carried
-  // custom_id "TRL-shopify-#10892" - the uniqueness constraint never fired - while GET on
-  // that custom_id answered 404, so the lookup could not see either. Shopify was the one
-  // channel with no duplicate protection at all.
+test("the '#' in a Shopify order name does not reach the code", () => {
   const order = { channel: 'shopify', id: '#10848', gateways: ['Xendit Payment Gateway (New)'] };
   assert.equal(orderCode(order), 'WA-10848');
   assert.ok(!orderCode(order).includes('#'), 'kode yang dibaca orang tidak boleh membawa #');
-  assert.ok(!customIdFor(order).includes('#'), 'kunci idempotensi tidak boleh membawa #');
   // The same order name with the hash already gone must produce the same code, or the two
   // forms would read as two different orders.
   assert.equal(orderCode({ ...order, id: '10848' }), orderCode(order));
@@ -114,9 +108,8 @@ test('a hash is stripped whatever channel it arrives on', () => {
 
 test('every channel in the table maps back to a prefix that names that same channel', () => {
   // Derived rather than spelled out, so a channel added to PREFIXES but forgotten in the
-  // channel lookup is caught here instead of in the books. A missed entry is not an error
-  // anywhere - it falls through to SHF - so a TikTok sale would be tagged Website and
-  // booked into the web shop's receivable, and balance perfectly while doing it.
+  // channel lookup is caught here. A missed entry is not an error anywhere - it falls
+  // through to SHF - so a TikTok sale would be labelled Website and nothing would say so.
   for (const [prefix, entry] of Object.entries(PREFIXES)) {
     if (!entry.channel) continue;
     const resolved = orderPrefix({ channel: entry.channel, id: 'X' });
@@ -130,19 +123,15 @@ test('every channel in the table maps back to a prefix that names that same chan
   }
 });
 
-test('the codes on the two sides of a Shopify order differ, and only one of them is the key', () => {
-  // The prefix depends on gateway detection, so it must never be part of the idempotency
-  // key: a detection that failed once and succeeded the next time would change the key and
-  // post the same sale a second time.
+test('the codes on the two sides of a Shopify order differ when gateway detection differs', () => {
   const detected = { channel: 'shopify', id: '#10892', gateways: ['Xendit Payment Gateway (New)'] };
   const undetected = { ...detected, gateways: [] };
   assert.notEqual(orderCode(detected), orderCode(undetected));
-  assert.equal(customIdFor(detected), customIdFor(undetected), 'kunci berubah saat deteksi gateway gagal');
 });
 
-test('a customer-facing note drops the books\' bookkeeping and the filing habit', () => {
+test('a customer-facing note drops the author suffix and the filing habit', () => {
   const dp = (note) => customerNote({ channel: 'manual', source: 'DP', note });
-  // Who typed it in belongs in Jurnal, never on a page the customer holds.
+  // Who typed it in belongs in our own records, never on a page the customer holds.
   assert.equal(dp('Bungkus kado - ditambahkan oleh Rindang'), 'Bungkus kado');
   assert.equal(dp('ditambahkan oleh Rindang'), '');
   // A note that only names the source says nothing the code under the barcode does not.

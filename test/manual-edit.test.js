@@ -2,15 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { renderManual, renderDashboard, EDITABLE_MANUAL_SOURCES } from '../src/dashboard-page.js';
-import { amendManualInvoice } from '../src/mekari/amend.js';
 import { labelReadiness } from '../src/labels.js';
 import { summarize } from '../src/omni.js';
 
 /**
  * Correcting a WhatsApp sale that was agreed in a conversation that carried on.
  *
- * Three things have to move together: the invoice in Jurnal, our own row, and a label
- * already on paper that no longer describes the parcel.
+ * Two things have to move together: our own row, and a label already on paper that no
+ * longer describes the parcel.
  */
 
 const whatsapp = {
@@ -32,7 +31,7 @@ const whatsapp = {
 /** The page body, and the form's own script - which is the last one on the page. */
 const form = (over = {}) => {
   const parts = renderManual({
-    source: 'DP', code: 'DP-x', today: '2026-10-01', contacts: [], existingCodes: [], live: true,
+    source: 'DP', code: 'DP-x', today: '2026-10-01', contacts: [], existingCodes: [],
     prices: { 'OMC-270-001': 1145000, 'OMC-180-001': 795000 },
     csrf: 'tok', range: {}, errors: {}, generatedAt: 0, ...over,
   }).split('<script>');
@@ -60,7 +59,7 @@ test('the edit form opens on what is already there, down to the discount unit', 
   assert.ok(!/ditambahkan oleh/.test(body.match(/id="note"[^>]*>/)[0]));
 });
 
-test('the code and the source are fixed, because both are the invoice identity', () => {
+test('the code and the source are fixed, because both identify the sale', () => {
   const [body, script] = form({ editing: whatsapp });
   assert.match(body, /id="code"[^>]*value="DP-261001-000036F"[^>]*readonly/s);
   assert.ok(!/data-code/.test(body), 'kode tidak diregenerasi saat mengubah');
@@ -98,73 +97,6 @@ test('the form still works where there is no code field to regenerate', () => {
   assert.doesNotThrow(() => new Function(script));
 });
 
-/* ------------------------------------------------------------------ the invoice */
-
-const ledgerWith = (entry) => ({ orders: { 'TRL-manual-DP-261001-000036F': entry } });
-
-const rebuilt = {
-  ...whatsapp,
-  customer: 'Rahtika Widania',
-  total: 1484250,
-  finance: { lines: [{ sku: 'OMC-270-001', name: 'Moringa Capsules - 270 caps', variant: '270 caps', qty: 1, unitPrice: 1145000, unitDiscount: 0 }], shipping: 339250 },
-};
-
-test('an edited invoice is rewritten in place, so its number survives the correction', async () => {
-  const calls = [];
-  const saved = [];
-  const out = await amendManualInvoice(rebuilt, {
-    accounts: {},
-    call: async ({ method = 'GET', path, body }) => {
-      calls.push({ method, path, hasLines: Boolean(body?.sales_invoice?.transaction_lines_attributes) });
-      if (method === 'GET') return { transaction_no: 'INV-77', payment_received_amount: 0, deletable: true };
-      return {};
-    },
-    loadLedger: async () => ledgerWith({ invoice_id: 991 }),
-    saveLedger: async (l) => saved.push(l),
-    forget: async () => {},
-  });
-
-  assert.deepEqual(calls.map((c) => c.method), ['GET', 'PATCH']);
-  assert.equal(calls[1].path, '/public/jurnal/api/v1/sales_invoices/991');
-  assert.equal(calls[1].hasLines, true, 'PATCH membawa baris produknya, bukan cuma tanggal');
-  assert.equal(out.amended, true);
-  assert.equal(out.invoiceId, 991);
-  assert.equal(out.transactionNo, 'INV-77');
-  assert.equal(saved[0].orders['TRL-manual-DP-261001-000036F'].total, out.total);
-});
-
-test('an invoice with money against it is never rewritten', async () => {
-  let patched = false;
-  await assert.rejects(
-    () => amendManualInvoice(rebuilt, {
-      accounts: {},
-      call: async ({ method = 'GET' }) => {
-        if (method === 'PATCH') { patched = true; return {}; }
-        return { transaction_no: 'INV-77', payment_received_amount: '1940000', deletable: false };
-      },
-      loadLedger: async () => ledgerWith({ invoice_id: 991 }),
-      saveLedger: async () => {},
-      forget: async () => {},
-    }),
-    /sudah menerima pembayaran/,
-  );
-  assert.equal(patched, false);
-});
-
-test('a sale that never reached Jurnal is not pretended to have been amended', async () => {
-  let asked = 0;
-  const out = await amendManualInvoice(rebuilt, {
-    accounts: {},
-    call: async () => { asked += 1; return {}; },
-    loadLedger: async () => ({ orders: {} }),
-    saveLedger: async () => {},
-    forget: async () => {},
-  });
-  assert.equal(asked, 0);
-  assert.equal(out.amended, false);
-  assert.equal(out.invoiceId, null);
-});
-
 /* -------------------------------------------------------------------- the label */
 
 test('a label printed before the edit goes back into the queue, and says why', () => {
@@ -197,9 +129,9 @@ test('every typed-in sale offers the edit button; a resend does not', () => {
     { ...whatsapp, id: 'LB-261019-00007G8', source: 'LB' },
     { ...whatsapp, id: 'RS-1', source: 'RS' },
   ]);
-  assert.match(html, /href="\?view=jurnal&amp;edit=DP-261001-000036F/);
-  assert.match(html, /href="\?view=jurnal&amp;edit=LB-261019-00007G8/);
-  assert.equal((html.match(/view=jurnal&amp;edit=/g) ?? []).length, 3, 'kirim ulang tidak ditawari ubah');
+  assert.match(html, /href="\?view=manual&amp;edit=DP-261001-000036F/);
+  assert.match(html, /href="\?view=manual&amp;edit=LB-261019-00007G8/);
+  assert.equal((html.match(/view=manual&amp;edit=/g) ?? []).length, 3, 'kirim ulang tidak ditawari ubah');
   assert.equal((html.match(/value="discard_manual"/g) ?? []).length, 4);
 });
 
@@ -245,42 +177,5 @@ test('a typed-in sale that ships enters as work, one that does not enters as don
   // A walk-in is never offered a courier and never asks for a label.
   assert.equal(nextAction(of('DW'), {}), null);
 
-  // Both stages post, so the invoice is raised exactly as before.
-  const { POSTABLE_STAGES } = await import('../src/mekari/sync.js');
-  assert.ok(POSTABLE_STAGES.has('to_ship') && POSTABLE_STAGES.has('completed'));
   assert.ok(PRINTABLE_STAGES.has('to_ship'));
-});
-
-test('two edits of one invoice arriving together are written one after the other, never over each other', async () => {
-  let active = 0;
-  let overlapped = false;
-  const options = {
-    accounts: {},
-    call: async ({ method = 'GET' }) => {
-      if (method === 'GET') return { transaction_no: 'INV-77', payment_received_amount: 0, deletable: true };
-      active += 1;
-      if (active > 1) overlapped = true;
-      await new Promise((r) => setTimeout(r, 20));
-      active -= 1;
-      return {};
-    },
-    loadLedger: async () => ledgerWith({ invoice_id: 991, amend_pending: '2026-11-10T00:00:00Z' }),
-    saveLedger: async () => {},
-    forget: async () => {},
-  };
-  const [a, b] = await Promise.all([amendManualInvoice(rebuilt, options), amendManualInvoice(rebuilt, options)]);
-  assert.equal(overlapped, false, 'PATCH kedua menunggu yang pertama - tidak kena 423');
-  assert.equal(a.amended && b.amended, true);
-});
-
-test('a landed amend clears the retry marker', async () => {
-  const saved = [];
-  await amendManualInvoice(rebuilt, {
-    accounts: {},
-    call: async ({ method = 'GET' }) => (method === 'GET' ? { transaction_no: 'INV-77', payment_received_amount: 0, deletable: true } : {}),
-    loadLedger: async () => ledgerWith({ invoice_id: 991, amend_pending: '2026-11-10T00:00:00Z' }),
-    saveLedger: async (l) => saved.push(l),
-    forget: async () => {},
-  });
-  assert.equal(saved[0].orders['TRL-manual-DP-261001-000036F'].amend_pending, undefined);
 });

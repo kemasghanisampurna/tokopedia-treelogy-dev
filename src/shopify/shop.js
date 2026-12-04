@@ -208,7 +208,7 @@ export async function fetchOrders({ since, until, max = 800, config = loadShopif
  * quantity, and only `currentQuantity` says they are gone. Reading `quantity` alone,
  * #13131 - edited from an Inside Out bundle to 270 capsules plus a free oil - showed all
  * five lines and a total of Rp2.190.000 on the dashboard, sent the warehouse a bundle
- * that was no longer sold, and went into Jurnal as the bundle at Rp1.045.000.
+ * that was no longer sold, and was totalled as the bundle at Rp1.045.000.
  *
  * `currentQuantity` also takes out refunded units, and refunds already have their own
  * handling here (a refunded order is voided in the books, not shrunk). So only the

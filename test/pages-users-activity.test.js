@@ -113,16 +113,17 @@ test('the activation page shows who is activating, both password fields, and the
   assert.match(renderActivateInvalid(), /not valid/);
 });
 
-test('Jurnal is no longer a tab; the one thing it was opened for is a button on Pesanan', () => {
+test('typing in a sale is not a tab; it is a button on Pesanan', () => {
   const orders = renderDashboard({ orders: [], summary: summarize([]), user: owner, ...common });
-  assert.ok(!/viewtab[^>]*>Jurnal</.test(orders), 'tidak ada tab Jurnal');
-  assert.equal(VIEWS.jurnal, undefined);
-  assert.match(orders, /class="viewadd" href="\?view=jurnal&amp;add=1"/, 'tombol tambah transaksi ada di Pesanan');
+  assert.ok(!/viewtab[^>]*>Manual transactions</.test(orders), 'no tab for the manual form');
+  assert.equal(VIEWS.manual, undefined);
+  assert.match(orders, /class="viewadd" href="\?view=manual"/, 'tombol tambah transaksi ada di Pesanan');
   // A viewer may not write, so the door to a new invoice is not shown to them at all.
   const viewer = renderDashboard({ orders: [], summary: summarize([]), user: { ...operator, role: 'viewer' }, ...common });
   assert.ok(!viewer.includes('class="viewadd"'));
   // The page the button opens is still reachable, and so is its log.
-  assert.equal(VALID_VIEWS.jurnal, 'Jurnal');
+  assert.equal(VALID_VIEWS.manual, 'Manual transactions');
+  assert.equal(VALID_VIEWS.jurnal, undefined, 'the old ledger page is gone');
 });
 
 test('every page asks for the same favicon', () => {

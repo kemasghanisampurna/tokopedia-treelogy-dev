@@ -6,7 +6,7 @@ import { fetchWithTimeout, TIMEOUTS } from '../http.js';
  * Supabase over PostgREST, spoken directly.
  *
  * Every other platform in this codebase has a hand-written client - TikTok, Shopee,
- * Shopify, Mekari - for the same reason this one is: the thing that matters is not the
+ * Shopify - for the same reason this one is: the thing that matters is not the
  * convenience of the call site but what happens on a bad day. Deadlines, which errors are
  * worth retrying, and what the message says when it fails all have to be ours. PostgREST
  * is a plain REST surface, so the whole client is this file.

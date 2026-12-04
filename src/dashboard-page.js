@@ -12,7 +12,6 @@ import { pending, nextAction, SELLER_CENTRE_ORDERS } from './fulfillment.js';
 import { orderCode, PREFIXES, SELLING_SOURCES } from './sales/prefix.js';
 import { defaultSlot } from './shopee/pickup.js';
 import { SOURCE_OPTIONS, SELLABLE, MANUAL_CARRIERS, sellableInShopify } from './sales/manual.js';
-import { ageOf } from './mekari/heartbeat.js';
 import { REVIEW_CHANNELS } from './reviews/combined.js';
 import { paginate, pageHref, pageWindow, PER_PAGE_OPTIONS, DEFAULT_PER_PAGE } from './paging.js';
 import { can, canView, homeView, ROLES } from './users.js';
@@ -129,11 +128,10 @@ export const VIEWS = {
 /**
  * Views that answer to a URL but are not tabs.
  *
- * `jurnal` is the sync ledger: real-time posting means nobody needs to watch it, so it
- * stopped earning a place in the menu. The one thing an operator does reach for - typing
- * in a sale that never went through a marketplace - is a button on the orders page.
+ * `manual` is the form for typing in a sale that never went through a marketplace: it is
+ * a button on the orders page, not a tab.
  */
-export const HIDDEN_VIEWS = { jurnal: 'Jurnal', activity: 'Activity', express: 'Instant Pickup' };
+export const HIDDEN_VIEWS = { manual: 'Manual transactions', activity: 'Activity', express: 'Instant Pickup' };
 export const VALID_VIEWS = { ...VIEWS, ...HIDDEN_VIEWS };
 
 /** Tabs that need a permission the person may not have are not shown, not merely refused. */
@@ -142,7 +140,7 @@ const TAB_PERMISSION = { users: 'users' };
  * Menus whose actions write something, and therefore have a log of their own. The log
  * button sits in the tab row of exactly these; a read-only menu has nothing to show.
  */
-export const LOGGED_MENUS = new Set(['process', 'labels', 'stock', 'products', 'jurnal', 'users', 'reviews', 'agent']);
+export const LOGGED_MENUS = new Set(['process', 'labels', 'stock', 'products', 'manual', 'users', 'reviews', 'agent']);
 
 function viewNav(current, rangeQuery, user = null, { log = false } = {}) {
   const tabs = Object.entries(VIEWS)
@@ -156,10 +154,10 @@ function viewNav(current, rangeQuery, user = null, { log = false } = {}) {
     .join('');
 
   const end = [];
-  // Typing in an off-marketplace sale is the only reason left to open Jurnal by hand, so
-  // the door to it stands on the page the operator is already looking at.
+  // The door to typing in an off-marketplace sale stands on the page the operator is
+  // already looking at.
   if (current === 'orders' && can(user, 'write')) {
-    end.push(`<a class="viewadd" href="?view=jurnal&amp;add=1">${svg('plus')}<span>Add transaction</span></a>`);
+    end.push(`<a class="viewadd" href="?view=manual">${svg('plus')}<span>Add transaction</span></a>`);
   }
   if (!log && LOGGED_MENUS.has(current) && (!user || canView(user, 'activity'))) {
     end.push(`<a class="viewlog" href="${escape(`?view=activity&menu=${current}${rangeQuery}`)}">${svg('history')}<span>Activity log</span></a>`);
@@ -341,7 +339,7 @@ export function pager(paged, { baseQuery, noun }) {
 /**
  * The tag a row wears: the marketplace, or for a typed-in sale the source it was typed
  * in for. Every list that shows a channel goes through here - orders, the popup, the
- * worklist, the Jurnal ledger, the label queue - because "Manual" tells the operator
+ * worklist, the label queue - because "Manual" tells the operator
  * nothing and "WhatsApp / direct sales" tells them where the parcel came from.
  */
 function channelTag(order) {
@@ -431,19 +429,17 @@ function row(order, index) {
  *
  * Only a typed-in one. Every other order on this dashboard describes something that
  * happened on a platform whether or not we like it, and deleting our row would only make
- * it come back on the next sweep. A consignment slip entered twice describes nothing, and
- * until now taking it back meant opening Jurnal, deleting the invoice by hand, and
- * leaving this list still showing it.
+ * it come back on the next sweep. A consignment slip entered twice describes nothing.
  */
 /**
  * Correct a typed-in sale in place: every source that is a sale, not only WhatsApp (19 Oct).
- * The edit rewrites its Jurnal invoice too. A resend has no invoice and is left out.
+ * A resend is left out.
  */
 export const EDITABLE_MANUAL_SOURCES = new Set(SELLING_SOURCES);
 
 function editButton(order, { back }) {
   if (order.channel !== 'manual' || !EDITABLE_MANUAL_SOURCES.has(String(order.source ?? '').toUpperCase())) return '';
-  return `<a class="od__sync__b" href="?view=jurnal&amp;edit=${escape(encodeURIComponent(order.id))}&amp;back=${escape(encodeURIComponent(back))}">
+  return `<a class="od__sync__b" href="?view=manual&amp;edit=${escape(encodeURIComponent(order.id))}&amp;back=${escape(encodeURIComponent(back))}">
     ${svg('list')}<span>Edit transaction</span></a>`;
 }
 
@@ -453,7 +449,7 @@ function discardButton(order, { csrf, back }) {
   return `<form class="od__sync od__sync--bad" method="post"
       data-confirm="${isResend
         ? `Delete ${escape(order.id)}? This resend record disappears from the dashboard, and it cannot be undone.`
-        : `Delete ${escape(order.id)} worth ${escape(rupiah(order.total))}? Its invoice in Mekari Jurnal is deleted too, and it cannot be undone.`}">
+        : `Delete ${escape(order.id)} worth ${escape(rupiah(order.total))}? It cannot be undone.`}">
     <input type="hidden" name="csrf" value="${escape(csrf)}">
     <input type="hidden" name="action" value="discard_manual">
     <input type="hidden" name="order" value="${escape(order.id)}">
@@ -462,21 +458,19 @@ function discardButton(order, { csrf, back }) {
     <button class="od__sync__b um__act--bad" type="submit">${svg('trash')}<span>Delete transaction</span></button>
     ${editButton(order, { back })}
     <span class="od__sync__n">${isResend
-      // A resend never reached Jurnal, so saying its invoice goes with it would be
-      // describing a document that does not exist.
-      ? 'A resend never reaches Mekari Jurnal, so deleting it only removes the record on this dashboard.'
-      : 'A transaction typed in by hand. Deleting it also deletes its invoice in Jurnal - unless that invoice has already received a payment.'}</span>
+      ? 'A resend is only a record on this dashboard, so deleting it removes just that.'
+      : 'A transaction typed in by hand. Deleting it removes its row from the orders list, which is where Finance reads it from.'}</span>
   </form>`;
 }
 
 /**
- * A marketplace order the team refunded: its Jurnal invoice is deleted and it leaves every
- * list here. The money goes back by hand, from finance - nothing is sent to the platform.
+ * A marketplace order the team refunded: it leaves every list here. The money goes back
+ * by hand, from Finance - nothing is sent to the platform.
  */
 function refundButton(order, { csrf, back }) {
   if (order.channel === 'manual' || !csrf) return '';
   return `<form class="od__sync od__sync--bad" method="post"
-      data-confirm="Refund ${escape(order.id)} worth ${escape(rupiah(order.total))}? This order disappears from the dashboard and is recorded as a sales return in Mekari Jurnal (its invoice stays). The money is returned by the finance team, not the system. This cannot be undone.">
+      data-confirm="Refund ${escape(order.id)} worth ${escape(rupiah(order.total))}? This order disappears from the dashboard. Record the sales return in Finance; the money is returned by hand, not by the system. This cannot be undone.">
     <input type="hidden" name="csrf" value="${escape(csrf)}">
     <input type="hidden" name="action" value="refund_order">
     <input type="hidden" name="channel" value="${escape(order.channel)}">
@@ -484,7 +478,7 @@ function refundButton(order, { csrf, back }) {
     <input type="hidden" name="view" value="orders">
     <input type="hidden" name="back" value="${escape(back)}">
     <button class="od__sync__b um__act--bad" type="submit">${svg('trash')}<span>Refund</span></button>
-    <span class="od__sync__n">Remove from the dashboard and record a sales return in Mekari Jurnal (the invoice stays). The finance team handles the refund.</span>
+    <span class="od__sync__n">Removes the order from the dashboard; record the sales return in Finance.</span>
   </form>`;
 }
 
@@ -3199,125 +3193,6 @@ function exportScript(k) {
 
 
 
-const JURNAL_STATE = {
-  synced: { label: 'Synced', tone: 'good' },
-  queued: { label: 'Queued', tone: 'warn' },
-  skipped: { label: 'Skipped', tone: 'done' },
-  broken: { label: 'Needs review', tone: 'bad' },
-};
-
-/**
- * Jurnal view: what is already in the books, and what is waiting to go in.
- *
- * Accounting is the one place where an optimistic display does real harm, so a row says
- * "tersinkron" only when the ledger holds an invoice id for it. Everything else is
- * explicitly queued, deliberately skipped, or flagged - there is no fourth, quieter
- * state where an order simply disappears.
- */
-/**
- * One line per sync path saying when it last did something.
- *
- * Silence is ambiguous: a quiet channel and a dead one look the same until you know when
- * the last push was handled. A webhook that has not spoken in over four hours during the
- * day is worth a look; a sweep that has not run in over an hour means the scheduler
- * stopped, because it is meant to run four times an hour.
- */
-function syncHealth(heartbeat, now = Date.now()) {
-  const stale = (iso, limitMinutes) => !iso || (now - Date.parse(iso)) / 60_000 > limitMinutes;
-  const channels = [
-    ['shopee', 'Shopee'], ['tokopedia', 'Tokopedia'], ['tiktok_shop', 'TikTok Shop'], ['shopify', 'Shopify'],
-  ];
-  const rows = channels.map(([key, label]) => {
-    const beat = heartbeat?.webhooks?.[key];
-    const rejected = beat?.rejected;
-    // A rejection newer than the last accepted push means the platform is talking and we
-    // are not listening - that outranks everything else the chip could say.
-    const rejecting = rejected && (!beat?.at || rejected.at > beat.at);
-    const tone = rejecting ? 'stop' : !beat?.at ? 'muted' : stale(beat.at, 4 * 60) ? 'flag' : 'ok';
-    const text = rejecting
-      ? `push rejected ${escape(ageOf(rejected.at, now))} <span class="dim">(${rejected.count}x · ${escape(rejected.reason)})</span>`
-      : beat?.at
-        ? `${escape(ageOf(beat.at, now))} <span class="dim">(${escape(beat.status)})</span>`
-        : 'no push yet';
-    return `<span class="hb hb--${tone}"><b>${escape(label)}</b> ${text}</span>`;
-  });
-  const sweep = heartbeat?.sweep;
-  const sweepTone = !sweep ? 'muted' : stale(sweep.at, 60) ? 'flag' : 'ok';
-  rows.push(`<span class="hb hb--${sweepTone}"><b>Sweep</b> ${
-    sweep ? `${escape(ageOf(sweep.at, now))} <span class="dim">(${sweep.created ?? 0} created, ${sweep.failed ?? 0} failed)</span>` : 'never run'}</span>`);
-  return `<div class="hbs" aria-label="Sync health">${rows.join('')}</div>`;
-}
-
-export function renderJurnal({
-  overview, range, errors, shopeeShop, generatedAt, csrf, flash, live, depositTo, configured, heartbeat = null,
-  paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null,
-}) {
-  const order = { synced: 0, queued: 1, broken: 2, skipped: 3 };
-  const sorted = [...overview.rows]
-    .sort((a, b) => (order[a.state] - order[b.state]) || (b.order.createdAt - a.order.createdAt));
-  const paged = paginate(sorted, paging);
-  const rows = paged.items
-    .map((r) => {
-      const state = JURNAL_STATE[r.state];
-      return `<tr data-state="${r.state}">
-        <td>${channelTag(r.order)}</td>
-        <td class="mono nowrap">${escape(orderCode(r.order))}</td>
-        <td class="nowrap dim">${escape(dateTime(r.order.createdAt, r.order.channel))}</td>
-        <td class="num mono">${r.total ? escape(rupiah(r.total)) : '<span class="dim">&mdash;</span>'}</td>
-        <td><span class="pill pill--${state.tone}">${escape(state.label)}</span></td>
-        <td class="dim">${escape(r.reason ?? (r.invoiceId ? `invoice ${r.invoiceId}` : ''))}</td>
-      </tr>`;
-    })
-    .join('');
-
-  // The button is offered only when pressing it would actually work: the POST refuses
-  // while MEKARI_SYNC_LIVE is off, and a control that always errors is worse than none.
-  const canPost = configured && live && overview.queued > 0;
-
-  return shell({ user,
-    csrf,
-    title: 'Mekari Jurnal',
-    range,
-    errors,
-    shopeeShop,
-    generatedAt,
-    view: 'jurnal',
-    flash,
-    kpis: `
-      <div class="strip">
-        ${stat('Synced', String(overview.synced))}
-        ${stat('Synced value', rupiah(overview.syncedValue))}
-        ${stat('Antre', String(overview.queued), overview.queued > 0 ? 'flag' : 'ok')}
-        ${stat('Queued value', rupiah(overview.queuedValue))}
-        ${overview.broken > 0 ? stat('Needs review', String(overview.broken), 'stop') : ''}
-        <span class="strip__grow"></span>
-        <a class="cta" href="?view=jurnal&amp;add=1">${svg('plus')}<span>Add transaction</span></a>
-      </div>`,
-    body: `
-      ${configured ? '' : '<div class="alert">' + svg('warn') + '<span>Mekari credentials are not set, so nothing can be sent.</span></div>'}
-      ${live ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Sync is not active yet.</span></div>`}
-      ${syncHealth(heartbeat, generatedAt)}
-      ${canPost ? `<form method="post" data-confirm="Send ${overview.queued} invoices worth ${escape(rupiah(overview.queuedValue))} to Mekari Jurnal?">
-        <input type="hidden" name="csrf" value="${escape(csrf)}">
-        <input type="hidden" name="view" value="jurnal">
-        <input type="hidden" name="action" value="mekari_sync">
-        <div class="apply">
-          <button type="submit">Send ${overview.queued} invoices now</button>
-        </div>
-      </form>` : ''}
-      ${rows
-        ? `${pager(paged, { baseQuery, noun: 'orders' }).replace('class="pager"', 'class="pager pager--top"')}
-          <div class="scroll"><table class="dense">
-            <thead><tr>
-              <th>Channel</th><th>Code</th><th>Date</th><th class="num">Value</th><th>Status</th><th>Notes</th>
-            </tr></thead>
-            <tbody>${rows}</tbody>
-          </table></div>
-          ${pager(paged, { baseQuery, noun: 'orders' })}`
-        : '<p class="empty">No orders in this range.</p>'}`,
-  });
-}
-
 /**
  * The form for a sale that never went through a marketplace.
  *
@@ -3354,16 +3229,15 @@ a.csx__wa:focus-visible{outline:2px solid #25D366; outline-offset:2px}
 
 export function renderManual({
   range, errors, shopeeShop, generatedAt, csrf, flash, source, code, today, contacts = [],
-  live, existingCodes = [], images = {}, seqTail = '', prices = {}, user = null, editing = null, consignees = [],
+  existingCodes = [], images = {}, seqTail = '', prices = {}, user = null, editing = null, consignees = [],
 }) {
   /*
    * The same form, filled in, when an order is being corrected rather than entered.
    *
-   * Two things are deliberately not editable. The code is the invoice's custom_id in
-   * Jurnal - the whole of this system's idempotency - so changing it would orphan the
-   * invoice it names and let a second one be created beside it. And the source decides
-   * the receivable account, the tag and the term; changing it is not a correction but a
-   * different sale, which is what delete-and-re-enter is for.
+   * Two things are deliberately not editable. The code is the order's identity in the
+   * orders table, so changing it would orphan the row it names and let a second one be
+   * created beside it. And the source decides the tag and the term; changing it is not a
+   * correction but a different sale, which is what delete-and-re-enter is for.
    */
   const edit = editing ?? null;
   const chosen = SOURCE_OPTIONS.find((o) => o.prefix === (edit ? String(edit.source ?? '').toUpperCase() : source))
@@ -3534,7 +3408,7 @@ export function renderManual({
       <h3 class="fset__h"><span class="fset__i" aria-hidden="true">${svg('cube')}</span>
         <span>Goods already sent to the customer</span><span class="req" data-req-wrong>Required</span></h3>
       <p class="fld__hint rs__note">The goods below were already sent to the customer. Per SOP they are not taken back -
-        so their value is booked to Jurnal as a damaged-goods expense, not as a sale. The goods to resend
+        so their value is booked as a damaged-goods expense, not as a sale. The goods to resend
         above are the replacement, and it is free.</p>
       <div class="lnh lnh--wrong"><span>Product</span><span>Qty</span><span>Value</span><span>Subtotal</span><span></span></div>
       <div id="wlines">${wrongRow(0)}</div>
@@ -3586,20 +3460,19 @@ export function renderManual({
     errors,
     shopeeShop,
     generatedAt,
-    view: 'jurnal',
+    view: 'manual',
     flash,
     hideRangeControls: true,
     kpis: '<div class="backbar"><a class="chip" href="?view=orders">&larr; Back</a></div>',
     body: `
-      ${live ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Sync is not active yet.</span></div>`}
       ${fromShopify ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Shopify prices are not synced yet, so the product list still shows the whole catalogue and prices must be entered by hand.</span></div>`}
       <form method="post" id="mxform" data-confirm="${edit
-        ? `Save changes to ${escape(edit.id)} and update its invoice in Mekari Jurnal?`
-        : 'Save this transaction and send it to Mekari Jurnal?'}">
+        ? `Save changes to ${escape(edit.id)}?`
+        : 'Save this transaction?'}">
         <input type="hidden" name="csrf" value="${escape(csrf)}">
-        <input type="hidden" name="view" value="jurnal">
+        <input type="hidden" name="view" value="manual">
         <input type="hidden" name="action" value="${edit ? 'manual_update' : 'manual_invoice'}">
-        ${edit ? '' : '<input type="hidden" name="back" value="?view=jurnal&amp;add=1">'}
+        ${edit ? '' : '<input type="hidden" name="back" value="?view=manual">'}
 
         <div class="mx">
           <div class="panel">
@@ -3620,7 +3493,7 @@ export function renderManual({
                        dropped. Unescaped, this checked nothing, and LB-260921-000011~ got through. -->
                   <input id="code" name="code" value="${escape(edit ? edit.id : code)}" required maxlength="43"
                          pattern="[A-Za-z]{2}-[A-Za-z0-9\\-]{1,40}" ${edit ? 'readonly' : 'data-code'}>
-                  ${edit ? '<span class="fld__hint">The code cannot be changed: it links this transaction to its invoice in Jurnal.</span>' : ''}
+                  ${edit ? '<span class="fld__hint">The code cannot be changed: it identifies this transaction.</span>' : ''}
                 </div>
                 <div class="fld">
                   <label for="date">Date</label>
@@ -3652,7 +3525,7 @@ export function renderManual({
                   <label for="buyerEmail">Email</label>
                   <!-- The browser calls ika@treelogy a valid address and the server does not, so a typed-in
                        sale was refused after submit and the whole form lost. The pattern is the
-                       server's own rule (src/mekari/manual.js), caught before anything is sent. -->
+                       server's own rule (src/sales/manual.js), caught before anything is sent. -->
                   <input id="buyerEmail" name="buyerEmail" type="email" maxlength="120" autocomplete="off" value="${escape(edit?.buyerEmail ?? '')}" placeholder="name@example.com"
                          pattern="[^\\s@]+@[^\\s@]+\\.[^\\s@]+" title="Full email with domain, e.g. name@treelogy.com">
                 </div>
@@ -3667,7 +3540,7 @@ export function renderManual({
               <div class="flds flds--one">
                 <div class="fld">
                   <label for="shipTo">Address</label>
-                  <textarea id="shipTo" name="shipTo" rows="2" maxlength="400" data-nomoji
+                  <textarea id="shipTo" name="shipTo" rows="2" maxlength="400"
                             placeholder="Street, village, district, city, province, postal code">${escape(edit?.shipTo ?? '')}</textarea>
                 </div>
               </div>
@@ -3691,13 +3564,8 @@ export function renderManual({
             <div class="fset">
               <h3 class="fset__h">Note</h3>
               <div class="fld">
-                <label for="note">Note (goes into the invoice memo)</label>
-                <input id="note" name="note" maxlength="200" value="${escape(noteOf(edit))}" placeholder="e.g. left at shop A, 7-day terms"
-                  data-nomoji aria-describedby="note-warn">
-                <p class="fld__warn" id="note-warn" hidden>
-                  Jurnal rejects invoices whose memo contains emoji, so emoji are stripped before sending
-                  to the books. The note on the label and the printed invoice stays intact.
-                </p>
+                <label for="note">Note</label>
+                <input id="note" name="note" maxlength="200" value="${escape(noteOf(edit))}" placeholder="e.g. left at shop A, 7-day terms">
               </div>
             </div>
           </div>
@@ -3706,13 +3574,13 @@ export function renderManual({
             <div class="panel sum">
               <div class="sum__r"><span>Products</span><b data-sum-goods>Rp0</b></div>
               <div class="sum__r"><span>Shipping</span><b data-sum-ship>Rp0</b></div>
-              <div class="sum__r"><span>Termin</span><b data-sum-term>Net ${chosen.termDays}</b></div>
+              <div class="sum__r"><span>Terms</span><b data-sum-term>Net ${chosen.termDays}</b></div>
               <div class="sum__r"><span>Due</span><b data-sum-due>&mdash;</b></div>
               <div class="sum__r sum__r--wrong" data-wrong-row hidden><span>Value of goods sent</span><b data-sum-wrong>Rp0</b></div>
               <div class="sum__t"><span data-total-label>Total</span><b data-sum-total>Rp0</b></div>
               <input type="hidden" name="total" data-total-field value="0">
-              <button class="sum__go" type="submit" id="mxgo" data-sell="${edit ? 'Save changes' : 'Save &amp; send to Jurnal'}"
-                disabled>${edit ? 'Save changes' : 'Save &amp; send to Jurnal'}</button>
+              <button class="sum__go" type="submit" id="mxgo" data-sell="${edit ? 'Save changes' : 'Save'}"
+                disabled>${edit ? 'Save changes' : 'Save'}</button>
             </div>
           </aside>
         </div>
@@ -3721,33 +3589,6 @@ export function renderManual({
 (function () {
   var form = document.getElementById('mxform');
   if (!form) return;
-
-  // Emoji, caught at the keyboard rather than at the books.
-  //
-  // Jurnal answers 422 "Memo may not contain emoji" and throws the whole invoice away,
-  // and because a typed-in sale is only stored once the books have accepted it, the sale
-  // went with it - a walk-in entered at 12:01 on 24 Sep was lost that way and had to be
-  // typed again from memory.
-  //
-  // It does not block. A sale at the counter has already happened, and refusing to record
-  // it over a character would be the wrong end of the trade. The server takes the emoji
-  // out of what it sends to Jurnal and keeps the note whole in our own record, so this
-  // only says so - before the press, not after it.
-  Array.prototype.forEach.call(form.querySelectorAll('[data-nomoji]'), function (field) {
-    var warn = field.getAttribute('aria-describedby') && document.getElementById(field.getAttribute('aria-describedby'));
-    // Doubled, because this whole script is a template literal: a single backslash is
-    // eaten before it ever reaches the browser, and the class that arrives is a list of
-    // the letters in "p{Extended_Pictographic}" - which matches the t, i and p in
-    // "titip di toko A". Caught by running it in a browser rather than reading it.
-    var pictographs = /[\\p{Extended_Pictographic}\\u{1F3FB}-\\u{1F3FF}\\u{FE0F}\\u{200D}\\u{20E3}]/u;
-    var look = function () {
-      var found = pictographs.test(field.value || '');
-      field.classList.toggle('is-warn', found);
-      if (warn) warn.hidden = !found;
-    };
-    field.addEventListener('input', look);
-    look();
-  });
 
   var lines = document.getElementById('lines');
   var template = lines.firstElementChild.cloneNode(true);
@@ -3817,8 +3658,7 @@ export function renderManual({
   }
 
   function refreshCode() {
-    // Absent while editing: the code is the invoice's identity in Jurnal and is shown
-    // read-only, so there is nothing here to regenerate.
+    // Absent while editing: the code is shown read-only, so there is nothing here to regenerate.
     if (codeIsOurs && codeField) codeField.value = suggest();
   }
 
@@ -3982,8 +3822,8 @@ export function renderManual({
        * Gated on a finished line, not on a total above zero.
        *
        * A sample or a gift is typed in at full price with a 100% discount, so that the
-       * books show what went out and what it was worth; the server and Jurnal both take a
-       * Rp0 invoice. Requiring a positive total kept that one honest entry unsaveable.
+       * sale shows what went out and what it was worth; the server takes a
+       * Rp0 total. Requiring a positive total kept that one honest entry unsaveable.
        */
       go.disabled = complete === 0;
     }
@@ -3991,9 +3831,9 @@ export function renderManual({
     // The confirmation quotes what is actually about to be written - the house rule for
     // anything that writes - so it is rebuilt whenever the numbers change.
     form.dataset.confirm = editing
-      ? 'Save changes to ' + code + ' worth ' + rupiah(goods + ship) + ' and update its invoice in Mekari Jurnal?'
+      ? 'Save changes to ' + code + ' worth ' + rupiah(goods + ship) + '?'
       : 'Save ' + ((codeField && codeField.value) || 'transaction') +
-        ' worth ' + rupiah(goods + ship) + ' and send it to Mekari Jurnal?';
+        ' worth ' + rupiah(goods + ship) + '?';
     return goods + ship;
   }
 
@@ -4291,7 +4131,7 @@ export function renderManual({
     function lookup(fragment) {
       var mine = ++pickSeq;
       status.textContent = 'Searching\u2026';
-      fetch('?view=jurnal&add=1&lookup=' + encodeURIComponent(fragment), { headers: { Accept: 'application/json' } })
+      fetch('?view=manual&lookup=' + encodeURIComponent(fragment), { headers: { Accept: 'application/json' } })
         .then(function (r) { return r.json(); })
         .then(function (data) {
           // An answer to a fragment the operator has already typed past is not an answer.

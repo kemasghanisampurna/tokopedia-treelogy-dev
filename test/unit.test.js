@@ -121,11 +121,11 @@ test('access token is treated as expired inside the skew window', () => {
   assert.equal(accessTokenExpired({ accessTokenExpireAt: 0 }), false, 'unknown expiry is not expired');
 });
 
-test('the SKU spellings that actually reached the books are all mapped', async () => {
+test('the SKU spellings that actually reached the order list are all mapped', async () => {
   const { findProduct } = await import('../src/master.js');
   /*
-   * Each of these blocked something real. MRS-002+45 held an invoice for Rp1.822.324
-   * out of Jurnal and alerted three times in twenty-one minutes; the others turned up
+   * Each of these blocked something real. MRS-002+45 held an order worth Rp1.822.324
+   * out of the order list and alerted three times in twenty-one minutes; the others turned up
    * in the same sweep of 4,065 orders over sixty days.
    *
    * Every one was confirmed rather than guessed: the three ritual-set bundles by price

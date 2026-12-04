@@ -25,7 +25,7 @@ import { ALERTS_DOC } from '../src/alerts.js';
  * person opens, and holds the stream open to see whether something raised afterwards
  * actually arrives.
  *
- * It costs no marketplace and no Jurnal quota. The alert it raises is marked as a
+ * It costs no marketplace quota. The alert it raises is marked as a
  * deploy's own, so no dashboard draws it and nobody's bench chimes at three in the
  * morning; it is proved on the wire and then removed from the feed.
  */

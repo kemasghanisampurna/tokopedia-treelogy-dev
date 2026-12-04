@@ -40,7 +40,7 @@ test('the label and the invoice draw an order carrying the pasted number', async
   assert.ok(faktur.length > 1000);
 });
 
-test('a WhatsApp number is stored plain, so it never reaches a label or Jurnal as typed', () => {
+test('a WhatsApp number is stored plain, so it never reaches a label as typed', () => {
   const built = buildManualOrder({
     source: 'DP', code: 'DP-261017-00006WH', date: '2026-10-17', buyer: 'Bu Sinta', buyerPhone: PASTED,
     shipTo: 'Jl. Kertha Dalem IV No 10', note: '', shipping: 0,

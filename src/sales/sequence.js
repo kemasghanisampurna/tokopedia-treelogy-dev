@@ -11,6 +11,7 @@ import { SEQUENCE_MAX } from './manual.js';
  * number once handed out is never handed out again, even if the form it was shown on is
  * abandoned. Gaps are fine; a repeat never is.
  */
+// Legacy storage key, kept as it is so the counter of existing manual codes continues.
 export const SEQUENCE_DOC = 'mekari/manual-sequence.json';
 
 /** @returns {Promise<number>} a sequence number nobody else has been given. */

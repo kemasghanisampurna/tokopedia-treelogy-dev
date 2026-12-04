@@ -23,9 +23,15 @@ const MAX_TEXT = 300;
 /** Menus as the activity page names them. Keys match the dashboard's `view` ids. */
 export const MENUS = {
   orders: 'Orders', process: 'Process', picklist: 'Picklist', labels: 'Labels', stock: 'Stock',
-  products: 'Products', jurnal: 'Journal', forecast: 'Forecast', reviews: 'Reviews', agent: 'AI Agent',
+  products: 'Products', manual: 'Manual transactions', forecast: 'Forecast', reviews: 'Reviews', agent: 'AI Agent',
   users: 'Users', auth: 'Sign-in', activity: 'Activity',
+  // Legacy menu id: entries stored before the manual form got its own name carry it.
+  // They are read as 'manual' (see readActivity) and nothing writes it any more.
+  jurnal: 'Manual transactions',
 };
+
+/** Menu ids that were renamed, mapped to what they are called now. */
+export const LEGACY_MENUS = { jurnal: 'manual' };
 
 export const VERBS = {
   add: { label: 'Add', tone: 'good' },
@@ -72,7 +78,7 @@ export async function recordActivity(entry) {
     at,
     actor: { id: entry.actor?.id ?? '?', email: entry.actor?.email ?? '', name: entry.actor?.name ?? '' },
     ip: entry.ip ?? '',
-    menu: Object.hasOwn(MENUS, entry.menu) ? entry.menu : 'orders',
+    menu: Object.hasOwn(MENUS, entry.menu) ? (LEGACY_MENUS[entry.menu] ?? entry.menu) : 'orders',
     action: String(entry.action ?? ''),
     verb: Object.hasOwn(VERBS, entry.verb) ? entry.verb : 'edit',
     target: clip(String(entry.target ?? '')),
@@ -136,10 +142,11 @@ export async function readActivity({ from, to, actor = '', menu = '', status = '
   for (const doc of docs) {
     for (const e of doc?.entries ?? []) {
       if (actor && e.actor.id !== actor) continue;
-      if (menu && e.menu !== menu) continue;
+      const shown = LEGACY_MENUS[e.menu] ? { ...e, menu: LEGACY_MENUS[e.menu] } : e;
+      if (menu && shown.menu !== (LEGACY_MENUS[menu] ?? menu)) continue;
       if (status && e.status !== status) continue;
       if (needle && !searchable(e).includes(needle)) continue;
-      entries.push(e);
+      entries.push(shown);
     }
   }
   entries.sort((a, b) => b.at - a.at);

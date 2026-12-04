@@ -1,6 +1,6 @@
 import { collectOrders } from '../omni.js';
 import { ordersInRange } from './orders.js';
-import { saleValue } from '../mekari/invoice.js';
+import { saleValue } from '../sales/value.js';
 import { CHANNELS } from '../omni.js';
 
 /**
@@ -8,7 +8,7 @@ import { CHANNELS } from '../omni.js';
  *
  * Everything downstream reads the database - the dashboard, the forecast, the books - so
  * every one of them agrees with every other by construction. That is not evidence of
- * anything. If an order never reached Postgres, the dashboard and Jurnal are both short
+ * anything. If an order never reached Postgres, the dashboard and Finance are both short
  * by the same amount and reconcile perfectly against each other while both being wrong.
  *
  * The only independent check is the marketplaces themselves. This reads a window live from

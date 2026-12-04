@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mapOrder, withoutRemoved } from '../src/shopify/shop.js';
 import { shopifyPushOrder } from '../src/webhooks/shopify-push.js';
-import { isOrderEdit, statusFor } from '../src/webhooks/handle.js';
+import { statusFor } from '../src/webhooks/handle.js';
 
 const money = (amount) => ({ shopMoney: { amount: String(amount), currencyCode: 'IDR' } });
 const line = (id, sku, quantity, currentQuantity, price, discount = 0) => ({
@@ -78,11 +78,8 @@ test('an orders/edited push names its order through order_edit.order_id', () => 
   assert.equal(shopifyPushOrder(paid), paid);
 });
 
-test('only a Shopify orders/edited push rewrites an invoice, and an amend answers 200', () => {
-  assert.equal(isOrderEdit({ channel: 'shopify', reason: 'orders/edited' }), true);
-  assert.equal(isOrderEdit({ channel: 'shopify', reason: 'orders/paid' }), false);
-  assert.equal(isOrderEdit({ channel: 'shopee', reason: 'orders/edited' }), false);
-  assert.equal(statusFor({ status: 'amended' }), 200);
+test('a push that stored its order answers 200', () => {
+  assert.equal(statusFor({ status: 'stored', stored: true }), 200);
 });
 
 test('an order cancelled whole keeps showing what was bought', () => {

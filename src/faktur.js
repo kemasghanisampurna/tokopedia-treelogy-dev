@@ -9,12 +9,8 @@ import { giftLinesOf } from './gift-lines.js';
 /**
  * A sales invoice, in the shape the books already print.
  *
- * Jurnal issues the authoritative faktur once an order has been posted, but that is a
- * round trip and a quota for something somebody wants in their hand now - and for an
- * order that has not been posted yet, there is nothing to ask for. So the same document
- * is drawn here from the order we already hold, laid out to match what finance is used
- * to reading, and numbered with our own order code rather than pretending to carry
- * Jurnal's.
+ * Drawn from the order we already hold, laid out to match what finance is used to
+ * reading, and numbered with our own order code.
  */
 
 const BLACK = rgb(0, 0, 0);
@@ -181,7 +177,7 @@ export async function buildFaktur(order, { printedAt = Math.floor(Date.now() / 1
     ['Tanggal', dateOf(order.createdAt, order.channel)],
     ['No. Ref.', String(order.id ?? '')],
     // A marketplace sale was paid before it shipped; a typed-in sale is owed on the terms
-    // its source carries, which is what the invoice in Jurnal says too.
+    // its source carries, which is what finance expects to read.
     ['Term', order.term || (isAutoPaid(order) ? 'TUNAI' : `Net ${termDaysFor(order)}`)],
     ['Jatuh Tempo', dateOf(order.dueAt ?? (isAutoPaid(order) ? order.createdAt : order.createdAt + termDaysFor(order) * 86400), order.channel)],
   ];

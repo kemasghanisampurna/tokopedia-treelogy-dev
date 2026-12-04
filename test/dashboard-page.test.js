@@ -3,10 +3,9 @@ import assert from 'node:assert/strict';
 import { dashboardCss } from '../src/dashboard-css.js';
 import { fontCss } from '../src/assets.js';
 import {
-  renderDashboard, renderLabels, renderProducts, renderProcess, renderStock, renderJurnal,
+  renderDashboard, renderLabels, renderProducts, renderProcess, renderStock,
   renderManual, renderForecast, renderLogin,
 } from '../src/dashboard-page.js';
-import { syncOverview } from '../src/mekari/sync.js';
 import { summarize, filterOrders } from '../src/omni.js';
 import { LABEL_SIZES, DEFAULT_SIZE } from '../src/labels.js';
 
@@ -34,16 +33,6 @@ const ledger = { version: 1, skus: { A: { qty: 5 }, 'MRS-002': { qty: 74 } } };
 const plan = { changes: [], review: [], blocked: [], unchanged: [], unmanaged: [], missing: [] };
 const common = { range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf: 'tok' };
 
-const booked = {
-  ...order,
-  finance: { lines: [{ sku: 'OMP-45-001', name: 'Produk A', qty: 2, unitPrice: 50_000, unitDiscount: 0 }], shipping: 0 },
-};
-const jurnalOverview = (over = {}) => syncOverview({
-  orders: [booked, { ...booked, id: 'BATAL', stage: 'cancelled' }],
-  ledger: { orders: {} },
-  ...over,
-});
-
 const pages = () => [
   ['orders', renderDashboard({ orders: [order], summary: summarize([order]), ...common })],
   ['labels', renderLabels({ orders: [order], sizes: LABEL_SIZES, defaultSize: DEFAULT_SIZE, ...common })],
@@ -51,8 +40,7 @@ const pages = () => [
   ['product-detail', renderProducts({ catalog, ledger, selected: 'MRS-002', ...common })],
   ['stock', renderStock({ catalog, ledger, plan, ...common })],
   ['process', renderProcess({ orders: [order], ...common })],
-  ['jurnal', renderJurnal({ overview: jurnalOverview(), live: false, depositTo: null, configured: true, ...common })],
-  ['manual', renderManual({ source: 'CS', code: 'CS-260911-001', today: '2026-09-11', contacts: ['Toko Sehat'], existingCodes: [], live: true, depositTo: 'Cash', ...common })],
+  ['manual', renderManual({ source: 'CS', code: 'CS-260911-001', today: '2026-09-11', contacts: ['Toko Sehat'], existingCodes: [], ...common })],
   ['login', renderLogin({})],
 ];
 
@@ -694,49 +682,9 @@ test('an order with no courier yet says so rather than showing a blank', () => {
   assert.match(html, /data-carrier="Not set yet"/);
 });
 
-test('the Jurnal view separates what is booked from what is only queued', () => {
-  const overview = jurnalOverview();
-  assert.equal(overview.queued, 1);
-  assert.equal(overview.queuedValue, 100_000);
-  assert.equal(overview.skipped, 1, 'pesanan batal tidak boleh masuk antrean');
-
-  const html = renderJurnal({ overview, live: false, depositTo: null, configured: true, ...common });
-  assert.match(html, /Antre/);
-  assert.match(html, /Skipped/);
-  // Nothing may be posted while the brake is on, so no submit button is offered either.
-  assert.match(html, /not active yet/);
-  assert.ok(!/name="action" value="mekari_sync"/.test(html), 'rem menyala tapi tombol kirim tetap muncul');
-});
-
-test('an order already in the ledger reads as booked, not as queued again', () => {
-  const overview = syncOverview({
-    orders: [booked],
-    ledger: { orders: { 'TRL-shopee-260909ABC': { invoice_id: 77, total: 100_000, at: '2026-09-10T00:00:00Z' } } },
-  });
-  assert.equal(overview.synced, 1);
-  assert.equal(overview.queued, 0);
-  assert.match(renderJurnal({ overview, live: true, depositTo: 'Cash', configured: true, ...common }), /invoice 77/);
-});
-
-test('the send button appears only when live posting is on and something is queued', () => {
-  const has = (html) => /name="action" value="mekari_sync"/.test(html);
-  const overview = jurnalOverview();
-  assert.equal(has(renderJurnal({ overview, live: true, depositTo: 'Cash', configured: true, ...common })), true);
-  assert.equal(has(renderJurnal({ overview, live: true, depositTo: null, configured: false, ...common })), false,
-    'tanpa kredensial tidak boleh ada tombol kirim');
-  assert.equal(
-    has(renderJurnal({ overview: syncOverview({ orders: [], ledger: { orders: {} } }), live: true, depositTo: null, configured: true, ...common })),
-    false, 'antrean kosong tidak butuh tombol');
-});
-
-test('the Jurnal table shows the prefixed order code, not the bare platform id', () => {
-  const html = renderJurnal({ overview: jurnalOverview(), live: false, depositTo: null, configured: true, ...common });
-  assert.match(html, /SP-260909ABC/);
-});
-
 const manualPage = (over = {}) => renderManual({
   source: 'CS', code: 'CS-260911-001', today: '2026-09-11', contacts: ['Toko Sehat'],
-  existingCodes: ['CS-260911-001'], live: true, depositTo: 'Cash', ...common, ...over,
+  existingCodes: ['CS-260911-001'], ...common, ...over,
 });
 
 test('the manual form offers every offline source and no online one', () => {
@@ -765,9 +713,13 @@ test('the submit button starts disabled, because an empty form is not a sale', (
   assert.match(manualPage(), /id="mxgo"[^>]*\sdisabled/s);
 });
 
-test('the form says plainly when it cannot actually post yet', () => {
-  assert.match(manualPage({ live: false }), /Sync is not active yet/);
-  assert.ok(!/Sync is not active yet/.test(manualPage({ live: true }).split('<script>')[0]));
+test('the manual form no longer mentions a sync or an outside bookkeeping system', () => {
+  const markup = manualPage().split('<script>')[0];
+  assert.ok(!/Sync is not active/i.test(markup));
+  assert.match(markup, /data-confirm="Save this transaction\?"/);
+  assert.match(markup, /<input type="hidden" name="view" value="manual">/);
+  assert.match(markup, /data-sell="Save"/);
+  assert.ok(!/Save &amp; send/.test(markup));
 });
 
 test('every number field in the manual form is wheel-guarded', () => {
@@ -777,9 +729,9 @@ test('every number field in the manual form is wheel-guarded', () => {
   assert.match(body, /document\.activeElement !== input/);
 });
 
-test('the manual form is reachable from the Jurnal tab', () => {
-  const html = renderJurnal({ overview: jurnalOverview(), live: false, depositTo: null, configured: true, ...common });
-  assert.match(html, /\?view=jurnal&amp;add=1/);
+test('the manual form is reachable from the orders page', () => {
+  const html = renderDashboard({ orders: [order], summary: summarize([order]), ...common, user: { role: 'owner', status: 'active', name: 'O', email: 'o@x' } });
+  assert.match(html, /href="\?view=manual"/);
 });
 
 test('a product with a picture shows it on its card and its detail page; one without says so', () => {
@@ -849,8 +801,7 @@ test('changing the product replaces the price rather than keeping the last one',
 
 test('the manual form carries thumbnails for the product picker', () => {
   const html = renderManual({
-    source: 'CS', code: 'CS-260911-001', today: '2026-09-11', contacts: [], existingCodes: [], live: true, depositTo: null,
-    images: { 'OMP-45-001': { thumb: 'https://cdn.shopify.com/x/t.jpg?width=240' } }, ...common,
+    source: 'CS', code: 'CS-260911-001', today: '2026-09-11', contacts: [], existingCodes: [], images: { 'OMP-45-001': { thumb: 'https://cdn.shopify.com/x/t.jpg?width=240' } }, ...common,
   });
   assert.match(html, /class="ln__pic"/);
   assert.match(html, /"OMP-45-001":"https:\/\/cdn\.shopify\.com\/x\/t\.jpg\?width=240"/);
@@ -916,14 +867,14 @@ test('with no forecast yet the page says so, rather than breaking', () => {
 test('the manual form asks who the parcel goes to, and fills a price when one is known', () => {
   const html = renderManual({
     source: 'CS', code: 'CS-260918-001', today: '2026-09-18', contacts: [], existingCodes: [],
-    live: true, seqTail: '0000001', prices: { 'OMP-45-001': 199000 }, ...common,
+    seqTail: '0000001', prices: { 'OMP-45-001': 199000 }, ...common,
   });
 
   // One customer, typed once: the name on the parcel is the contact the invoice bills,
   // so the second "Pelanggan" box that used to sit under Detail is gone.
   assert.ok(!html.includes('name="customer"'), 'kolom pelanggan ganda masih ada');
   assert.match(html, /<label for="buyer">Customer name<\/label>/);
-  assert.match(html, /<input id="buyer" name="buyer" list="mxcontacts"/, 'kontak Jurnal yang sudah ada tetap bisa dipilih');
+  assert.match(html, /<input id="buyer" name="buyer" list="mxcontacts"/, 'kontak yang sudah ada tetap bisa dipilih');
   assert.match(html, /<label for="buyerPhone">Phone number<\/label>/);
   assert.match(html, /<input id="buyerEmail" name="buyerEmail" type="email"/);
   assert.match(html, /<label for="shipTo">Address<\/label>/);
@@ -944,7 +895,7 @@ test('the manual form asks who the parcel goes to, and fills a price when one is
 test('each discount cell can be switched between rupiah and percent', () => {
   const html = renderManual({
     source: 'CS', code: 'CS-260918-001', today: '2026-09-18', contacts: [], existingCodes: [],
-    live: true, seqTail: '0000001', prices: {}, ...common,
+    seqTail: '0000001', prices: {}, ...common,
   });
   assert.match(html, /<span class="seg" role="group"/);
   assert.match(html, /data-mode="rp" aria-pressed="true">Rp</);
@@ -998,7 +949,6 @@ test('every list names the source a typed-in sale came from, never just "Manual"
   const pagesWithManual = [
     ['orders', renderDashboard({ orders: [manual], summary: summarize([manual]), ...common })],
     ['labels', labelPage([manual])],
-    ['jurnal', renderJurnal({ overview: jurnalOverview({ orders: [manual] }), live: false, depositTo: null, configured: true, ...common })],
   ];
   for (const [name, html] of pagesWithManual) {
     assert.match(html, /<span class="tag" style="--accent:#C2531C">WhatsApp \/ direct sales<\/span>/, `${name} tidak menyebut sumbernya`);
@@ -1070,14 +1020,14 @@ test('a success note leaves after two seconds, an error note stays', () => {
 
 test('a saved manual sale is celebrated once, and an ordinary flash is not', () => {
   const plain = renderDashboard({ orders: [order], summary: summarize([order]), ...common,
-    flash: { kind: 'ok', text: 'CS-260921-0000070 tersimpan di Jurnal senilai Rp2.380.000' } });
+    flash: { kind: 'ok', text: 'CS-260921-0000070 tersimpan senilai Rp2.380.000' } });
   assert.ok(!plain.includes('id="yay"'), 'a plain success flash must not throw confetti');
 
   const party = renderDashboard({ orders: [order], summary: summarize([order]), ...common,
-    flash: { kind: 'ok', text: 'CS-260921-0000070 tersimpan di Jurnal senilai Rp2.380.000', celebrate: { title: 'Tersimpan di Jurnal' } } });
+    flash: { kind: 'ok', text: 'CS-260921-0000070 tersimpan senilai Rp2.380.000', celebrate: { title: 'Tersimpan' } } });
   assert.match(party, /<div class="yay" id="yay" role="status"/, 'the celebration overlay is missing');
-  assert.match(party, /<h2 class="yay__title">Tersimpan di Jurnal<\/h2>/);
-  assert.ok(party.includes('CS-260921-0000070 tersimpan di Jurnal senilai Rp2.380.000'), 'the overlay repeats what was saved');
+  assert.match(party, /<h2 class="yay__title">Tersimpan<\/h2>/);
+  assert.ok(party.includes('CS-260921-0000070 tersimpan senilai Rp2.380.000'), 'the overlay repeats what was saved');
   // Deterministic confetti: the same burst every time, built on the server.
   const particles = party.match(/class="pt pt--(dot|chip|arc)"/g) ?? [];
   assert.equal(particles.length, 52);
@@ -1130,12 +1080,7 @@ test('every page that is handed a message actually shows it', () => {
 
   const pages = {
     process: () => renderProcess({ ...common, orders: [], arranged: {} }),
-    jurnal: () => renderJurnal({
-      ...common, orders: [], overview: { rows: [], synced: 0, queued: 0, broken: 0, skipped: 0 },
-      depositTo: 'Kas', heartbeat: null, paging: { page: 1, perPage: 50 }, baseQuery: '',
-      live: false, configured: false,
-    }),
-    manual: () => renderManual({ ...common, source: 'DP', code: 'DP-260101-00001AA', today: '2026-01-01', live: false }),
+    manual: () => renderManual({ ...common, source: 'DP', code: 'DP-260101-00001AA', today: '2026-01-01' }),
     forecast: () => renderForecast({ ...common, forecast: null }),
     labels: () => renderLabels({ ...common, orders: [], sizes: LABEL_SIZES, defaultSize: DEFAULT_SIZE, printed: {} }),
     stock: () => renderStock({ ...common, rows: [], plan: null }),

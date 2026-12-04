@@ -15,7 +15,7 @@ test('what moved is re-read and stored, and the cached lists are dropped', async
   invalidate();
   await cached('orders:today', 60_000, async () => 'lama');
   await cached('orders:outstanding', 60_000, async () => 'lama');
-  await cached('jurnal', 60_000, async () => 'buku');
+  await cached('books', 60_000, async () => 'buku');
 
   const saved = [];
   const out = await refreshOrders([{ channel: 'shopee', id: 'A' }, { channel: 'tokopedia', id: 'B' }], {
@@ -26,7 +26,7 @@ test('what moved is re-read and stored, and the cached lists are dropped', async
 
   assert.equal(out.refreshed, 2);
   assert.deepEqual(saved, ['A', 'B']);
-  assert.equal(await cached('jurnal', 60_000, async () => 'baru'), 'buku', 'hanya daftar pesanan yang dibuang');
+  assert.equal(await cached('books', 60_000, async () => 'baru'), 'buku', 'hanya daftar pesanan yang dibuang');
   assert.equal(cacheSize(), 1);
 });
 

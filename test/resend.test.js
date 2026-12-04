@@ -73,7 +73,6 @@ test('only RS builds a resend', () => {
 test('a resend ships, because the whole point is a parcel going out', () => {
   assert.equal(sourceShips('RS'), true);
   assert.equal(PREFIXES.RS.label, 'Resend');
-  assert.equal(SOURCES.RS.tag, 'Kirim ulang');
 });
 
 /* --------------------------------------------------------------------- the form */
@@ -81,7 +80,7 @@ test('a resend ships, because the whole point is a parcel going out', () => {
 test('the form grows a resend half when RS is chosen, and only then', async () => {
   const { renderManual } = await import('../src/dashboard-page.js');
   const html = renderManual({
-    source: 'CS', code: 'CS-1', today: '2026-10-02', contacts: [], existingCodes: [], live: true,
+    source: 'CS', code: 'CS-1', today: '2026-10-02', contacts: [], existingCodes: [],
     prices: { 'OMC-270-001': 1145000 }, csrf: 'tok', range: {}, errors: {}, generatedAt: 0,
   });
   const [body] = html.split('<script>');
@@ -103,7 +102,7 @@ test('the form grows a resend half when RS is chosen, and only then', async () =
 test('an edit form carries no resend half at all', async () => {
   const { renderManual } = await import('../src/dashboard-page.js');
   const html = renderManual({
-    source: 'DP', code: 'DP-1', today: '2026-10-02', contacts: [], existingCodes: [], live: true,
+    source: 'DP', code: 'DP-1', today: '2026-10-02', contacts: [], existingCodes: [],
     prices: {}, csrf: 'tok', range: {}, errors: {}, generatedAt: 0,
     editing: {
       channel: 'manual', id: 'DP-261001-0001', source: 'DP', total: 1, createdAt: 1790000000,
@@ -156,7 +155,7 @@ test('a buyer name cannot smuggle markup into the picker', async () => {
 test('the picker is a combobox people can use without a mouse', async () => {
   const { renderManual } = await import('../src/dashboard-page.js');
   const html = renderManual({
-    source: 'RS', code: 'RS-1', today: '2026-10-02', contacts: [], existingCodes: [], live: true,
+    source: 'RS', code: 'RS-1', today: '2026-10-02', contacts: [], existingCodes: [],
     prices: {}, csrf: 'tok', range: {}, errors: {}, generatedAt: 0,
   });
   const [body] = html.split('<script>');
@@ -181,7 +180,7 @@ test('the picker is a combobox people can use without a mouse', async () => {
 test('the panel never shows a resend charging anybody', async () => {
   const { renderManual } = await import('../src/dashboard-page.js');
   const script = renderManual({
-    source: 'RS', code: 'RS-1', today: '2026-10-02', contacts: [], existingCodes: [], live: true,
+    source: 'RS', code: 'RS-1', today: '2026-10-02', contacts: [], existingCodes: [],
     prices: {}, csrf: 'tok', range: {}, errors: {}, generatedAt: 0,
   }).split('<script>').pop().split('</script>')[0];
 
@@ -194,7 +193,7 @@ test('the panel never shows a resend charging anybody', async () => {
 test('one match is chosen rather than offered, and the card can fill the replacement', async () => {
   const { renderManual } = await import('../src/dashboard-page.js');
   const script = renderManual({
-    source: 'RS', code: 'RS-1', today: '2026-10-02', contacts: [], existingCodes: [], live: true,
+    source: 'RS', code: 'RS-1', today: '2026-10-02', contacts: [], existingCodes: [],
     prices: {}, csrf: 'tok', range: {}, errors: {}, generatedAt: 0,
   }).split('<script>').pop().split('</script>')[0];
 
@@ -222,7 +221,7 @@ test('one match is chosen rather than offered, and the card can fill the replace
 test('the order that went wrong is asked for before anything that is read off it', async () => {
   const { renderManual } = await import('../src/dashboard-page.js');
   const [body] = renderManual({
-    source: 'RS', code: 'RS-1', today: '2026-10-02', contacts: [], existingCodes: [], live: true,
+    source: 'RS', code: 'RS-1', today: '2026-10-02', contacts: [], existingCodes: [],
     prices: {}, csrf: 'tok', range: {}, errors: {}, generatedAt: 0,
   }).split('<script>');
 
@@ -240,43 +239,6 @@ test('the order that went wrong is asked for before anything that is read off it
   assert.ok(at('id="rsref"') < products, 'referensi di atas produk');
   // The goods that went out wrongly stay with the other product rows, where they belong.
   assert.ok(at('id="rsfields"') > products);
-});
-
-/* ------------------------------------------------- never posted as a sale */
-
-test('a resend is never queued as an invoice, however complete it looks', async () => {
-  const { postable, waiting, syncOverview, earnsRevenue } = await import('../src/mekari/sync.js');
-  const resend = buildResend(input());
-  const sale = {
-    channel: 'manual', id: 'DP-261002-0001', source: 'DP', stage: 'completed', status: 'MANUAL',
-    createdAt: 1790000000, customer: 'Toko A', total: 100000,
-    finance: { lines: [{ sku: 'OMC-270-001', name: 'x', qty: 1, unitPrice: 100000, unitDiscount: 0 }], shipping: 0 },
-  };
-
-  /*
-   * It passed every other test: stage 'completed', product lines, nothing in the ledger.
-   * The sweep would have raised a Rp0 invoice for it every fifteen minutes.
-   */
-  assert.equal(earnsRevenue(resend), false);
-  assert.equal(earnsRevenue(sale), true);
-  assert.equal(earnsRevenue({ channel: 'shopee', id: 'x' }), true, 'kanal online tidak punya source');
-
-  const ledger = { orders: {} };
-  assert.deepEqual(postable([resend, sale], ledger).map((o) => o.id), ['DP-261002-0001']);
-  // Held back by a backoff, which is a list a resend must never appear on either: it is
-  // not waiting for anything, it was never going to be posted.
-  const later = Date.now() + 60_000;
-  const held = { orders: { 'TRL-manual-DP-261002-0001': { next_at: later }, 'TRL-manual-RS-261002-00001AB': { next_at: later } } };
-  assert.deepEqual(
-    waiting([resend, sale], ledger, { retry: held, now: Date.now() }).map((w) => w.id),
-    ['DP-261002-0001'],
-  );
-
-  // And the dashboard never shows it as waiting to be booked, because it is not.
-  const row = syncOverview({ orders: [resend], ledger, accounts: {} }).rows[0];
-  assert.equal(row.state, 'skipped');
-  assert.equal(row.total, 0);
-  assert.match(row.reason, /dibukukan sebagai beban, bukan penjualan/);
 });
 
 /* ------------------------------------------------------- not a sale anywhere */
@@ -313,9 +275,8 @@ test('the popup says which order a resend is putting right, and what was lost', 
   assert.match(html, /class="od__wrong"/);
   // The order id reads first; what it is putting right reads under it.
   assert.ok(html.indexOf('class="od__id') < html.indexOf('class="od__ref"'));
-  // And deleting it cannot claim to remove an invoice that was never written.
-  assert.match(html, /never reaches Mekari Jurnal/);
-  assert.ok(!/Fakturnya di Mekari Jurnal ikut dihapus[^"]*RS-261002/.test(html));
+  // And deleting it says it removes only the record here.
+  assert.match(html, /only a record on this dashboard/);
   assert.match(html, /Moringa Powder - 180 gram/);
 
   // An ordinary order carries none of it.
@@ -327,14 +288,14 @@ test('the popup says which order a resend is putting right, and what was lost', 
   })));
 });
 
-test('nothing in the resend path reaches Mekari Jurnal', async () => {
-  // Decided deliberately: the books have nothing to change. The customer paid once, on the
-  // order this is attached to, and that invoice says exactly what was ordered and paid.
+test('the resend path builds a resend, never a sale', async () => {
+  // Decided deliberately: the customer paid once, on the order this is attached to.
   const fs = await import('node:fs');
   const route = fs.readFileSync(new URL('../api/dashboard.js', import.meta.url), 'utf8');
-  const branch = route.slice(route.indexOf("action === 'manual_invoice' && String(form.get('source')"), route.indexOf("if (action === 'discard_manual')"));
-  for (const forbidden of ['postWasteEntry', 'journal_entries', 'buildInvoice', 'postManual', 'MEKARI_SYNC_LIVE']) {
-    assert.ok(!branch.includes(forbidden), `jalur kirim ulang masih menyentuh ${forbidden}`);
+  const branch = route.slice(route.indexOf("action === 'manual_invoice' && String(form.get('source')"), route.indexOf("if (action === 'manual_invoice') {"));
+  assert.ok(branch.includes('buildResend('));
+  for (const forbidden of ['buildManualOrder', 'saleValue', 'followAfterOrder']) {
+    assert.ok(!branch.includes(forbidden), `the resend path touches ${forbidden}`);
   }
 });
 

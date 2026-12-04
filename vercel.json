@@ -14,9 +14,6 @@
     "api/export.js": {
       "maxDuration": 120
     },
-    "api/mekari-sync.js": {
-      "maxDuration": 120
-    },
     "api/webhook/*.js": {
       "maxDuration": 60
     },

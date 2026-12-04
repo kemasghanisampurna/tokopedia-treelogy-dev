@@ -7,7 +7,7 @@ import crypto from 'node:crypto';
  * header, the base string, or the encoding. What they do agree on is that the secret is
  * one we already hold, so a forged push is detectable - and none of these verifiers
  * decides what gets booked. The push only carries an order id; the order itself is
- * always re-read over our own signed connection before a single rupiah reaches Jurnal.
+ * always re-read over our own signed connection before anything is saved.
  */
 
 /** Length-safe comparison - `timingSafeEqual` throws on a length mismatch. */

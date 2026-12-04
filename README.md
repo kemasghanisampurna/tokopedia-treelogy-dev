@@ -185,16 +185,16 @@ everyone else is invited from the **Pengguna** tab and lives in the state store 
 - **Sessions** are signed per user with `DASHBOARD_TOKEN` mixed with that user's
   password hash: disabling, deleting or re-passwording a user ends their sessions at once.
 - **Aktivitas** tab: every write on every menu - stock, price, shipping, labels,
-  Jurnal sync, manual invoices, user changes, login/logout - is recorded with who, when,
+  manual sales, user changes, login/logout - is recorded with who, when,
   from which address, and the before/after of each value. Failed attempts are recorded
   too. One document per WIB day under `audit/`; filter by person, menu, status, text.
-- A manual Jurnal transaction's memo ends with `- ditambahkan oleh <nama>`, so the
-  invoice in Jurnal itself says who entered it.
+- A manual transaction's note ends with `- ditambahkan oleh <nama>`, so the order
+  itself says who entered it.
 
 SMTP is the standard library only (`src/mail/smtp.js`): implicit TLS on 465 or STARTTLS
 otherwise, `AUTH PLAIN`. Variables: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`,
 `SMTP_FROM` (`Nama <alamat>`), optional `SMTP_SECURE=tls|starttls`. `DASHBOARD_NAME` is
-the owner's display name in the log and in Jurnal memos. Without SMTP the invitation is
+the owner's display name in the log and in manual-sale notes. Without SMTP the invitation is
 still created and can be re-sent later with **Kirim ulang**.
 
 ## Authorization entry point (important)

@@ -4,7 +4,6 @@ import { activeHold, withHolds, isHeld, holdOrder, releaseOrder, heldOrders, MAX
 import { nextAction } from '../src/fulfillment.js';
 import { labelReadiness } from '../src/labels.js';
 import { editability, availableFor, authorized } from '../api/internal/order-edit.js';
-import { amendRefusal } from '../src/mekari/amend.js';
 import { financeFromShopify, shopifyShipping } from '../src/omni.js';
 import { mapOrder } from '../src/shopify/shop.js';
 import { OPENING_AT } from '../src/warehouse.js';
@@ -90,20 +89,6 @@ test('the internal route answers only loopback callers with the secret, never th
   assert.equal(authorized(req({ ...auth, 'x-forwarded-for': '1.2.3.4' }), 's3cret-value'), false);
   assert.equal(authorized(req(auth, '10.0.0.5'), 's3cret-value'), false);
   assert.equal(authorized(req(auth), ''), false);
-});
-
-test('a web-shop invoice paid only by its own deposit may be restated, nothing else may', () => {
-  const invoice = { transaction_no: 'SI-1', payment_received_amount: '795000' };
-  const built = { sales_invoice: { deposit: 1145000, deposit_to_name: 'Pooling Account for Website' } };
-  const entry = { total: 795000 };
-  assert.match(amendRefusal(invoice, built, entry, { allowDepositRestate: false }), /sudah menerima pembayaran/);
-  assert.equal(amendRefusal(invoice, built, entry, { allowDepositRestate: true }), null);
-  // A payment somebody recorded by hand on top of ours: refused.
-  assert.ok(amendRefusal({ ...invoice, payment_received_amount: '900000' }, built, entry, { allowDepositRestate: true }));
-  // A rebuild without a deposit would erase the payment: refused.
-  assert.ok(amendRefusal(invoice, { sales_invoice: {} }, entry, { allowDepositRestate: true }));
-  // An unpaid invoice was never refused in the first place.
-  assert.equal(amendRefusal({ payment_received_amount: '0', deletable: true }, built, entry), null);
 });
 
 test('shipping is read from the lines the order carries now, after an edit replaced one', () => {

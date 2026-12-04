@@ -1,16 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { discardManual, refusalFor } from '../src/sales/discard.js';
+import { discardManual } from '../src/sales/discard.js';
 import { renderDashboard } from '../src/dashboard-page.js';
 import { summarize } from '../src/omni.js';
 
 /**
- * Taking back a sale that was typed in by mistake.
- *
- * Two removals that have to agree - the invoice in Jurnal and the row in our table - and
- * the order they happen in is the design: a row dropped before a refused invoice would
- * leave a sale in the books that no screen here can see.
+ * Taking back a sale that was typed in by mistake: its row leaves the orders table, and
+ * nothing else has to agree with it.
  */
 
 const manual = {
@@ -19,99 +16,28 @@ const manual = {
   lines: [{ sku: 'Inside-Out-60-Protocol180+30', qty: 1, unitPrice: 1265000, unitDiscount: 0 }],
 };
 
-const ledgerWith = (entry) => ({ orders: { 'TRL-manual-CS-260929-00002GP': entry } });
-
-test('an invoice that has been paid against is never deleted, and says why', () => {
-  assert.match(
-    refusalFor({ transaction_no: 'INV-1', payment_received_amount: '500000', deletable: true }),
-    /sudah menerima pembayaran Rp500\.000/,
-  );
-  // Jurnal's own veto is the second authority.
-  assert.match(refusalFor({ transaction_no: 'INV-1', payment_received_amount: 0, deletable: false }), /menolak menghapus/);
-  // Silence is not permission.
-  assert.match(refusalFor({ transaction_no: 'INV-1' }), /tidak menyebut status pembayaran/);
-  // And an invoice that answered, with nothing received, goes.
-  assert.equal(refusalFor({ transaction_no: 'INV-1', payment_received_amount: 0, deletable: true }), null);
-  assert.equal(refusalFor({ transaction_no: 'INV-1', has_payments: false }), null);
-});
-
-test('the invoice goes first, then the row, and the ledger is told in between', async () => {
-  const calls = [];
-  const saved = [];
+test('the row is dropped and what was deleted is reported', async () => {
   let dropped = null;
-
   const out = await discardManual('CS-260929-00002GP', {
     read: async () => manual,
     drop: async (channel, id) => { dropped = [channel, id]; return 1; },
-    call: async ({ method = 'GET', path }) => {
-      calls.push(`${method} ${path}`);
-      if (method === 'GET') return { transaction_no: 'INV-9', payment_received_amount: 0, deletable: true };
-      return {};
-    },
-    loadLedger: async () => ledgerWith({ invoice_id: 4321 }),
-    saveLedger: async (l) => { saved.push(l); },
   });
-
-  assert.deepEqual(calls, [
-    'GET /public/jurnal/api/v1/sales_invoices/4321',
-    'DELETE /public/jurnal/api/v1/sales_invoices/4321',
-    'GET /public/jurnal/api/v1/sales_invoices/4321',
-  ]);
   assert.deepEqual(dropped, ['manual', 'CS-260929-00002GP']);
-  assert.equal(saved[0].orders['TRL-manual-CS-260929-00002GP'].voided, true);
-  assert.deepEqual(
-    { ...out, transactionNo: out.transactionNo },
-    { id: 'CS-260929-00002GP', total: 1265000, gone: false, invoiceId: 4321, transactionNo: 'INV-9', wasInvoiced: true, removedFromList: true },
-  );
-});
-
-test('a refused invoice leaves the row exactly where it was', async () => {
-  let dropped = false;
-  await assert.rejects(
-    () => discardManual('CS-260929-00002GP', {
-      read: async () => manual,
-      drop: async () => { dropped = true; return 1; },
-      call: async () => ({ transaction_no: 'INV-9', payment_received_amount: '1265000', deletable: false }),
-      loadLedger: async () => ledgerWith({ invoice_id: 4321 }),
-      saveLedger: async () => {},
-    }),
-    /sudah menerima pembayaran/,
-  );
-  assert.equal(dropped, false, 'baris pesanan tidak boleh hilang saat faktur bertahan');
-});
-
-test('a transaction that never reached Jurnal just goes', async () => {
-  let asked = 0;
-  const out = await discardManual('CS-260929-00002GP', {
-    read: async () => manual,
-    drop: async () => 1,
-    call: async () => { asked += 1; return {}; },
-    loadLedger: async () => ({ orders: {} }),
-    saveLedger: async () => {},
-  });
-  assert.equal(asked, 0, 'tidak ada yang perlu ditanyakan ke Jurnal');
-  assert.equal(out.wasInvoiced, false);
+  assert.equal(out.id, 'CS-260929-00002GP');
+  assert.equal(out.total, 1265000);
   assert.equal(out.removedFromList, true);
 });
 
-test('an invoice already voided is not deleted twice', async () => {
-  let asked = 0;
-  const out = await discardManual('CS-260929-00002GP', {
-    read: async () => manual,
-    drop: async () => 1,
-    call: async () => { asked += 1; return {}; },
-    loadLedger: async () => ledgerWith({ invoice_id: 4321, voided: true }),
-    saveLedger: async () => {},
-  });
-  assert.equal(asked, 0);
-  assert.equal(out.wasInvoiced, false);
+test('a row that was already gone says so', async () => {
+  const out = await discardManual('CS-260929-00002GP', { read: async () => manual, drop: async () => 0 });
+  assert.equal(out.removedFromList, false);
 });
 
 test('nothing but a typed-in sale can be discarded this way', async () => {
-  // A marketplace order deleted here would come back on the next sweep, and its invoice
-  // is not ours to remove on a whim - so a form naming one is refused outright.
+  // A marketplace order deleted here would come back on the next sweep, so a form
+  // naming one is refused outright.
   await assert.rejects(
-    () => discardManual('260930ABC', { read: async () => ({ channel: 'shopee', id: '260930ABC' }), call: async () => {} }),
+    () => discardManual('260930ABC', { read: async () => ({ channel: 'shopee', id: '260930ABC' }) }),
     /bukan transaksi yang diketik manual/,
   );
   await assert.rejects(
@@ -134,8 +60,9 @@ test('only a typed-in sale offers the delete button, and it asks first', () => {
   assert.match(html, /name="action" value="discard_manual"/);
   assert.equal((html.match(/value="discard_manual"/g) ?? []).length, 1);
   assert.match(html, /Delete transaction/);
-  // The question names the code, the money and what else goes with it.
-  assert.match(html, /data-confirm="Delete CS-260929-00002GP worth Rp1\.265\.000\?[^"]*deleted too/);
+  // The question names the code and the money.
+  assert.match(html, /data-confirm="Delete CS-260929-00002GP worth Rp1\.265\.000\? It cannot be undone\."/);
+  assert.ok(!/Mekari|Jurnal/.test(html.split('<script>')[0]));
   assert.match(html, /um__act--bad/, 'dialognya bernada merah, seperti hapus pengguna');
 });
 
@@ -147,7 +74,8 @@ test('a marketplace order offers Refund, a typed-in sale does not', () => {
   const html = page([manual, { ...manual, channel: 'shopify', id: '#11107', source: undefined }]);
   assert.equal((html.match(/value="refund_order"/g) ?? []).length, 1);
   assert.match(html, /name="channel" value="shopify">\s*<input type="hidden" name="order" value="#11107">/);
-  assert.match(html, /data-confirm="Refund #11107 worth [^"]*sales return in Mekari Jurnal[^"]*finance team/);
+  assert.match(html, /data-confirm="Refund #11107 worth [^"]*Record the sales return in Finance/);
+  assert.match(html, /Removes the order from the dashboard; record the sales return in Finance\./);
   assert.ok(!/refund_order/.test(page([manual])));
   assert.ok(!/refund_order/.test(page([{ ...manual, channel: 'shopify', id: '#1', source: undefined }], { csrf: null })));
 });

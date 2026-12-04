@@ -1,6 +1,6 @@
 import { shell, svg, escape, initials, pager } from '../dashboard-page.js';
 import { paginate, DEFAULT_PER_PAGE } from '../paging.js';
-import { MENUS, VERBS } from '../audit.js';
+import { MENUS, VERBS, LEGACY_MENUS } from '../audit.js';
 import { ROLES, STATUS } from '../users.js';
 import { LOGGED_MENUS } from '../dashboard-page.js';
 
@@ -116,9 +116,9 @@ export function renderActivity({ entries, actors, filter, profile = null, paging
   // Opened from a menu's own "Log aktivitas" button, the page is that menu's log and
   // says so; the menu chips only appear when the log was opened for everything at once.
   const locked = filter.menu && LOGGED_MENUS.has(filter.menu) ? filter.menu : '';
-  const menuChips = locked ? '' : ['', ...Object.keys(MENUS).filter((m) => m !== 'activity')].map((m) =>
+  const menuChips = locked ? '' : ['', ...Object.keys(MENUS).filter((m) => m !== 'activity' && !LEGACY_MENUS[m])].map((m) =>
     `<a class="chip ${filter.menu === m ? 'is-on' : ''}" href="${escape(keep({ menu: m, page: '' }))}">${m ? escape(MENUS[m]) : 'All menus'}</a>`).join('');
-  const backHref = locked === 'products' || locked === 'users' || locked === 'jurnal'
+  const backHref = locked === 'products' || locked === 'users' || locked === 'manual'
     ? `?view=${locked}`
     : `?view=${locked}${common.range?.preset ? `&preset=${common.range.preset}` : `&from=${common.range?.from ?? ''}&to=${common.range?.to ?? ''}`}`;
   const heading = locked

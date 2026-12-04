@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  sendTelegram, formatFailures, notifySyncFailures, notifyCrash, escapeHtml, isTelegramConfigured, resetDedupe,
+  sendTelegram, notifyCrash, escapeHtml, isTelegramConfigured, resetDedupe,
 } from '../src/notify/telegram.js';
 
 const config = { token: 'tok', chatId: '42' };
@@ -46,53 +46,17 @@ test('a Telegram error or outage is swallowed and reported back, never thrown', 
   assert.equal(down.sent, false);
 });
 
-test('failures are grouped by reason, with order codes as examples', () => {
-  const html = formatFailures({
-    source: 'sapuan otomatis',
-    failures: [
-      { customId: 'TRL-shopee-A', error: 'HTTP 422: product not available' },
-      { customId: 'TRL-shopee-B', error: 'HTTP 422: product not available' },
-      { customId: 'TRL-shopify-#1', error: 'HTTP 429' },
-    ],
-    channelErrors: { tiktok: 'Invalid credentials' },
-  });
-  assert.match(html, /3 faktur tidak masuk/);
-  assert.match(html, /product not available\n\s+<code>TRL-shopee-A<\/code>, <code>TRL-shopee-B<\/code>/);
-  assert.match(html, /HTTP 429/);
-  assert.match(html, /Kanal <b>tiktok<\/b> tidak bisa dibaca: Invalid credentials/);
-  assert.match(html, /view=jurnal/);
-});
-
 test('user data is escaped so a product name cannot break the message', () => {
   assert.equal(escapeHtml('<b>&'), '&lt;b&gt;&amp;');
-  const html = formatFailures({ source: 's', failures: [{ customId: 'X', error: 'SKU <Whisk> & co' }] });
-  assert.match(html, /SKU &lt;Whisk&gt; &amp; co/);
-});
-
-test('a clean run sends nothing at all', async () => {
-  const { calls, fetchImpl } = capture();
-  const result = await notifySyncFailures({ source: 's', results: [{ status: 'created' }, { status: 'exists' }] }, { config, fetchImpl });
-  assert.equal(result.sent, false);
-  assert.equal(calls.length, 0);
-});
-
-test('a batch with failures sends one message, keyed on the reasons', async () => {
-  resetDedupe();
-  const { calls, fetchImpl } = capture();
-  const results = [{ status: 'failed', customId: 'A', error: 'x' }, { status: 'failed', customId: 'B', error: 'x' }];
-  await notifySyncFailures({ source: 's', results }, { config, fetchImpl });
-  // Next sweep, new order, same outage: no second message.
-  await notifySyncFailures({ source: 's', results: [...results, { status: 'failed', customId: 'C', error: 'x' }] }, { config, fetchImpl });
-  assert.equal(calls.length, 1);
 });
 
 test('a crash is reported with its message', async () => {
   resetDedupe();
   const { calls, fetchImpl } = capture();
-  await notifyCrash({ source: 's', error: new Error('kredensial Mekari belum diisi') }, { config, fetchImpl });
+  await notifyCrash({ source: 's', error: new Error('kredensial belum diisi') }, { config, fetchImpl });
   assert.equal(calls.length, 1);
   assert.match(calls[0].body.text, /berhenti/);
-  assert.match(calls[0].body.text, /kredensial Mekari belum diisi/);
+  assert.match(calls[0].body.text, /kredensial belum diisi/);
 });
 
 test('the stock alert names only what will run out before a reorder can land', async () => {

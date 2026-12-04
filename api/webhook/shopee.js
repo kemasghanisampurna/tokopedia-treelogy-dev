@@ -1,6 +1,5 @@
 import { readRawBody, verifyShopee } from '../../src/webhooks/verify.js';
 import { handlePush, statusFor } from '../../src/webhooks/handle.js';
-import { beatRejected } from '../../src/mekari/heartbeat.js';
 import { loadShopeeConfig } from '../../src/shopee/config.js';
 import { resolveShopeeSession } from '../../src/shopee/session.js';
 import { writeDoc } from '../../src/store/index.js';
@@ -14,7 +13,7 @@ import { writeDoc } from '../../src/store/index.js';
 async function keepRejected(detail) {
   if (process.env.NODE_TEST_CONTEXT) return;
   try {
-    await writeDoc('mekari/webhook-diag/shopee-last.json', { at: new Date().toISOString(), ...detail });
+    await writeDoc('webhook-diag/shopee-last.json', { at: new Date().toISOString(), ...detail });
   } catch { /* a diagnostic must never take the endpoint down */ }
 }
 
@@ -143,7 +142,6 @@ export default async function handler(req, res) {
     const trusted = req.headers.authorization && looksLikeOrderPush(push) && await isOurShop(push.shop_id);
     if (!trusted || !unverifiedAllowed()) {
       console.warn(`webhook/shopee: ditolak - ${check.reason}`);
-      await beatRejected('shopee', check.reason);
       await keepRejected({
         reason: check.reason,
         url,

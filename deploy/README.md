@@ -40,7 +40,7 @@ me-restart layanannya sendiri, bukan yang lain.
 
 ```bash
 systemctl status treelogy            # layanan web
-systemctl list-timers 'treelogy-*'   # sapuan 15 menit, tugas harian 02.30 WIB
+systemctl list-timers 'treelogy-*'   # tugas harian 02.30 WIB
 journalctl -u treelogy -f            # log langsung
 tail -f /opt/treelogy/state/deploy.log
 sudo systemctl start treelogy-deploy # deploy manual sekarang juga

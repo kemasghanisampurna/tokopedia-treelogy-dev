@@ -169,7 +169,7 @@ export function renderConsignment({ warehouse, csrf, flash, user, store: focus =
         <label class="cs__f"><span>Note</span><input name="note" maxlength="200" placeholder="e.g. delivery note SJ-0412, delivered by Made"></label>
         <button type="submit" class="cs__primary cs__primary--block">${svg('send')}<span>Send to shop</span></button>
       </form>
-      <p class="cs__fine">Consignment sales are recorded under <a href="?view=jurnal&amp;add=1&amp;source=CS">Manual transactions → CS</a>: pick the shop, and that shop's stock goes down - not the warehouse stock.</p>
+      <p class="cs__fine">Consignment sales are recorded under <a href="?view=manual&amp;source=CS">Manual transactions → CS</a>: pick the shop, and that shop's stock goes down - not the warehouse stock.</p>
     </section>` : '';
 
   // ---- what moved
