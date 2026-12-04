@@ -156,20 +156,20 @@ test('a missing, broken or unreadable stored config falls back to the defaults a
   await writeDoc(CONFIG_DOC, { version: 1, config: { free_shipping: { min_amount: 'banyak' } } });
   const broken = await loadAgentConfig();
   assert.equal(broken.source, 'fallback');
-  assert.match(broken.problem, /tidak valid/);
+  assert.match(broken.problem, /is invalid/);
   assert.equal(broken.config.free_shipping.min_amount, 700000);
   const down = await loadAgentConfig({ read: async () => { throw new Error('redis mati'); } });
   assert.equal(down.source, 'fallback');
 });
 
 test('validation refuses what would confuse the bot', () => {
-  assert.throws(() => cleanItem('vouchers', { id: 'v1', name: 'V', detail: 'x' }), /wajib punya kode/);
-  assert.throws(() => cleanItem('promos', { id: 'p1', name: 'P', detail: 'x', starts_at: '2026-12-02', ends_at: '2026-12-01' }), /tidak boleh setelah/);
+  assert.throws(() => cleanItem('vouchers', { id: 'v1', name: 'V', detail: 'x' }), /must have a code/);
+  assert.throws(() => cleanItem('promos', { id: 'p1', name: 'P', detail: 'x', starts_at: '2026-12-02', ends_at: '2026-12-01' }), /cannot be after/);
   assert.throws(() => cleanItem('promos', { id: 'p1', name: 'P', detail: 'x', ends_at: '2026-02-30' }), /YYYY-MM-DD/);
-  assert.throws(() => cleanItem('gifts', { id: 'g1', name: 'G', detail: 'x', applies_to: ['kapsul_999'] }), /tidak dikenal/);
+  assert.throws(() => cleanItem('gifts', { id: 'g1', name: 'G', detail: 'x', applies_to: ['kapsul_999'] }), /unknown/);
   assert.throws(() => cleanItem('gifts', { id: 'g1', name: 'G', detail: 'x', url: 'https://evil.example/' }), /treelogy\.com/);
   assert.equal(cleanItem('vouchers', { id: 'v1', name: 'V', detail: 'x', code: 'hargatetap' }).code, 'HARGATETAP');
-  assert.throws(() => validateConfig({ ...defaultConfig(), promos: [defaultConfig().promos[0], defaultConfig().promos[0]] }), /dua kali/);
+  assert.throws(() => validateConfig({ ...defaultConfig(), promos: [defaultConfig().promos[0], defaultConfig().promos[0]] }), /used twice/);
   assert.equal(slugId('Voucher harga lama!'), 'voucher_harga_lama');
   assert.ok(!slugId('Gratis Moringa Seed Oil 3 ml di halaman promo').endsWith('_'), 'tidak berakhir garis bawah setelah dipotong');
 });
@@ -187,7 +187,7 @@ test('saving stores a whole valid config, with who saved it, and edits and delet
   assert.equal(edited.before.ends_at, '2026-11-30');
   assert.equal(edited.after.ends_at, '2026-12-15');
   await deleteItem('gifts', 'hadiah_insideout_60_2', by);
-  await assert.rejects(() => deleteItem('gifts', 'hadiah_insideout_60_2', by), /sudah tidak ada/);
+  await assert.rejects(() => deleteItem('gifts', 'hadiah_insideout_60_2', by), /no longer exists/);
 
   const stored = await readDoc(CONFIG_DOC);
   assert.equal(stored.updatedBy.name, 'Dewi');
@@ -264,7 +264,7 @@ const viewer = { id: 'v', email: 'v@x', name: 'Viewer', role: 'viewer', status: 
 const form = (pairs) => { const f = new URLSearchParams(); for (const [k, v] of pairs) f.append(k, v); return f; };
 
 test('a viewer cannot change what the bot says', async () => {
-  await assert.rejects(() => handleWrite(form([['action', 'agent_shipping'], ['min_amount', '1'], ['scope', 'x']]), '127.0.0.1', viewer, 'c'), /hanya bisa melihat/);
+  await assert.rejects(() => handleWrite(form([['action', 'agent_shipping'], ['min_amount', '1'], ['scope', 'x']]), '127.0.0.1', viewer, 'c'), /can only view/);
   assert.equal(await readDoc(CONFIG_DOC), null);
 });
 
@@ -272,7 +272,7 @@ test('dashboard writes return an activity-log entry with before and after', asyn
   const ship = await handleWrite(form([['action', 'agent_shipping'], ['min_amount', '650000'], ['scope', 'Seluruh Indonesia']]), '127.0.0.1', owner, 'c');
   assert.equal(ship.view, 'agent');
   assert.equal(ship.audit.menu, 'agent');
-  assert.deepEqual(ship.audit.changes[0], { field: 'minimal belanja', from: 'Rp 700.000', to: 'Rp 650.000' });
+  assert.deepEqual(ship.audit.changes[0], { field: 'minimum spend', from: 'Rp 700.000', to: 'Rp 650.000' });
 
   const gift = await handleWrite(form([['action', 'agent_item_save'], ['kind', 'gifts'], ['name', 'Mystery Gift'], ['detail', 'Gratis.'], ['applies_to', 'insideout_60'], ['applies_to', 'insideout_30'], ['ends_at', '2026-12-31']]), '127.0.0.1', owner, 'c');
   assert.equal(gift.audit.verb, 'add');
@@ -280,7 +280,7 @@ test('dashboard writes return an activity-log entry with before and after', asyn
 
   const gone = await handleWrite(form([['action', 'agent_item_delete'], ['kind', 'gifts'], ['id', 'mystery_gift']]), '127.0.0.1', owner, 'c');
   assert.equal(gone.audit.verb, 'delete');
-  await assert.rejects(() => handleWrite(form([['action', 'agent_item_save'], ['kind', 'secrets'], ['name', 'x'], ['detail', 'y']]), '127.0.0.1', owner, 'c'), /tidak dikenal/);
+  await assert.rejects(() => handleWrite(form([['action', 'agent_item_save'], ['kind', 'secrets'], ['name', 'x'], ['detail', 'y']]), '127.0.0.1', owner, 'c'), /unknown/);
 });
 
 test('the AI Agent page asks before every write and escapes what people typed', async () => {
@@ -295,7 +295,7 @@ test('the AI Agent page asks before every write and escapes what people typed', 
   for (const tag of posts) assert.match(tag, /data-confirm(-text)?="[^"]+"/, `form tanpa konfirmasi: ${tag}`);
   assert.ok(!html.includes('<script>alert(1)</script>'));
   assert.match(html, /Rp 1\.045\.000/);
-  assert.match(html, /CATALOG_API_KEY<\/code> belum disetel/);
+  assert.match(html, /CATALOG_API_KEY<\/code> is not set/);
   assert.match(html, /data-ag-new="gifts" data-for="kapsul_90"/, 'baris varian punya tombol tambah hadiah');
   assert.ok(!html.includes('id="ag-h-gifts"'), 'hadiah tidak lagi punya bagian terpisah');
   assert.match(html, /<form method="post" id="ag-ed-del" data-confirm-text=/);

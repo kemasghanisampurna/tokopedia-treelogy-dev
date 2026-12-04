@@ -43,20 +43,20 @@ export function cleanProduct(input, { isNew }) {
   const sku = String(input.sku ?? '').trim();
   if (!SKU_PATTERN.test(sku)) throw new Error('SKU 2-50 karakter: huruf, angka, - _ . + &');
   const name = String(input.name ?? '').trim();
-  if (!name || name.length > 120) throw new Error('nama produk wajib, maksimal 120 karakter');
+  if (!name || name.length > 120) throw new Error('product name is required, 120 characters at most');
   const category = String(input.category ?? '');
-  if (!Object.hasOwn(CATEGORIES, category)) throw new Error('kategori tidak dikenal');
+  if (!Object.hasOwn(CATEGORIES, category)) throw new Error('unknown category');
 
   if (isNew) {
     const taken = findProduct(sku);
-    if (taken) throw new Error(`SKU ${sku} sudah dipakai ${taken.name}${taken.sku !== sku ? ` (sebagai alias ${taken.sku})` : ''}`);
+    if (taken) throw new Error(`SKU ${sku} is already used by ${taken.name}${taken.sku !== sku ? ` (as alias ${taken.sku})` : ''}`);
   }
 
   const aliases = String(input.aliases ?? '').split(',').map((a) => a.trim()).filter(Boolean);
   for (const alias of aliases) {
     if (alias === sku) continue;
     const owner = findProduct(alias);
-    if (owner && owner.sku !== sku) throw new Error(`alias ${alias} sudah dipakai ${owner.sku}`);
+    if (owner && owner.sku !== sku) throw new Error(`alias ${alias} is already used by ${owner.sku}`);
   }
 
   const components = (input.components ?? [])
@@ -64,9 +64,9 @@ export function cleanProduct(input, { isNew }) {
     .filter((c) => c.sku);
   for (const c of components) {
     const part = findProduct(c.sku);
-    if (!part) throw new Error(`isi bundle ${c.sku} tidak ada di master`);
-    if (part.sku === sku) throw new Error('bundle tidak bisa berisi dirinya sendiri');
-    if (!Number.isInteger(c.qty) || c.qty < 1 || c.qty > 99) throw new Error(`jumlah ${c.sku} harus 1-99`);
+    if (!part) throw new Error(`bundle part ${c.sku} is not in the master`);
+    if (part.sku === sku) throw new Error('a bundle cannot contain itself');
+    if (!Number.isInteger(c.qty) || c.qty < 1 || c.qty > 99) throw new Error(`quantity of ${c.sku} must be 1-99`);
     c.sku = part.sku;
   }
 
@@ -103,7 +103,7 @@ export async function saveMasterProduct({ sku, entry }) {
  * removed: an order may already name it, and its spelling has to keep resolving.
  */
 export async function setMasterRemoved(sku, removed) {
-  if (!findProduct(sku) || findProduct(sku).sku !== sku) throw new Error(`${sku} tidak ada di master`);
+  if (!findProduct(sku) || findProduct(sku).sku !== sku) throw new Error(`${sku} is not in the master`);
   const doc = await updateDoc(MASTER_DOC, (current) => {
     const next = { ...EMPTY, ...(current ?? {}), products: { ...(current?.products ?? {}) } };
     const set = new Set(next.removed ?? []);
@@ -119,7 +119,7 @@ export async function setMasterRemoved(sku, removed) {
 
 /** Forget a product the dashboard added, entirely - only for one nothing has sold under. */
 export async function dropAddedProduct(sku) {
-  if (isBaseProduct(sku)) throw new Error(`${sku} bagian dari katalog dasar`);
+  if (isBaseProduct(sku)) throw new Error(`${sku} is part of the base catalogue`);
   const doc = await updateDoc(MASTER_DOC, (current) => {
     const next = { ...EMPTY, ...(current ?? {}), products: { ...(current?.products ?? {}) } };
     delete next.products[sku];

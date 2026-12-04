@@ -28,7 +28,7 @@ test('"today" starts at WIB midnight, not 24 hours ago', () => {
   const r = resolveRange({ preset: 'today', now: NOW });
   assert.equal(r.since, wibDayStart('2026-09-08'));
   assert.equal(r.until, Math.floor(NOW / 1000));
-  assert.equal(r.label, 'Hari ini');
+  assert.equal(r.label, 'Today');
 });
 
 test('"yesterday" is the whole previous WIB day and stops before today', () => {
@@ -37,7 +37,7 @@ test('"yesterday" is the whole previous WIB day and stops before today', () => {
   assert.equal(r.until, wibDayStart('2026-09-08') - 1);
   assert.equal(r.from, '2026-09-07');
   assert.equal(r.to, '2026-09-07');
-  assert.equal(r.label, 'Kemarin');
+  assert.equal(r.label, 'Yesterday');
 });
 
 test('day presets are rolling windows ending now', () => {

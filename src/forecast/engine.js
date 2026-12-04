@@ -81,7 +81,7 @@ export async function buildForecast({ orders = null, ledger = null, catalog = nu
     };
 
     if (values.length < MIN_HISTORY_DAYS) {
-      rows.push({ ...base, status: 'belum cukup data', forecasts: {}, accuracy: {}, stock: null, urgency: 'idle' });
+      rows.push({ ...base, status: 'not enough data', forecasts: {}, accuracy: {}, stock: null, urgency: 'idle' });
       continue;
     }
 
@@ -95,7 +95,7 @@ export async function buildForecast({ orders = null, ledger = null, catalog = nu
     }
 
     if (Object.keys(forecasts).length === 0) {
-      rows.push({ ...base, status: 'belum cukup data', forecasts: {}, accuracy: {}, stock: null, urgency: 'idle' });
+      rows.push({ ...base, status: 'not enough data', forecasts: {}, accuracy: {}, stock: null, urgency: 'idle' });
       continue;
     }
 

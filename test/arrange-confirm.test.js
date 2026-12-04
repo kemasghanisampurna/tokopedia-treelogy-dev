@@ -23,7 +23,7 @@ test('a call without an error is not a success until the platform status moved',
   const { refresh } = answering({ orders: [live('A', 'READY_TO_SHIP')] }, { orders: [live('A', 'READY_TO_SHIP')] }, { orders: [live('A', 'READY_TO_SHIP')] });
   const [result] = await confirmArranged([row('A')], { refresh, ...noWait });
   assert.equal(result.status, 'unconfirmed');
-  assert.match(result.error, /masih READY_TO_SHIP/);
+  assert.match(result.error, /still READY_TO_SHIP/);
 });
 
 test('a status that moves a moment later is confirmed, and only that parcel is read again', async () => {
@@ -49,7 +49,7 @@ test('a status that cannot be read is never reported as done, and says why', asy
   const { refresh } = answering({ orders: [], error: 'platform sedang mati' }, { orders: [], error: 'platform sedang mati' }, { orders: [], error: 'platform sedang mati' });
   const [result] = await confirmArranged([row('A')], { refresh, ...noWait });
   assert.equal(result.status, 'unconfirmed');
-  assert.match(result.error, /tidak terbaca \(platform sedang mati\)/);
+  assert.match(result.error, /could not be read \(platform sedang mati\)/);
 });
 
 test('a cancelled order is a failure, a refusal keeps its own words, and no platform means no read', async () => {
@@ -64,14 +64,14 @@ test('a cancelled order is a failure, a refusal keeps its own words, and no plat
 });
 
 test('the summary only says berhasil for what was confirmed, and gives the real reason', () => {
-  assert.deepEqual(arrangeSummary([row('A')]), { ok: true, message: '1 pesanan berhasil diatur pengirimannya' });
+  assert.deepEqual(arrangeSummary([row('A')]), { ok: true, message: '1 order arranged for shipping' });
   const { ok, message } = arrangeSummary([
     row('A'),
-    { ...row('B'), status: 'unconfirmed', error: 'platform tidak menolak, tapi statusnya masih READY_TO_SHIP' },
+    { ...row('B'), status: 'unconfirmed', error: 'the platform did not refuse, but its status is still READY_TO_SHIP' },
     { ...row('C'), status: 'failed', error: 'x' },
   ]);
   assert.equal(ok, false);
-  assert.match(message, /^1 berhasil, 1 gagal, 1 belum terkonfirmasi - B: .*masih READY_TO_SHIP \(dan 1 lainnya/);
+  assert.match(message, /^1 succeeded, 1 failed, 1 unconfirmed - B: .*still READY_TO_SHIP \(and 1 more/);
 });
 
 test('a failed pickup is never sent to Shopee, whichever way it arrives', async () => {
@@ -96,5 +96,5 @@ test('Proses shows a failed pickup with a way out, and nothing to tick', () => {
   assert.doesNotMatch(page, /value="shopee:RS1"/);
   assert.match(page, /value="shopee:OK1"/);
   assert.ok(page.includes(`href="${SELLER_CENTRE_ORDERS}"`));
-  assert.match(page, /Gagal jemput: atur ulang di Seller Centre/);
+  assert.match(page, /Pickup failed: rearrange in Seller Centre/);
 });

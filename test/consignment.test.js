@@ -48,8 +48,8 @@ test('goods sent to a shop leave the rack and arrive at the shop, in one write, 
   assert.deepEqual(verifyConsign(out.doc.consign), []);
   const again = sendToStore(out.doc, { store: 'alchemy-canggu', lines: [{ code: 'M-036', qty: 10 }], token: 'tok-aaaaaaaaaaaaaaaa' }, { now: NOW });
   assert.equal(again.duplicate, true);
-  assert.throws(() => sendToStore(doc, { store: 'alchemy-canggu', lines: [{ code: 'M-034', qty: 999 }] }, { now: NOW }), /tidak cukup/);
-  assert.throws(() => sendToStore(doc, { store: 'nope', lines: [{ code: 'M-036', qty: 1 }] }, { now: NOW }), /pilih toko/);
+  assert.throws(() => sendToStore(doc, { store: 'alchemy-canggu', lines: [{ code: 'M-034', qty: 999 }] }, { now: NOW }), /not enough/);
+  assert.throws(() => sendToStore(doc, { store: 'nope', lines: [{ code: 'M-036', qty: 1 }] }, { now: NOW }), /select a consignment shop/);
 });
 
 test('a consignment slip comes off its shop, never off the rack', async () => {
@@ -106,7 +106,7 @@ test('pulled back to the warehouse, or counted at the shop', () => {
   const rack = doc.items['M-037'].qty;
   doc = storeMove(doc, { store: 'green-habit', code: 'M-037', kind: 'back', qty: 3 }, { now: NOW }).doc;
   assert.deepEqual([doc.items['M-037'].qty, doc.consign.stock['green-habit']['M-037']], [rack + 3, 5]);
-  assert.throws(() => storeMove(doc, { store: 'green-habit', code: 'M-037', kind: 'back', qty: 9 }, { now: NOW }), /hanya memegang 5/);
+  assert.throws(() => storeMove(doc, { store: 'green-habit', code: 'M-037', kind: 'back', qty: 9 }, { now: NOW }), /only holds 5/);
   doc = storeMove(doc, { store: 'green-habit', code: 'M-037', kind: 'count', qty: 2 }, { now: NOW }).doc;
   assert.deepEqual([doc.items['M-037'].qty, doc.consign.stock['green-habit']['M-037']], [rack + 3, 2]);
   assert.deepEqual(verifyConsign(doc.consign), []);
@@ -119,13 +119,13 @@ test('shops are added and edited with a checked number, and one holding goods is
   assert.equal(added.created, true);
   assert.equal(added.store.phone, '6281234567890');
   doc = added.doc;
-  assert.throws(() => saveStore(doc, { name: 'toko baru sanur' }, { now: NOW }), /sudah ada/);
-  assert.throws(() => saveStore(doc, { name: 'X', phone: '12' }, { now: NOW }), /tidak valid/);
+  assert.throws(() => saveStore(doc, { name: 'toko baru sanur' }, { now: NOW }), /already exists/);
+  assert.throws(() => saveStore(doc, { name: 'X', phone: '12' }, { now: NOW }), /is not valid/);
   const kult = storeList(openConsign(doc)).find((s) => s.name.startsWith('Kult'));
   const fixed = saveStore(doc, { id: kult.id, name: kult.name, phone: '0819-1111-2222', address: kult.address }, { now: NOW });
   assert.deepEqual([fixed.store.phone, fixed.store.phoneRaw], ['6281911112222', undefined]);
   doc = sendToStore(doc, { store: added.store.id, lines: [{ code: 'M-036', qty: 1 }] }, { now: NOW }).doc;
-  assert.throws(() => saveStore(doc, { id: added.store.id, remove: true }, { now: NOW }), /masih memegang/);
+  assert.throws(() => saveStore(doc, { id: added.store.id, remove: true }, { now: NOW }), /still holds/);
 });
 
 test('a CS slip naming a shop bills the shop, with its number and address', () => {
@@ -135,5 +135,5 @@ test('a CS slip naming a shop bills the shop, with its number and address', () =
     buyer: 'ignored', buyerPhone: '000', lines: [{ sku: 'OMC-90-001', qty: 2, unitPrice: 100000 }],
   });
   assert.deepEqual([order.consignee, order.customer, order.buyer, order.buyerPhone, order.shipTo, order.carrier], ['alchemy-canggu', 'Alchemy Canggu', 'Alchemy Canggu', '082146908910', 'Jl. Tanah Barak No.1a', '']);
-  assert.throws(() => buildManualOrder({ store, source: 'WS', code: 'WS-261101-0000AAA', date: '2026-11-01', now: NOW, lines: [{ sku: 'OMC-90-001', qty: 1, unitPrice: 1 }] }), /hanya untuk sumber Consignment/);
+  assert.throws(() => buildManualOrder({ store, source: 'WS', code: 'WS-261101-0000AAA', date: '2026-11-01', now: NOW, lines: [{ sku: 'OMC-90-001', qty: 1, unitPrice: 1 }] }), /only for the Consignment source/);
 });

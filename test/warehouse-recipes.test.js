@@ -64,16 +64,16 @@ test('saving the built-in recipe, or putting it back, leaves no edit behind', ()
 
 test('a recipe naming a missing item, no items, or a silly quantity is refused', () => {
   const doc = opened();
-  assert.throws(() => setRecipe(doc, { sku: 'MRS-001', parts: [] }), /minimal/);
-  assert.throws(() => setRecipe(doc, { sku: 'MRS-001', parts: [{ code: 'M-999', qty: 1 }] }), /tidak ada/);
+  assert.throws(() => setRecipe(doc, { sku: 'MRS-001', parts: [] }), /at least one/);
+  assert.throws(() => setRecipe(doc, { sku: 'MRS-001', parts: [{ code: 'M-999', qty: 1 }] }), /not in the warehouse/);
   assert.throws(() => setRecipe(doc, { sku: 'MRS-001', parts: [{ code: 'M-093', qty: 0 }] }), /1-99/);
   assert.throws(() => setRecipe(doc, { sku: 'MRS-001', parts: [{ code: 'M-093', qty: 1.5 }] }), /1-99/);
-  assert.throws(() => setRecipe(doc, { sku: 'NOPE', parts: [{ code: 'M-093', qty: 1 }] }), /tidak dikenal/);
+  assert.throws(() => setRecipe(doc, { sku: 'NOPE', parts: [{ code: 'M-093', qty: 1 }] }), /unknown product/);
 });
 
 test('the dashboard refuses a recipe for a product it does not know before touching anything', async () => {
   const form = new URLSearchParams({ action: 'wh_recipe', sku: 'NOPE', code: 'M-093', qty: '1' });
-  await assert.rejects(() => handleWrite(form, '127.0.0.1', { name: 'qa', email: 'qa@x', role: 'owner', status: 'active' }, 'csrf'), /tidak dikenal/);
+  await assert.rejects(() => handleWrite(form, '127.0.0.1', { name: 'qa', email: 'qa@x', role: 'owner', status: 'active' }, 'csrf'), /unknown product/);
 });
 
 test('a removed recipe takes nothing, and a bundle built on it still takes its other parts', () => {
@@ -116,7 +116,7 @@ test('packaging held from before is forgotten whole: item, movements, recipe men
   assert.deepEqual(doc.recipes, {}, 'card dropped leaves the built-in recipe; packaging-only recipe dropped');
   assert.deepEqual(doc.orders['shopee|X'].items, { 'M-087': 1 });
   assert.deepEqual(verifyWarehouse(doc), []);
-  assert.throws(() => setRecipe(doc, { sku: 'MRS-001', parts: [{ code: 'M-049', qty: 1 }] }), /tidak ada/);
+  assert.throws(() => setRecipe(doc, { sku: 'MRS-001', parts: [{ code: 'M-049', qty: 1 }] }), /not in the warehouse/);
 });
 
 test('nothing leaves the shelf until the picklist is confirmed; the sheet era never does', async () => {

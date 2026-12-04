@@ -157,9 +157,9 @@ export function shelfPulse(doc) {
 const shortPart = (x) => {
   const shelf = Math.max(0, Number(x.shelf ?? x.have) || 0);
   const have = Math.max(0, x.have);
-  if (shelf <= have) return `${x.name} (perlu ${x.need}, ada ${have})`;
+  if (shelf <= have) return `${x.name} (need ${x.need}, have ${have})`;
   return have > 0
-    ? `${x.name} (perlu ${x.need}, sisa ${have} - ${shelf - have} dari ${shelf} di rak sudah untuk pesanan lain)`
-    : `${x.name} (perlu ${x.need}, ${shelf} di rak sudah untuk pesanan lain)`;
+    ? `${x.name} (need ${x.need}, ${have} left - ${shelf - have} of the ${shelf} on the shelf are already for other orders)`
+    : `${x.name} (need ${x.need}, the ${shelf} on the shelf are already for other orders)`;
 };
-export const shortageText = (short) => (short?.length ? `Stok di rak kurang: ${short.map(shortPart).join(', ')}` : '');
+export const shortageText = (short) => (short?.length ? `Not enough stock on the shelf: ${short.map(shortPart).join(', ')}` : '');

@@ -64,7 +64,7 @@ const pruneRung = (rung, now) => Object.fromEntries(
  * @param {{key: string, kind: string, title: string, body?: string, tone?: string, href?: string, data?: object}} alert
  */
 export async function raiseAlert(alert, { now = Date.now() } = {}) {
-  if (!alert?.key) throw new Error('alert tanpa key');
+  if (!alert?.key) throw new Error('alert without a key');
 
   let raised = null;
   try {

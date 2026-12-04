@@ -23,26 +23,26 @@ const validJs = (html, name) => {
 
 test('the users page lists everyone, offers the invite form, and escapes names', () => {
   const html = renderUsers({ users: [owner, admin, operator, invited, disabled], me: admin, smtpReady: true, ...common });
-  assert.match(html, /Undang pengguna baru/);
+  assert.match(html, /Invite a new user/);
   assert.match(html, /name="action" value="user_invite"/);
   assert.match(html, /Opera &lt;b&gt;Tor&lt;\/b&gt;/);
   assert.ok(!html.includes('<b>Tor</b>'));
   assert.match(html, /user_resend/, 'yang diundang punya tombol kirim ulang');
   assert.match(html, /value="disabled"/, 'yang aktif bisa dinonaktifkan');
-  assert.match(html, /Aktifkan/, 'yang nonaktif bisa diaktifkan');
-  assert.match(html, /Email undangan siap dikirim/);
+  assert.match(html, /Enable/, 'yang nonaktif bisa diaktifkan');
+  assert.match(html, /Invitation email ready to send/);
   assert.match(html, /<option value="admin" selected>/);
-  assert.ok(/Anda/.test(html), 'baris sendiri ditandai');
+  assert.ok(/>You</.test(html), 'baris sendiri ditandai');
   assert.match(html, /viewtab is-on" href="\?view=users"/);
-  assert.match(html, /Pengguna<\/a>/, 'admin melihat tab Pengguna');
+  assert.match(html, /Users<\/a>/, 'admin melihat tab Pengguna');
   validJs(html, 'users');
 });
 
 test('without SMTP the page says so, and the owner row has no destructive controls', () => {
   const html = renderUsers({ users: [owner], me: owner, smtpReady: false, ...common });
-  assert.match(html, /SMTP belum disetel/);
+  assert.match(html, /SMTP not configured/);
   assert.ok(!html.includes('user_delete'));
-  assert.match(html, /diatur di environment/);
+  assert.match(html, /set in the environment/);
 });
 
 test('the users tab is hidden from operators, and the activity log is a button inside each writing menu, not a tab', () => {
@@ -53,7 +53,7 @@ test('the users tab is hidden from operators, and the activity log is a button i
   assert.match(orders, /class="who" href="\?view=activity&amp;actor=u-op"/, 'chip identitas tetap membuka jejak sendiri');
   assert.match(orders, /class="who"/, 'identitas yang masuk tampil di header');
   assert.match(orders, /Operator/);
-  assert.equal(VIEWS.users, 'Pengguna');
+  assert.equal(VIEWS.users, 'Users');
 
   const process = renderProcess({ orders: [], user: operator, ...common });
   assert.match(process, /class="viewlog" href="\?view=activity&amp;menu=process&amp;preset=7d"/, 'menu Proses punya tombol log-nya sendiri');
@@ -72,31 +72,31 @@ test('the activity page groups by day, shows before/after tables and honours fil
     filter: { actor: 'u-op', menu: '', status: '', q: 'x' }, paging: { page: 1, perPage: 50 }, baseQuery: 'view=activity&actor=u-op', user: owner, ...common,
   });
   assert.equal((html.match(/class="ac__day-h"/g) ?? []).length, 2, 'dua hari, dua kepala');
-  assert.match(html, /Semua menu/, 'tanpa menu terkunci, chip menu tampil');
+  assert.match(html, /All menus/, 'tanpa menu terkunci, chip menu tampil');
   assert.ok(!html.includes('class="viewlog"'), 'halaman log tidak menawarkan tombol log lagi');
   assert.match(html, /<td class="ac__from">.*74.*<\/td>/);
   assert.match(html, /<td class="ac__to">.*70.*<\/td>/);
-  assert.match(html, /Gagal/);
+  assert.match(html, /Failed/);
   assert.match(html, /kode sudah dipakai/);
   assert.ok(!html.includes('<script>alert(1)</script>'), 'ringkasan diloloskan');
   assert.match(html, /<option value="u-op" selected>/);
   assert.match(html, /value="x"/);
-  assert.match(html, /2 tindakan|dari <b>2<\/b>/);
+  assert.match(html, /2 actions|of <b>2<\/b>/);
   validJs(html, 'activity');
 });
 
 test('opened from a menu, the log is locked to it: title, back link, lit tab, no menu chips', () => {
   const html = renderActivity({ entries: [], actors: [], filter: { actor: '', menu: 'process', status: '', q: '' }, user: owner, ...common });
-  assert.match(html, /<title>Log aktivitas · Proses/);
+  assert.match(html, /<title>Activity log · /);
   assert.match(html, /class="ac__back" href="\?view=process&amp;preset=7d"/);
   assert.match(html, /viewtab is-on" href="\?view=process/);
-  assert.ok(!html.includes('Semua menu'));
+  assert.ok(!html.includes('All menus'));
   assert.match(html, /name="menu" value="process"/, 'filter orang mempertahankan menu');
 });
 
 test('an empty activity range explains itself', () => {
   const html = renderActivity({ entries: [], actors: [], filter: { actor: '', menu: '', status: '', q: '' }, user: owner, ...common });
-  assert.match(html, /Belum ada aktivitas/);
+  assert.match(html, /No activity yet/);
 });
 
 test('the activation page shows who is activating, both password fields, and the server error', () => {
@@ -110,7 +110,7 @@ test('the activation page shows who is activating, both password fields, and the
   assert.match(html, /Konfirmasi password tidak sama\./);
   assert.match(html, /Operator/);
   validJs(html, 'activate');
-  assert.match(renderActivateInvalid(), /tidak berlaku/);
+  assert.match(renderActivateInvalid(), /not valid/);
 });
 
 test('Jurnal is no longer a tab; the one thing it was opened for is a button on Pesanan', () => {

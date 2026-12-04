@@ -64,7 +64,7 @@ test('every way a phone gets typed or pasted becomes the one the courier label p
   assert.throws(() => buildManualOrder({
     source: 'DP', code: 'DP-261017-00006WH', date: '2026-10-17', buyer: 'Bu Sinta', buyerPhone: '0812', note: '', shipping: 0,
     lines: [{ sku: 'OMC-90-001', qty: 1, unitPrice: 250000, unitDiscount: 0 }], now: Date.parse('2026-10-17T04:00:00Z'),
-  }), /nomor telepon "0812" tidak valid/);
+  }), /phone number "0812" is not valid/);
 });
 
 test('one order the drawing chokes on fails alone; the rest of the run prints', async () => {

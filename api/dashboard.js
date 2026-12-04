@@ -154,7 +154,7 @@ import { postingAccounts } from '../src/mekari/accounts.js';
  * single one to name. The detail belongs in Jurnal; what the operator needs here is that
  * it is not the bank.
  */
-const POOLED_LABEL = 'akun penampung per kanal';
+const POOLED_LABEL = 'pooling account per channel';
 import { buildManualOrder, buildResend, formatManualCode, encodeSequence, manualOutcome } from '../src/mekari/manual.js';
 import { reserveManualSequence } from '../src/mekari/sequence.js';
 import { buildInvoice, verifyInvoice, customIdFor } from '../src/mekari/invoice.js';
@@ -228,36 +228,36 @@ const IMAGES_TTL_MS = 5 * 60_000;
  */
 async function publishProduct(catalog, sku, channel, { templateId = null, draft = false, dims = null, weightGram = null, title = null, description = null, price: setPrice = null, uploads = [], categoryId = null, attributes = null } = {}) {
   const product = findProduct(sku);
-  if (!product || !Object.hasOwn(CREATORS, channel)) throw new Error('SKU atau kanal tidak valid');
+  if (!product || !Object.hasOwn(CREATORS, channel)) throw new Error('invalid SKU or channel');
   if (!isManaged(channel)) throw new Error(UNMANAGED_MESSAGE);
   const entry = catalog.skus.find((e) => e.sku === product.sku);
-  if (entry?.[channel]?.rows?.length) throw new Error(`sudah tayang di ${LISTING_CHANNELS[channel].label}`);
+  if (entry?.[channel]?.rows?.length) throw new Error(`already live on ${LISTING_CHANNELS[channel].label}`);
   // A draft or switched-off listing is the same product already there: publishing again
   // would put a second listing beside it. It is shown live with Tayangkan instead.
   if ((entry?.[`${channel}_ignored`] ?? []).some((r) => r.status !== 'DELETED')) {
-    throw new Error(`sudah ada sebagai draft/nonaktif di ${LISTING_CHANNELS[channel].label} - pakai Tayangkan, bukan Publikasikan`);
+    throw new Error(`already exists as a draft/inactive listing on ${LISTING_CHANNELS[channel].label} - use Go live, not Publish`);
   }
   const content = await listingContent(catalog, product.sku);
-  if (!content?.data) throw new Error('belum tayang di kanal mana pun - buat lewat Tambah produk');
+  if (!content?.data) throw new Error('not live on any channel yet - create it through Add product');
   // What the operator typed in for a box or weight the source does not have wins.
   // What the operator typed into the publish form wins over the source listing.
   const L = { ...content.data, ...(dims ? { dims } : {}), ...(weightGram ? { weightGram } : {}), ...(title ? { title } : {}), ...(description ? { description } : {}) };
-  if (!L.weightGram) throw new Error('berat listing sumber tidak terbaca - isi beratnya di form publikasi');
-  if (channel !== 'shopify' && !L.dims) throw new Error('dimensi paket belum ada - isi dimensinya di form publikasi');
+  if (!L.weightGram) throw new Error('the source listing weight is unreadable - enter the weight in the publish form');
+  if (channel !== 'shopify' && !L.dims) throw new Error('package dimensions are missing - enter them in the publish form');
   let template = /^\d+$/.test(String(templateId ?? '')) ? String(templateId) : null;
   if (channel !== 'shopify' && !template) {
     // One of the same kind if there is one; the first live listing otherwise.
     const pool = [];
     for (const e of catalog.skus) for (const row of e[channel]?.rows ?? []) pool.push({ id: channel === 'tiktok' ? row.productId : row.itemId, category: findProduct(e.sku)?.category });
     template = (pool.find((x) => x.category === product.category) ?? pool[0])?.id;
-    if (!template) throw new Error(`belum ada listing contoh di ${LISTING_CHANNELS[channel].label}`);
+    if (!template) throw new Error(`no example listing on ${LISTING_CHANNELS[channel].label} yet`);
   }
   const ledger = await loadLedger().catch(() => null);
   const price = setPrice ?? Math.round(Number(entry?.tiktok?.price || entry?.shopee?.price || entry?.shopify?.price || 0));
-  if (!(price >= 100)) throw new Error('harga sumber tidak terbaca');
+  if (!(price >= 100)) throw new Error('the source price is unreadable');
   const stock = Math.max(1, Math.min(99999, Number(ledger?.skus?.[product.sku]?.qty) || entry?.tiktok?.qty || entry?.shopee?.qty || entry?.shopify?.qty || 1));
   const images = uploads.length ? uploads : await downloadImages(L.images);
-  if (images.length === 0) throw new Error('foto listing sumber tidak bisa diambil');
+  if (images.length === 0) throw new Error('could not fetch the source listing photos');
   const out = await CREATORS[channel]({
     sku: product.sku, title: L.title, description: L.description, price, stock, weightGram: L.weightGram, dims: L.dims ?? { l: 1, w: 1, h: 1 },
   }, images, { templateId: template, draft, categoryId, attributes });
@@ -299,11 +299,11 @@ export function withDrafts(catalog, sku) {
 /** Pictures sent with a form, checked the same way everywhere. */
 async function imagesFrom(form) {
   const files = form.getAll('images').filter((f) => f && typeof f === 'object' && f.size > 0);
-  if (files.length > 9) throw new Error('maksimal 9 foto');
+  if (files.length > 9) throw new Error('at most 9 photos');
   const out = [];
   for (const f of files) {
-    if (!/^image\/(jpeg|png)$/i.test(f.type)) throw new Error(`${f.name}: hanya JPG atau PNG`);
-    if (f.size > 10 * 1024 * 1024) throw new Error(`${f.name}: lebih dari 10 MB`);
+    if (!/^image\/(jpeg|png)$/i.test(f.type)) throw new Error(`${f.name}: JPG or PNG only`);
+    if (f.size > 10 * 1024 * 1024) throw new Error(`${f.name}: larger than 10 MB`);
     out.push({ buffer: Buffer.from(await f.arrayBuffer()), name: f.name, type: f.type });
   }
   return out;
@@ -466,9 +466,9 @@ const readCatalogSafely = () =>
 async function consigneeFrom(form, source) {
   if (String(source ?? '').trim().toUpperCase() !== 'CS') return null;
   const id = String(form.get('consignee') ?? '').trim();
-  if (!id) throw new Error('pilih toko consignment');
+  if (!id) throw new Error('select a consignment shop');
   const store = openConsign(await loadWarehouse()).stores[id];
-  if (!store) throw new Error('toko consignment tidak dikenal - muat ulang formulir');
+  if (!store) throw new Error('unknown consignment shop - reload the form');
   return store;
 }
 
@@ -541,13 +541,13 @@ async function followAndConfirm() {
   const late = new Promise((resolve) => { timer = setTimeout(() => resolve({ pending: true }), FOLLOW_WAIT_MS); });
   const out = await Promise.race([run, late]);
   clearTimeout(timer);
-  if (out.pending) return { ok: false, text: 'penulisan ke kanal masih berjalan, belum terkonfirmasi' };
-  if (out.error) return { ok: false, text: `penulisan ke kanal gagal: ${out.error}` };
-  if (out.reason) return { ok: false, text: `kanal belum diperbarui: ${out.reason}` };
+  if (out.pending) return { ok: false, text: 'the write to the channel is still running, not yet confirmed' };
+  if (out.error) return { ok: false, text: `the write to the channel failed: ${out.error}` };
+  if (out.reason) return { ok: false, text: `channel not updated: ${out.reason}` };
   const bad = out.results.filter((r) => r.status !== 'ok');
   const fine = out.results.length - bad.length;
-  if (bad.length) return { ok: false, text: `${fine} listing terkonfirmasi, ${bad.length} tidak - ${bad[0].sku}: ${bad[0].error}` };
-  return { ok: true, text: fine ? `${fine} listing terkonfirmasi di kanal` : 'kanal sudah sama, tidak ada yang perlu ditulis' };
+  if (bad.length) return { ok: false, text: `${fine} listings confirmed, ${bad.length} not - ${bad[0].sku}: ${bad[0].error}` };
+  return { ok: true, text: fine ? `${fine} listings confirmed on the channel` : 'the channel already matches, nothing to write' };
 }
 
 /** The stock swap to offer after a resend, or null. Never the reason the page fails. */
@@ -579,7 +579,7 @@ async function deliverInvitation({ user, token, by }) {
     // Local development without a mail server: the link goes to the console instead of
     // nowhere. In production SMTP is configured, so no invitation link is ever logged.
     if (process.env.NODE_ENV !== 'production') console.log(`invite: SMTP belum disetel; tautan untuk ${user.email}: ${link}`);
-    throw new Error('SMTP belum dikonfigurasi, email undangan tidak terkirim');
+    throw new Error('SMTP is not configured, the invitation email was not sent');
   }
   const mail = invitationMail({ name: user.name, role: user.role, link, expiresAt: user.inviteExpiresAt, inviter: by });
   await sendMail({ to: user.email, ...mail });
@@ -626,8 +626,8 @@ async function pickupStep({ user, csrf, eligible, waiting, plans, chosen }) {
 }
 
 /** Field names as the activity log shows them. */
-const AGENT_FIELDS = { name: 'nama', code: 'kode', detail: 'keterangan', starts_at: 'mulai', ends_at: 'berakhir', applies_to: 'produk', url: 'tautan' };
-const agentValue = (value) => (Array.isArray(value) ? value.join(', ') || 'semua produk' : value ?? '—');
+const AGENT_FIELDS = { name: 'name', code: 'code', detail: 'details', starts_at: 'starts', ends_at: 'ends', applies_to: 'products', url: 'link' };
+const agentValue = (value) => (Array.isArray(value) ? value.join(', ') || 'all products' : value ?? '—');
 
 /**
  * The AI Agent menu's three writes. They only ever touch our own store - never Shopify,
@@ -637,26 +637,26 @@ async function handleAgentWrite(action, form, user) {
   const by = { id: user.id, name: user.name, email: user.email };
   if (action === 'agent_shipping') {
     const out = await saveShipping({ min_amount: form.get('min_amount'), scope: form.get('scope') }, by);
-    if (!out.changed) return { view: 'agent', message: 'Gratis ongkir tidak berubah' };
+    if (!out.changed) return { view: 'agent', message: 'Free shipping unchanged' };
     const changes = [];
-    if (out.before.min_amount !== out.after.min_amount) changes.push({ field: 'minimal belanja', from: agentRupiah(out.before.min_amount), to: agentRupiah(out.after.min_amount) });
-    if (out.before.scope !== out.after.scope) changes.push({ field: 'berlaku untuk', from: out.before.scope, to: out.after.scope });
+    if (out.before.min_amount !== out.after.min_amount) changes.push({ field: 'minimum spend', from: agentRupiah(out.before.min_amount), to: agentRupiah(out.after.min_amount) });
+    if (out.before.scope !== out.after.scope) changes.push({ field: 'applies to', from: out.before.scope, to: out.after.scope });
     return {
-      view: 'agent', message: `Gratis ongkir disimpan: minimal ${agentRupiah(out.after.min_amount)}`,
-      audit: { menu: 'agent', verb: 'edit', target: 'gratis ongkir', summary: `Gratis ongkir bot: minimal ${agentRupiah(out.after.min_amount)}`, changes },
+      view: 'agent', message: `Free shipping saved: minimum ${agentRupiah(out.after.min_amount)}`,
+      audit: { menu: 'agent', verb: 'edit', target: 'free shipping', summary: `Bot free shipping: minimum ${agentRupiah(out.after.min_amount)}`, changes },
     };
   }
 
   const kind = String(form.get('kind') ?? '');
-  if (!Object.hasOwn(AGENT_KINDS, kind)) throw new Error('jenis penawaran tidak dikenal');
+  if (!Object.hasOwn(AGENT_KINDS, kind)) throw new Error('unknown offer type');
   const one = AGENT_KINDS[kind].one;
 
   if (action === 'agent_item_delete') {
     const id = String(form.get('id') ?? '');
     const out = await deleteItem(kind, id, by);
     return {
-      view: 'agent', message: `${AGENT_KINDS[kind].label} "${out.before.name}" dihapus`,
-      audit: { menu: 'agent', verb: 'delete', target: `${one} ${out.before.id}`, summary: `Menghapus ${one} "${out.before.name}" dari bot`,
+      view: 'agent', message: `${AGENT_KINDS[kind].label} "${out.before.name}" deleted`,
+      audit: { menu: 'agent', verb: 'delete', target: `${one} ${out.before.id}`, summary: `Deleted ${one} "${out.before.name}" from the bot`,
         changes: Object.entries(AGENT_FIELDS).filter(([key]) => key in out.before).map(([key, field]) => ({ field, from: agentValue(out.before[key]) })) },
     };
   }
@@ -668,16 +668,16 @@ async function handleAgentWrite(action, form, user) {
   };
   const originalId = String(form.get('original_id') ?? '').trim();
   const out = await saveItem(kind, raw, originalId, by);
-  if (!out.changed) return { view: 'agent', message: `${AGENT_KINDS[kind].label} "${out.after.name}" tidak berubah` };
+  if (!out.changed) return { view: 'agent', message: `${AGENT_KINDS[kind].label} "${out.after.name}" unchanged` };
   const changes = Object.entries(AGENT_FIELDS)
     .filter(([key]) => key in out.after && JSON.stringify(out.before?.[key] ?? null) !== JSON.stringify(out.after[key] ?? null))
     .map(([key, field]) => ({ field, ...(out.before ? { from: agentValue(out.before[key]) } : {}), to: agentValue(out.after[key]) }));
   return {
     view: 'agent',
-    message: `${AGENT_KINDS[kind].label} "${out.after.name}" ${out.before ? 'disimpan' : 'ditambahkan'}`,
+    message: `${AGENT_KINDS[kind].label} "${out.after.name}" ${out.before ? 'saved' : 'added'}`,
     audit: {
       menu: 'agent', verb: out.before ? 'edit' : 'add', target: `${one} ${out.after.id}`,
-      summary: `${out.before ? 'Mengubah' : 'Menambah'} ${one} "${out.after.name}" untuk bot`, changes,
+      summary: `${out.before ? 'Changed' : 'Added'} ${one} "${out.after.name}" for the bot`, changes,
     },
   };
 }
@@ -688,9 +688,9 @@ export async function handleWrite(form, ip, user, csrf) {
 
   // Permission first, before any field is read: a viewer's POST is refused whatever it says.
   if (USER_ACTIONS.has(action)) {
-    if (!can(user, 'users')) throw new Error('hanya admin yang bisa mengelola pengguna');
+    if (!can(user, 'users')) throw new Error('only an admin can manage users');
   } else if (!can(user, 'write')) {
-    throw new Error(`peran ${ROLES[user.role]?.label ?? user.role} hanya bisa melihat, tidak mengubah`);
+    throw new Error(`the ${ROLES[user.role]?.label ?? user.role} role can only view, not change`);
   }
 
   if (action === 'agent_shipping' || action === 'agent_item_save' || action === 'agent_item_delete') {
@@ -700,8 +700,8 @@ export async function handleWrite(form, ip, user, csrf) {
   if (action === 'ledger') {
     const sku = String(form.get('sku') ?? '').trim();
     const qty = Number(form.get('qty'));
-    if (!sku) throw new Error('SKU kosong');
-    if (!Number.isInteger(qty) || qty < 0) throw new Error('jumlah harus bilangan bulat >= 0');
+    if (!sku) throw new Error('SKU is empty');
+    if (!Number.isInteger(qty) || qty < 0) throw new Error('quantity must be a whole number >= 0');
 
     // A transaction on the one document the stock follower also writes: rewriting it whole
     // from a copy read a moment ago could drop an order the follower had just counted.
@@ -718,20 +718,20 @@ export async function handleWrite(form, ip, user, csrf) {
     const channels = await followAndConfirm();
     console.log(`dashboard: ledger ${sku} -> ${qty} - ${channels.text}`);
     return {
-      view: 'products', back: `?view=products&sku=${encodeURIComponent(sku)}`, ...(channels.ok ? {} : { kind: 'error' }), message: `Stok induk ${sku} disetel ke ${qty}, ${channels.text}`,
-      audit: { menu: 'products', verb: 'edit', target: sku, summary: `Mengubah stok ledger ${sku} dari ${before ?? '—'} menjadi ${qty}`, changes: [{ field: `stok ${sku}`, from: before, to: qty }] },
+      view: 'products', back: `?view=products&sku=${encodeURIComponent(sku)}`, ...(channels.ok ? {} : { kind: 'error' }), message: `Master stock ${sku} set to ${qty}, ${channels.text}`,
+      audit: { menu: 'products', verb: 'edit', target: sku, summary: `Changed ledger stock ${sku} from ${before ?? '—'} to ${qty}`, changes: [{ field: `stock ${sku}`, from: before, to: qty }] },
     };
   }
 
   if (action === 'apply') {
     const [catalog, ledger] = await Promise.all([readCatalog(), loadLedger()]);
-    if (!ledger) throw new Error('ledger belum ada');
+    if (!ledger) throw new Error('no ledger yet');
     if (Object.keys(catalog.errors).length > 0) {
       // Half a catalogue means half the picture; writing from it could zero live SKUs.
-      throw new Error('katalog tidak lengkap, sinkronisasi dibatalkan');
+      throw new Error('catalogue incomplete, sync cancelled');
     }
     const plan = planSync({ ledger, catalog });
-    if (plan.changes.length === 0) return { view: 'products', message: 'Tidak ada yang perlu ditulis' };
+    if (plan.changes.length === 0) return { view: 'products', message: 'Nothing to write' };
 
     const written = await applySync(plan, { dryRun: false });
     invalidate('catalog');
@@ -742,10 +742,10 @@ export async function handleWrite(form, ip, user, csrf) {
     return {
       view: 'products',
       ...(bad.length ? { kind: 'error' } : {}),
-      message: `${result.succeeded} terkonfirmasi, ${result.failed} tidak dari ${result.attempted} penulisan stok${bad.length ? ` - ${bad[0].sku}: ${bad[0].error}` : ''}`,
+      message: `${result.succeeded} confirmed, ${result.failed} not, of ${result.attempted} stock writes${bad.length ? ` - ${bad[0].sku}: ${bad[0].error}` : ''}`,
       audit: {
-        menu: 'products', verb: 'sync', target: `${result.attempted} listing`,
-        summary: `Menulis stok ledger ke marketplace: ${result.succeeded} berhasil, ${result.failed} gagal`,
+        menu: 'products', verb: 'sync', target: `${result.attempted} listings`,
+        summary: `Wrote ledger stock to the marketplaces: ${result.succeeded} succeeded, ${result.failed} failed`,
         changes: result.results.map((r) => ({ field: `${r.sku} @ ${CHANNEL_LABEL[r.channel] ?? r.channel}`, from: r.from, to: r.to, note: r.status !== 'ok' ? r.error : '' })),
       },
     };
@@ -768,11 +768,11 @@ export async function handleWrite(form, ip, user, csrf) {
       const raw = String(value).trim();
       if (!sku || raw === '') continue;
       const qty = Number(raw);
-      if (!Number.isInteger(qty) || qty < 0) throw new Error(`${sku}: jumlah harus bilangan bulat >= 0`);
+      if (!Number.isInteger(qty) || qty < 0) throw new Error(`${sku}: quantity must be a whole number >= 0`);
       edits.push({ sku, qty });
     }
-    if (edits.length === 0 && vouched.size === 0) throw new Error('tidak ada perubahan untuk disimpan');
-    if (edits.length > 200) throw new Error('terlalu banyak perubahan sekaligus');
+    if (edits.length === 0 && vouched.size === 0) throw new Error('no changes to save');
+    if (edits.length > 200) throw new Error('too many changes at once');
 
     // One transaction, for the same reason as a single edit: the stock follower writes
     // this document too, and a whole-document rewrite could drop an order it had counted.
@@ -793,15 +793,15 @@ export async function handleWrite(form, ip, user, csrf) {
       }
       return ledger;
     }, emptyLedger());
-    if (written === 0) return { view: 'stock', message: 'Tidak ada nilai yang berubah' };
+    if (written === 0) return { view: 'stock', message: 'No values changed' };
 
     invalidate('ledger');
     invalidate('catalog');
     const channels = await followAndConfirm();
     console.log(`dashboard: ledger_batch ${written} skus - ${channels.text}`);
     return {
-      view: 'stock', ...(channels.ok ? {} : { kind: 'error' }), message: `${written} stok induk disimpan, ${channels.text}`,
-      audit: { menu: 'stock', verb: 'edit', target: `${written} SKU`, summary: `Mengubah stok ledger ${written} SKU: ${changes.slice(0, 3).map((c) => `${c.field} ${c.from ?? '—'}→${c.to}`).join(', ')}${changes.length > 3 ? ', …' : ''}`, changes },
+      view: 'stock', ...(channels.ok ? {} : { kind: 'error' }), message: `${written} master stock saved, ${channels.text}`,
+      audit: { menu: 'stock', verb: 'edit', target: `${written} SKU`, summary: `Changed ledger stock for ${written} SKUs: ${changes.slice(0, 3).map((c) => `${c.field} ${c.from ?? '—'}→${c.to}`).join(', ')}${changes.length > 3 ? ', …' : ''}`, changes },
     };
   }
 
@@ -815,10 +815,10 @@ export async function handleWrite(form, ip, user, csrf) {
       const match = SELECTION.exec(String(value));
       if (match) wanted.push({ channel: match[1], id: match[2] });
     }
-    if (wanted.length === 0) throw new Error('tidak ada pesanan yang dipilih');
+    if (wanted.length === 0) throw new Error('no orders selected');
     // High enough to be no limit in practice - a day's queue is tens, not hundreds - and
     // low enough that a malformed post cannot ask for ten thousand round trips.
-    if (wanted.length > 1000) throw new Error('maksimal 1000 pesanan sekali atur');
+    if (wanted.length > 1000) throw new Error('at most 1000 orders per arrange');
 
     /*
      * Orders are re-read before anything is booked: the form carries ids, never package
@@ -851,9 +851,9 @@ export async function handleWrite(form, ip, user, csrf) {
         channel: w.channel,
         id: w.id,
         status: 'failed',
-        error: readErrors[w.channel] ?? readErrors.all ?? 'pesanan tidak bisa dibaca dari platform',
+        error: readErrors[w.channel] ?? readErrors.all ?? 'order could not be read from the platform',
       }));
-    if (eligible.length === 0) throw new Error('pesanan yang dipilih tidak ditemukan');
+    if (eligible.length === 0) throw new Error('the selected orders were not found');
 
     // What Shopee needs per parcel, read before anything is booked. An instant courier
     // dispatches a driver, and Shopee will not take the order until it is told when -
@@ -890,9 +890,9 @@ export async function handleWrite(form, ip, user, csrf) {
       ...(summary.ok ? {} : { kind: 'error' }),
       message: summary.message,
       audit: {
-        menu: 'process', verb: 'send', target: `${wanted.length} pesanan`,
-        summary: `Mengatur pengiriman ${wanted.length} pesanan: ${summary.message}`,
-        changes: results.map((r) => ({ field: `${r.channel} ${r.id}`, to: { ok: 'diatur pengirimannya', unconfirmed: 'belum terkonfirmasi' }[r.status] ?? 'gagal', note: r.error ?? '' })),
+        menu: 'process', verb: 'send', target: `${wanted.length} orders`,
+        summary: `Arranged shipping for ${wanted.length} orders: ${summary.message}`,
+        changes: results.map((r) => ({ field: `${r.channel} ${r.id}`, to: { ok: 'shipping arranged', unconfirmed: 'not yet confirmed' }[r.status] ?? 'failed', note: r.error ?? '' })),
       },
     };
   }
@@ -901,13 +901,13 @@ export async function handleWrite(form, ip, user, csrf) {
     const op = String(form.get('op') ?? '');
     const channel = String(form.get('channel') ?? '');
     const id = String(form.get('order') ?? '').trim();
-    if (!id || !channel) throw new Error('pesanan tidak lengkap');
+    if (!id || !channel) throw new Error('incomplete order');
 
     // The order is re-read from the platform rather than trusted from the form: a
     // tampered field must not be able to ship someone else's parcel.
     const { orders } = await fetchOrdersByIds([{ channel, id }]);
     const order = orders.find((o) => o.id === id && o.channel === channel);
-    if (!order) throw new Error(`pesanan ${id} tidak ditemukan`);
+    if (!order) throw new Error(`order ${id} not found`);
 
     const result = await runAction({
       action: op,
@@ -921,14 +921,14 @@ export async function handleWrite(form, ip, user, csrf) {
     void warehouseSweep();
     const tracking = String(form.get('tracking') ?? '').trim();
     return {
-      view: 'process', message: `${id} berhasil diproses`,
+      view: 'process', message: `${id} processed`,
       audit: {
         menu: 'process', verb: 'send', target: `${channel} ${id}`,
-        summary: `Memproses pesanan ${id} (${op})${tracking ? ` dengan resi ${tracking}` : ''}`,
+        summary: `Processed order ${id} (${op})${tracking ? ` with waybill ${tracking}` : ''}`,
         changes: [
           { field: 'tindakan', to: op },
-          ...(tracking ? [{ field: 'resi', from: order.tracking || null, to: tracking }] : []),
-          ...(form.get('company') ? [{ field: 'kurir', from: order.carrier || null, to: String(form.get('company')).trim() }] : []),
+          ...(tracking ? [{ field: 'waybill', from: order.tracking || null, to: tracking }] : []),
+          ...(form.get('company') ? [{ field: 'courier', from: order.carrier || null, to: String(form.get('company')).trim() }] : []),
         ],
       },
     };
@@ -937,7 +937,7 @@ export async function handleWrite(form, ip, user, csrf) {
   if (action === 'refresh_order') {
     const channel = String(form.get('channel') ?? '').trim();
     const id = String(form.get('order') ?? '').trim();
-    if (!channel || !id) throw new Error('pesanan tidak lengkap');
+    if (!channel || !id) throw new Error('incomplete order');
 
     const { changes } = await refreshOneOrder({ channel, id });
 
@@ -954,8 +954,8 @@ export async function handleWrite(form, ip, user, csrf) {
 
     const what = changes.map((c) => c.field).join(', ');
     const message = changes.length === 0
-      ? `${id} sudah yang terbaru, tidak ada perubahan`
-      : `${id}: ${changes.length} perubahan (${what})${stale ? ' - label sudah dicetak sebelum ini, perlu cetak ulang' : ''}`;
+      ? `${id} is already up to date, no changes`
+      : `${id}: ${changes.length} changes (${what})${stale ? ' - the label was printed before this, reprint needed' : ''}`;
 
     console.log(`dashboard: refresh_order ${channel}/${id} - ${changes.length} changed`);
     return {
@@ -963,21 +963,21 @@ export async function handleWrite(form, ip, user, csrf) {
       audit: {
         menu: 'orders', verb: 'edit', target: `${channel} ${id}`,
         summary: changes.length === 0
-          ? `Membaca ulang ${id} dari platform, tidak ada perubahan`
-          : `Membaca ulang ${id} dari platform: ${what}`,
+          ? `Re-read ${id} from the platform, no changes`
+          : `Re-read ${id} from the platform: ${what}`,
         changes,
       },
     };
   }
 
   if (action === 'manual_update') {
-    if (!isMekariConfigured()) throw new Error('kredensial Mekari belum diisi');
+    if (!isMekariConfigured()) throw new Error('Mekari credentials are not filled in');
 
     const code = String(form.get('code') ?? '').trim();
     const before = await orderById('manual', code);
-    if (!before) throw new Error(`transaksi ${code} tidak ada di daftar`);
+    if (!before) throw new Error(`transaction ${code} is not in the list`);
     if (!EDITABLE_SOURCES.has(String(before.source ?? '').toUpperCase())) {
-      throw new Error(`${code} adalah kirim ulang, tidak bisa diubah di sini - hapus lalu masukkan ulang`);
+      throw new Error(`${code} is a resend and cannot be edited here - delete it and enter it again`);
     }
 
     const lines = form.getAll('sku').map((sku, index) => ({
@@ -1024,10 +1024,10 @@ export async function handleWrite(form, ip, user, csrf) {
 
     const claimed = Number(form.get('total'));
     if (Number.isFinite(claimed) && claimed !== order.total) {
-      throw new Error(`total di layar (${claimed}) tidak sama dengan hasil hitung ulang (${order.total})`);
+      throw new Error(`the total on screen (${claimed}) does not match the recalculated total (${order.total})`);
     }
     if (process.env.MEKARI_SYNC_LIVE !== '1') {
-      throw new Error(`${code} valid senilai ${order.total}, tapi MEKARI_SYNC_LIVE belum disetel`);
+      throw new Error(`${code} is valid at ${order.total}, but MEKARI_SYNC_LIVE is not set`);
     }
 
     // Jurnal first. If the books refuse the change - a payment has been recorded against
@@ -1051,7 +1051,7 @@ export async function handleWrite(form, ip, user, csrf) {
       editedTimes: Number(before.editedTimes ?? 0) + 1,
     };
     const saved = await saveOrders([edited], { source: 'manual-edit' });
-    if (saved.rejected.length > 0) throw new Error(`faktur sudah diperbarui tapi daftar pesanan menolak: ${saved.rejected[0].error}`);
+    if (saved.rejected.length > 0) throw new Error(`the invoice was updated but the order list rejected it: ${saved.rejected[0].error}`);
     // The shop's count follows the slip now, not at the next sweep.
     if (edited.consignee) void warehouseAfterOrder(edited);
 
@@ -1074,18 +1074,18 @@ export async function handleWrite(form, ip, user, csrf) {
     invalidate('orders');
     invalidate('jurnal');
 
-    const what = changes.map((c) => c.field).join(', ') || 'tidak ada yang berubah';
+    const what = changes.map((c) => c.field).join(', ') || 'nothing changed';
     console.log(`dashboard: manual_update ${code} - ${what}${reprint ? ' (label perlu cetak ulang)' : ''}`);
     return {
       view: 'orders',
-      message: `${code} diubah (${what})${amended.amended ? '' : ' - belum ada faktur di Jurnal untuk diperbarui'}${reprint ? ' - label ditandai perlu cetak ulang' : ''}`,
+      message: `${code} changed (${what})${amended.amended ? '' : ' - no invoice in Jurnal to update yet'}${reprint ? ' - label marked for reprint' : ''}`,
       audit: {
         menu: 'jurnal', verb: 'edit', target: `manual ${code}`,
-        summary: `Mengubah ${code} menjadi Rp${order.total.toLocaleString('id-ID')} - ${what}`,
+        summary: `Changed ${code} to Rp${order.total.toLocaleString('id-ID')} - ${what}`,
         changes: [
           ...changes,
-          ...(amended.amended ? [{ field: 'faktur Jurnal', from: String(amended.transactionNo ?? amended.invoiceId), to: 'diperbarui' }] : []),
-          ...(reprint ? [{ field: 'label', from: 'sudah dicetak', to: 'perlu cetak ulang' }] : []),
+          ...(amended.amended ? [{ field: 'Jurnal invoice', from: String(amended.transactionNo ?? amended.invoiceId), to: 'updated' }] : []),
+          ...(reprint ? [{ field: 'label', from: 'printed', to: 'reprint needed' }] : []),
         ],
       },
     };
@@ -1098,17 +1098,17 @@ export async function handleWrite(form, ip, user, csrf) {
     // If its goods had left the shelf, the Stok page now asks whether they came back.
     const { held } = await holdRefundFor({ channel, id, reason: 'refund' });
     const where = `${out.returned
-      ? `retur penjualan ${out.returnNo ?? ''}${out.existing ? ' (sudah ada di Jurnal)' : ''} dicatat untuk faktur ${out.transactionNo ?? out.invoiceId}${out.paymentRemoved ? ', pembayarannya dihapus' : ''}`.replace('  ', ' ')
-      : out.gone ? 'faktur sudah tidak ada di Jurnal' : 'belum ada faktur di Jurnal'}${held ? ', menunggu konfirmasi barang di Stok' : ''}`;
+      ? `sales return ${out.returnNo ?? ''}${out.existing ? ' (already in Jurnal)' : ''} recorded for invoice ${out.transactionNo ?? out.invoiceId}${out.paymentRemoved ? ', its payment removed' : ''}`.replace('  ', ' ')
+      : out.gone ? 'the invoice is no longer in Jurnal' : 'no invoice in Jurnal yet'}${held ? ', waiting for goods confirmation in Stock' : ''}`;
     console.log(`dashboard: refund_order ${channel} ${id} - ${where}`);
     return {
-      view: 'orders', message: `${id} direfund: hilang dari daftar, ${where}`,
+      view: 'orders', message: `${id} refunded: removed from the list, ${where}`,
       audit: {
         menu: 'orders', verb: 'delete', target: `${channel} ${id}`,
-        summary: `Refund ${channel} ${id} senilai Rp${out.total.toLocaleString('id-ID')} - ${where}`,
+        summary: `Refund ${channel} ${id} worth Rp${out.total.toLocaleString('id-ID')} - ${where}`,
         changes: [
-          { field: 'status', from: 'aktif', to: 'refund' },
-          ...(out.returned ? [{ field: 'retur penjualan Jurnal', from: null, to: String(out.returnNo ?? out.transactionNo ?? out.invoiceId) }] : []),
+          { field: 'status', from: 'active', to: 'refund' },
+          ...(out.returned ? [{ field: 'Jurnal sales return', from: null, to: String(out.returnNo ?? out.transactionNo ?? out.invoiceId) }] : []),
         ],
       },
     };
@@ -1127,10 +1127,10 @@ export async function handleWrite(form, ip, user, csrf) {
     const sku = String(form.get('sku') ?? '').trim().slice(0, 80);
     const qty = add ? Number(form.get('qty')) : 0;
     const token = String(form.get('token') ?? '').slice(0, 64);
-    if (!/^[a-z_]{2,20}$/.test(channel) || !id) throw new Error('pesanan tidak dikenal');
-    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('formulir kedaluwarsa, muat ulang halaman');
+    if (!/^[a-z_]{2,20}$/.test(channel) || !id) throw new Error('unknown order');
+    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('form expired, reload the page');
     const product = findProduct(sku);
-    if (!product) throw new Error(add ? 'pilih produk yang dijadikan hadiah' : `produk ${sku || '(kosong)'} tidak dikenal`);
+    if (!product) throw new Error(add ? 'select the product to give as a gift' : `unknown product ${sku || '(empty)'}`);
     const name = [product.name, product.variant].filter(Boolean).join(' ');
     // Comes back to the same popup, so the operator sees the gift where they added it.
     const params = new URLSearchParams(String(form.get('back') ?? '').replace(/^\?/, '').slice(0, 400));
@@ -1148,25 +1148,25 @@ export async function handleWrite(form, ip, user, csrf) {
     if (!verdict.ok) throw new Error(`${id}: ${verdict.text}`);
     const before = (order.gifts ?? []).find((g) => g.sku === product.sku)?.qty ?? 0;
     const out = await saveGift({ order, sku: product.sku, qty, mode: add ? 'add' : 'remove', by: user.name || user.email, token }, { warehouse, openOrders: open.orders ?? [] });
-    if (out.duplicate) return { view: 'orders', back, message: `${id}: hadiah sudah tercatat, tidak dicatat dua kali` };
+    if (out.duplicate) return { view: 'orders', back, message: `${id}: gift already recorded, not recorded twice` };
     const after = add ? out.line.qty : 0;
     console.log(`dashboard: ${action} ${channel} ${id} ${product.sku} ${before} -> ${after}`);
     return {
       view: 'orders', back,
       message: add
-        ? `Hadiah ${qty}× ${name} ditambahkan ke ${id}${out.left !== null ? ` - stok tersedia tinggal ${out.left}` : ''}`
-        : `Hadiah ${name} dilepas dari ${id} - stoknya kembali tersedia`,
+        ? `Gift ${qty}× ${name} added to ${id}${out.left !== null ? ` - ${out.left} left in stock` : ''}`
+        : `Gift ${name} removed from ${id} - its stock is available again`,
       audit: {
         menu: 'orders', verb: add ? 'add' : 'delete', target: `${channel} ${id}`,
-        summary: add ? `Hadiah ${qty}× ${name} untuk ${channel} ${id} (total ${after})` : `Hadiah ${name} dilepas dari ${channel} ${id}`,
-        changes: [{ field: `hadiah ${product.sku}`, from: before, to: after }],
+        summary: add ? `Gift ${qty}× ${name} for ${channel} ${id} (total ${after})` : `Gift ${name} removed from ${channel} ${id}`,
+        changes: [{ field: `gift ${product.sku}`, from: before, to: after }],
       },
     };
   }
 
   if (action === 'discard_manual') {
     const id = String(form.get('order') ?? '').trim();
-    if (!id) throw new Error('tidak ada transaksi yang disebut');
+    if (!id) throw new Error('no transaction named');
 
     const out = await discardManual(id);
     const { held } = await holdRefundFor({ channel: 'manual', id, reason: 'deleted' });
@@ -1175,22 +1175,22 @@ export async function handleWrite(form, ip, user, csrf) {
 
     const where = [
       out.wasInvoiced
-        ? (out.gone ? `faktur ${out.transactionNo ?? out.invoiceId} dihapus di Jurnal` : `Jurnal tidak menolak hapus faktur ${out.transactionNo ?? out.invoiceId}, tapi belum terkonfirmasi hilang`)
-        : 'belum pernah masuk Jurnal',
-      out.removedFromList ? 'baris pesanan dihapus' : 'tidak ada baris pesanan untuk dihapus',
-      ...(held ? ['menunggu konfirmasi barang di Stok'] : []),
-      ...(restocked.length ? ['barang kembali ke stok toko consignment'] : []),
+        ? (out.gone ? `invoice ${out.transactionNo ?? out.invoiceId} deleted in Jurnal` : `Jurnal did not refuse to delete invoice ${out.transactionNo ?? out.invoiceId}, but it is not yet confirmed gone`)
+        : 'never entered Jurnal',
+      out.removedFromList ? 'order row deleted' : 'no order row to delete',
+      ...(held ? ['waiting for goods confirmation in Stock'] : []),
+      ...(restocked.length ? ['goods back in the consignment shop stock'] : []),
     ].join(', ');
 
     console.log(`dashboard: discard_manual ${id} - ${where}`);
     return {
-      view: 'orders', ...(out.wasInvoiced && !out.gone ? { kind: 'error' } : {}), message: `${id} dihapus (${where})`,
+      view: 'orders', ...(out.wasInvoiced && !out.gone ? { kind: 'error' } : {}), message: `${id} deleted (${where})`,
       audit: {
         menu: 'jurnal', verb: 'delete', target: `manual ${id}`,
-        summary: `Menghapus transaksi manual ${id} senilai Rp${out.total.toLocaleString('id-ID')} - ${where}`,
+        summary: `Deleted manual transaction ${id} worth Rp${out.total.toLocaleString('id-ID')} - ${where}`,
         changes: [
-          { field: 'nilai', from: String(out.total), to: null },
-          ...(out.wasInvoiced ? [{ field: 'faktur Jurnal', from: String(out.transactionNo ?? out.invoiceId), to: null }] : []),
+          { field: 'amount', from: String(out.total), to: null },
+          ...(out.wasInvoiced ? [{ field: 'Jurnal invoice', from: String(out.transactionNo ?? out.invoiceId), to: null }] : []),
         ],
       },
     };
@@ -1207,18 +1207,18 @@ export async function handleWrite(form, ip, user, csrf) {
     // One row's button takes back that row only, whatever else is ticked.
     const one = form.get('unassign');
     const keys = (one ? [one] : form.getAll('order')).map(String).filter((value) => LABEL_SELECTION.test(value));
-    if (keys.length === 0) throw new Error('tidak ada pesanan yang dipilih');
-    if (keys.length > 200) throw new Error('terlalu banyak sekaligus');
+    if (keys.length === 0) throw new Error('no orders selected');
+    if (keys.length > 200) throw new Error('too many at once');
     if (action === 'label_unassign') {
       await unassignLabels(keys);
       return {
-        view: 'labels', message: `${keys.length} pesanan dilepas dari packer`,
-        audit: { menu: 'labels', verb: 'edit', target: `${keys.length} pesanan`, summary: `Melepas ${keys.length} pesanan dari packer`, changes: keys.map((key) => ({ field: key, to: 'tanpa packer' })) },
+        view: 'labels', message: `${keys.length} orders released from the packer`,
+        audit: { menu: 'labels', verb: 'edit', target: `${keys.length} orders`, summary: `Released ${keys.length} orders from the packer`, changes: keys.map((key) => ({ field: key, to: 'no packer' })) },
       };
     }
     const email = String(form.get('packer') ?? '').trim().toLowerCase();
     const packer = (await listUsers()).find((u) => u.email === email && u.role === 'packer' && u.status === 'active');
-    if (!packer) throw new Error('packer tidak ditemukan atau tidak aktif');
+    if (!packer) throw new Error('packer not found or not active');
     /*
      * Nothing on the shelf to pack: not handed out (src/shelf-gate.js, as printing). The
      * shelf is shared out in turn - parcels already handed out keep their goods, and the
@@ -1228,16 +1228,16 @@ export async function handleWrite(form, ip, user, csrf) {
     const short = await shelfShortages(keys, { handingOut: true });
     const refused = new Set(short.map((x) => x.key));
     const handed = keys.filter((key) => !refused.has(key));
-    if (!handed.length) throw new Error(`tidak bisa ditugaskan - ${shortRefusal(short)}`);
+    if (!handed.length) throw new Error(`cannot be assigned - ${shortRefusal(short)}`);
     await assignLabels(handed, packer, user);
     const who = packer.name || packer.email;
     console.log(`dashboard: label_assign ${handed.length} pesanan -> ${packer.email} oleh ${user.email}${short.length ? ` (${short.length} ditahan, stok di rak kurang)` : ''}`);
     return {
       view: 'labels',
       message: short.length
-        ? `${handed.length} pesanan ditugaskan ke ${who}. ${short.length} tidak ditugaskan karena stok di rak tidak cukup - ${shortRefusal(short)}`
-        : `${handed.length} pesanan ditugaskan ke ${who}`,
-      audit: { menu: 'labels', verb: 'edit', target: `${handed.length} pesanan`, summary: `Menugaskan ${handed.length} label ke ${who}${short.length ? ` (${short.length} ditahan: stok di rak kurang)` : ''}`, changes: handed.map((key) => ({ field: key, to: who })) },
+        ? `${handed.length} orders assigned to ${who}. ${short.length} not assigned because there is not enough stock on the rack - ${shortRefusal(short)}`
+        : `${handed.length} orders assigned to ${who}`,
+      audit: { menu: 'labels', verb: 'edit', target: `${handed.length} orders`, summary: `Assigned ${handed.length} labels to ${who}${short.length ? ` (${short.length} held: not enough stock on the rack)` : ''}`, changes: handed.map((key) => ({ field: key, to: who })) },
     };
   }
 
@@ -1247,8 +1247,8 @@ export async function handleWrite(form, ip, user, csrf) {
     // label forever. Stored exactly as the print path stores it, channel and all.
     const LABEL_SELECTION = /^(tokopedia|tiktok_shop|shopee|shopify|manual):([A-Za-z0-9_#-]{1,64})$/;
     const keys = form.getAll('order').map(String).filter((value) => LABEL_SELECTION.test(value));
-    if (keys.length === 0) throw new Error('tidak ada pesanan yang dipilih');
-    if (keys.length > 200) throw new Error('terlalu banyak sekaligus');
+    if (keys.length === 0) throw new Error('no orders selected');
+    if (keys.length > 200) throw new Error('too many at once');
     // The same rule as printing: a parcel handed to a packer is theirs to finish.
     const { held } = splitPrintable(await loadAssignments(), keys, user);
     if (held.length) throw new Error(heldText(held, user));
@@ -1257,10 +1257,10 @@ export async function handleWrite(form, ip, user, csrf) {
     void warehouseSweep();
     console.log(`dashboard: label_printed ${keys.length} pesanan ditandai tanpa dicetak`);
     return {
-      view: 'labels', message: `${keys.length} pesanan ditandai sudah dicetak`,
+      view: 'labels', message: `${keys.length} orders marked as printed`,
       audit: {
-        menu: 'labels', verb: 'edit', target: `${keys.length} pesanan`,
-        summary: `Menandai ${keys.length} label sebagai sudah dicetak tanpa mencetak`,
+        menu: 'labels', verb: 'edit', target: `${keys.length} orders`,
+        summary: `Marked ${keys.length} labels as printed without printing`,
         changes: keys.map((key) => ({ field: key, to: 'sudah dicetak' })),
       },
     };
@@ -1269,8 +1269,8 @@ export async function handleWrite(form, ip, user, csrf) {
   if (action === 'price') {
     const sku = String(form.get('sku') ?? '').trim();
     const price = Number(form.get('price'));
-    if (!sku) throw new Error('SKU kosong');
-    if (!Number.isInteger(price) || price <= 0) throw new Error('harga harus bilangan bulat positif');
+    if (!sku) throw new Error('SKU is empty');
+    if (!Number.isInteger(price) || price <= 0) throw new Error('price must be a positive whole number');
 
     // The channels named on the form, and nothing else. There used to be a fallback to
     // both marketplaces when none was named; a request naming only Shopify was filtered to
@@ -1278,7 +1278,7 @@ export async function handleWrite(form, ip, user, csrf) {
     // A write that names no channel it may touch is refused.
     const picked = form.getAll('channel').map(String).filter((c) => Object.hasOwn(LISTING_CHANNELS, c) && isManaged(c));
     if (picked.length === 0) {
-      throw new Error(form.getAll('channel').some((c) => String(c) === 'shopify') ? UNMANAGED_MESSAGE : 'pilih minimal satu kanal');
+      throw new Error(form.getAll('channel').some((c) => String(c) === 'shopify') ? UNMANAGED_MESSAGE : 'select at least one channel');
     }
     const catalog = await readCatalog();
     const written = await applyPrice({ catalog, sku, price, channels: picked });
@@ -1292,12 +1292,12 @@ export async function handleWrite(form, ip, user, csrf) {
       view: 'products',
       ...(failed.length ? { kind: 'error' } : {}),
       message: failed.length
-        ? `Harga ${sku}: ${ok} terkonfirmasi, ${failed.length} tidak - ${failed[0].error}`
-        : `Harga ${sku} disetel ke ${price} di ${ok} listing`,
+        ? `Price ${sku}: ${ok} confirmed, ${failed.length} not - ${failed[0].error}`
+        : `Price ${sku} set to ${price} on ${ok} listings`,
       audit: {
         menu: 'products', verb: 'edit', target: sku,
-        summary: `Mengubah harga ${sku} menjadi Rp${price.toLocaleString('id-ID')} di ${ok} listing${failed.length ? `, ${failed.length} gagal` : ''}`,
-        changes: results.map((r) => ({ field: `harga @ ${CHANNEL_LABEL[r.channel] ?? r.channel}`, from: r.from, to: r.to, note: r.status !== 'ok' ? r.error : '' })),
+        summary: `Changed price ${sku} to Rp${price.toLocaleString('id-ID')} on ${ok} listings${failed.length ? `, ${failed.length} failed` : ''}`,
+        changes: results.map((r) => ({ field: `price @ ${CHANNEL_LABEL[r.channel] ?? r.channel}`, from: r.from, to: r.to, note: r.status !== 'ok' ? r.error : '' })),
       },
     };
   }
@@ -1313,8 +1313,8 @@ export async function handleWrite(form, ip, user, csrf) {
   if (action === 'listing_edit') {
     const sku = String(form.get('sku') ?? '').trim();
     const picked = form.getAll('channel').map(String).filter((c) => Object.hasOwn(LISTING_CHANNELS, c) && isManaged(c));
-    if (!sku) throw new Error('SKU kosong');
-    if (picked.length === 0) throw new Error(form.getAll('channel').some((c) => String(c) === 'shopify') ? UNMANAGED_MESSAGE : 'pilih minimal satu kanal');
+    if (!sku) throw new Error('SKU is empty');
+    if (picked.length === 0) throw new Error(form.getAll('channel').some((c) => String(c) === 'shopify') ? UNMANAGED_MESSAGE : 'select at least one channel');
 
     let before = {};
     try { before = JSON.parse(String(form.get('before') ?? '{}')); } catch { before = {}; }
@@ -1326,23 +1326,23 @@ export async function handleWrite(form, ip, user, csrf) {
     });
 
     const files = form.getAll('images').filter((f) => f && typeof f === 'object' && f.size > 0);
-    if (files.length > 9) throw new Error('maksimal 9 foto');
+    if (files.length > 9) throw new Error('at most 9 photos');
     const images = [];
     for (const f of files) {
-      if (!/^image\/(jpeg|png)$/i.test(f.type)) throw new Error(`${f.name}: hanya JPG atau PNG`);
-      if (f.size > 10 * 1024 * 1024) throw new Error(`${f.name}: lebih dari 10 MB`);
+      if (!/^image\/(jpeg|png)$/i.test(f.type)) throw new Error(`${f.name}: JPG or PNG only`);
+      if (f.size > 10 * 1024 * 1024) throw new Error(`${f.name}: larger than 10 MB`);
       images.push({ buffer: Buffer.from(await f.arrayBuffer()), name: f.name, type: f.type });
     }
-    if (Object.keys(patch).length === 0 && images.length === 0) throw new Error('tidak ada yang diubah');
+    if (Object.keys(patch).length === 0 && images.length === 0) throw new Error('nothing changed');
 
     const catalog = withDrafts(await readCatalog(), sku);
     const entry = catalog.skus.find((e) => e.sku === sku);
-    if (!entry) throw new Error(`${sku} tidak ada di katalog`);
+    if (!entry) throw new Error(`${sku} is not in the catalogue`);
 
     const results = [];
     for (const channel of picked) {
       const rows = entry[channel]?.rows ?? [];
-      if (rows.length === 0) { results.push({ channel, status: 'skipped', error: 'tidak tayang di kanal ini' }); continue; }
+      if (rows.length === 0) { results.push({ channel, status: 'skipped', error: 'not live on this channel' }); continue; }
       // One write per listing, not per row: the variants of one listing share its title.
       // Shopify is the exception for weight, which belongs to the variant - so there each
       // row is its own write.
@@ -1363,21 +1363,21 @@ export async function handleWrite(form, ip, user, csrf) {
     invalidate('listing:');
     const ok = results.filter((r) => r.status === 'ok').length;
     const failed = results.filter((r) => r.status === 'failed' || r.status === 'unconfirmed');
-    const fields = [...Object.keys(patch), ...(images.length ? [`${images.length} foto`] : [])];
+    const fields = [...Object.keys(patch), ...(images.length ? [`${images.length} photos`] : [])];
     console.log(`dashboard: listing_edit ${sku} [${picked.join(',')}] ${fields.join(',')} - ${ok} ok, ${failed.length} gagal`);
     return {
       view: 'products',
       kind: failed.length ? 'error' : 'ok',
       message: failed.length
-        ? `${sku}: ${ok} listing terkonfirmasi, ${failed.length} tidak - ${LISTING_CHANNELS[failed[0].channel].label}: ${failed[0].error}`
-        : `${sku}: ${fields.join(', ')} diperbarui di ${ok} listing`,
+        ? `${sku}: ${ok} listings confirmed, ${failed.length} not - ${LISTING_CHANNELS[failed[0].channel].label}: ${failed[0].error}`
+        : `${sku}: ${fields.join(', ')} updated on ${ok} listings`,
       audit: {
         menu: 'products', verb: 'edit', target: sku,
         status: failed.length ? 'failed' : 'ok',
-        summary: `Mengubah listing ${sku} (${fields.join(', ')}) di ${picked.map((c) => LISTING_CHANNELS[c].label).join(', ')}`,
+        summary: `Changed listing ${sku} (${fields.join(', ')}) on ${picked.map((c) => LISTING_CHANNELS[c].label).join(', ')}`,
         changes: [
           ...Object.entries(patch).map(([field, to]) => ({ field, from: field === 'dims' ? JSON.stringify(before.dims ?? null) : before[field] ?? null, to: typeof to === 'object' ? JSON.stringify(to) : to })),
-          ...(images.length ? [{ field: 'foto', to: images.map((i) => i.name).join(', ') }] : []),
+          ...(images.length ? [{ field: 'photos', to: images.map((i) => i.name).join(', ') }] : []),
           ...results.filter((r) => r.status !== 'ok').map((r) => ({ field: LISTING_CHANNELS[r.channel].label, to: r.status, note: r.error })),
         ],
       },
@@ -1393,21 +1393,21 @@ export async function handleWrite(form, ip, user, csrf) {
     const sku = String(form.get('sku') ?? '').trim();
     const channel = String(form.get('channel') ?? '');
     const active = String(form.get('active') ?? '') === '1';
-    if (!sku || !Object.hasOwn(LISTING_CHANNELS, channel)) throw new Error('SKU atau kanal tidak valid');
+    if (!sku || !Object.hasOwn(LISTING_CHANNELS, channel)) throw new Error('invalid SKU or channel');
     if (!isManaged(channel)) throw new Error(UNMANAGED_MESSAGE);
     const catalog = await readCatalog();
     const entry = catalog.skus.find((e) => e.sku === sku);
-    if (!entry) throw new Error(`${sku} tidak ada di katalog`);
+    if (!entry) throw new Error(`${sku} is not in the catalogue`);
     // Off acts on the live listings; on acts on the ones switched off - never on a TikTok
     // listing that was deleted, which cannot come back.
     // And only when nothing is live there: a channel already selling the SKU may still hold
     // an old switched-off duplicate (TikTok's Discovery Pack does), and "on" must not bring
     // that back beside the live one.
-    if (active && (entry[channel]?.rows?.length ?? 0) > 0) throw new Error(`${sku} sudah aktif di ${LISTING_CHANNELS[channel].label}`);
+    if (active && (entry[channel]?.rows?.length ?? 0) > 0) throw new Error(`${sku} is already active on ${LISTING_CHANNELS[channel].label}`);
     const rows = active
       ? (entry[`${channel}_ignored`] ?? entry[channel]?.ignored ?? []).filter((r) => r.status !== 'DELETED')
       : entry[channel]?.rows ?? [];
-    if (rows.length === 0) throw new Error(`${sku} tidak punya listing ${active ? 'nonaktif' : 'aktif'} di ${LISTING_CHANNELS[channel].label}`);
+    if (rows.length === 0) throw new Error(`${sku} has no ${active ? 'inactive' : 'active'} listing on ${LISTING_CHANNELS[channel].label}`);
     const seen = new Set();
     let done = 0;
     const doubts = [];
@@ -1427,13 +1427,13 @@ export async function handleWrite(form, ip, user, csrf) {
       view: 'products',
       ...(doubts.length ? { kind: 'error' } : {}),
       message: doubts.length
-        ? `${sku} di ${LISTING_CHANNELS[channel].label}: ${done} listing terkonfirmasi, ${doubts.length} tidak - ${doubts[0]}`
-        : `${sku} ${active ? 'ditayangkan' : 'dinonaktifkan'} di ${LISTING_CHANNELS[channel].label} (${done} listing)`,
-      celebrate: active && !doubts.length ? 'Ditayangkan' : null,
+        ? `${sku} on ${LISTING_CHANNELS[channel].label}: ${done} listings confirmed, ${doubts.length} not - ${doubts[0]}`
+        : `${sku} ${active ? 'made live' : 'deactivated'} on ${LISTING_CHANNELS[channel].label} (${done} listings)`,
+      celebrate: active && !doubts.length ? 'Made live' : null,
       audit: {
         menu: 'products', verb: 'edit', target: sku,
-        summary: `${active ? 'Mengaktifkan' : 'Menonaktifkan'} ${sku} di ${LISTING_CHANNELS[channel].label}`,
-        changes: [{ field: `status @ ${LISTING_CHANNELS[channel].label}`, to: active ? 'aktif' : 'nonaktif' }],
+        summary: `${active ? 'Activated' : 'Deactivated'} ${sku} on ${LISTING_CHANNELS[channel].label}`,
+        changes: [{ field: `status @ ${LISTING_CHANNELS[channel].label}`, to: active ? 'active' : 'inactive' }],
       },
     };
   }
@@ -1461,21 +1461,21 @@ export async function handleWrite(form, ip, user, csrf) {
   if (action === 'wh_recipe') {
     const sku = String(form.get('sku') ?? '').trim();
     const product = findProduct(sku);
-    if (!product) throw new Error(`produk ${sku || '(kosong)'} tidak dikenal`);
+    if (!product) throw new Error(`unknown product ${sku || '(empty)'}`);
     const reset = form.get('reset') === '1';
     const remove = form.get('remove') === '1';
     const codes = form.getAll('code').map((c) => String(c).trim());
     const qtys = form.getAll('qty').map((q) => Number(q));
     const parts = reset || remove ? null : codes.map((code, i) => ({ code, qty: qtys[i] })).filter((p) => p.code);
-    const fmtRecipe = (r) => (r ? Object.entries(r).map(([c, n]) => `${n > 1 ? `${n}× ` : ''}${c}`).join(' + ') : 'tanpa isi');
+    const fmtRecipe = (r) => (r ? Object.entries(r).map(([c, n]) => `${n > 1 ? `${n}× ` : ''}${c}`).join(' + ') : 'no contents');
     const before = (await loadWarehouse()).recipes?.[product.sku] ?? null;
     const { recipe, changed } = await saveRecipe({ sku: product.sku, parts, remove, by: user.name || user.email });
     const name = `${product.name}${product.variant ? ` ${product.variant}` : ''}`;
-    if (!changed) return { view: 'stock', message: `${name}: isinya sudah begitu, tidak ada yang berubah` };
+    if (!changed) return { view: 'stock', message: `${name}: contents already like that, nothing changed` };
     return {
       view: 'stock',
-      message: remove ? `${name}: isi dihapus - tidak lagi mengurangi stok gudang` : `${name}: ${reset ? 'kembali ke isi bawaan' : 'isi disimpan'} - ${fmtRecipe(recipe)}`,
-      audit: { menu: 'stock', verb: 'edit', target: product.sku, summary: `Isi produk ${name}: ${remove ? 'dihapus' : `${fmtRecipe(recipe)}${reset ? ' (bawaan)' : ''}`}`, changes: [{ field: 'isi', from: before ? fmtRecipe(before) : 'bawaan', to: fmtRecipe(recipe) }] },
+      message: remove ? `${name}: contents removed - no longer deducts warehouse stock` : `${name}: ${reset ? 'back to default contents' : 'contents saved'} - ${fmtRecipe(recipe)}`,
+      audit: { menu: 'stock', verb: 'edit', target: product.sku, summary: `Product contents ${name}: ${remove ? 'removed' : `${fmtRecipe(recipe)}${reset ? ' (default)' : ''}`}`, changes: [{ field: 'contents', from: before ? fmtRecipe(before) : 'default', to: fmtRecipe(recipe) }] },
     };
   }
 
@@ -1483,21 +1483,21 @@ export async function handleWrite(form, ip, user, csrf) {
     const key = String(form.get('key') ?? '').trim().slice(0, 100);
     const decision = String(form.get('decision') ?? '');
     const token = String(form.get('token') ?? '').slice(0, 64);
-    if (!/^[a-z_]+\|[A-Za-z0-9_#-]{1,64}$/.test(key)) throw new Error('refund tidak dikenal');
-    if (decision !== 'back' && decision !== 'gone') throw new Error('pilih barang kembali atau tidak');
-    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('formulir kedaluwarsa, muat ulang halaman');
+    if (!/^[a-z_]+\|[A-Za-z0-9_#-]{1,64}$/.test(key)) throw new Error('unknown refund');
+    if (decision !== 'back' && decision !== 'gone') throw new Error('choose whether the goods came back or not');
+    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('form expired, reload the page');
     const back = decision === 'back';
     const { records, duplicate } = await decideRefund({ key, back, by: user.name || user.email, token });
     const label = key.replace('|', ' ');
-    if (duplicate) return { view: 'stock', message: `${label}: sudah diputuskan, tidak dicatat dua kali` };
+    if (duplicate) return { view: 'stock', message: `${label}: already decided, not recorded twice` };
     const list = records.map((r) => `${r.code} +${r.delta}`).join(', ');
     return {
       view: 'stock',
-      message: back ? `${label}: barang kembali ke rak${list ? ` (${list})` : ''}` : `${label}: barang tidak kembali, stok tidak berubah`,
+      message: back ? `${label}: goods back on the rack${list ? ` (${list})` : ''}` : `${label}: goods did not come back, stock unchanged`,
       audit: {
         menu: 'stock', verb: 'edit', target: label,
-        summary: `Refund ${label}: ${back ? `barang kembali ke rak${list ? ` - ${list}` : ''}` : 'barang tidak kembali'}`,
-        changes: back ? records.map((r) => ({ field: r.code, from: r.after - r.delta, to: r.after })) : [{ field: 'barang', from: 'menunggu', to: 'tidak kembali' }],
+        summary: `Refund ${label}: ${back ? `goods back on the rack${list ? ` - ${list}` : ''}` : 'goods did not come back'}`,
+        changes: back ? records.map((r) => ({ field: r.code, from: r.after - r.delta, to: r.after })) : [{ field: 'goods', from: 'waiting', to: 'did not come back' }],
       },
     };
   }
@@ -1508,15 +1508,15 @@ export async function handleWrite(form, ip, user, csrf) {
     const qty = Number(form.get('qty'));
     const note = String(form.get('note') ?? '').trim();
     const token = String(form.get('token') ?? '').slice(0, 64);
-    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('formulir kedaluwarsa, muat ulang halaman');
+    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('form expired, reload the page');
     const { record, duplicate } = await recordMove({ code, kind, qty, note, by: user.name || user.email, token });
-    const label = { in: 'masuk', out: 'keluar', count: 'opname' }[kind];
-    if (duplicate) return { view: 'stock', message: `${code}: sudah tercatat, tidak dicatat dua kali` };
-    if (!record) return { view: 'stock', message: `${code}: jumlah di rak sudah ${qty}, tidak ada yang berubah` };
+    const label = { in: 'in', out: 'out', count: 'count' }[kind];
+    if (duplicate) return { view: 'stock', message: `${code}: already recorded, not recorded twice` };
+    if (!record) return { view: 'stock', message: `${code}: the rack count is already ${qty}, nothing changed` };
     return {
       view: 'stock',
       message: `${code} ${label} ${record.delta > 0 ? '+' : ''}${record.delta} → ${record.after}`,
-      audit: { menu: 'stock', verb: 'edit', target: code, summary: `Gudang ${code}: ${label} ${record.delta > 0 ? '+' : ''}${record.delta} (sekarang ${record.after})${note ? ` - ${note}` : ''}`, changes: [{ field: code, from: record.after - record.delta, to: record.after, note }] },
+      audit: { menu: 'stock', verb: 'edit', target: code, summary: `Warehouse ${code}: ${label} ${record.delta > 0 ? '+' : ''}${record.delta} (now ${record.after})${note ? ` - ${note}` : ''}`, changes: [{ field: code, from: record.after - record.delta, to: record.after, note }] },
     };
   }
 
@@ -1524,7 +1524,7 @@ export async function handleWrite(form, ip, user, csrf) {
     const resendId = String(form.get('resend') ?? '').trim();
     const [resend] = await ordersByIds([{ channel: 'manual', id: resendId }]);
     // Which order this corrects is read from the resend, never taken from the form.
-    if (!resend?.resendFor?.id) throw new Error(`${resendId} bukan kirim ulang`);
+    if (!resend?.resendFor?.id) throw new Error(`${resendId} is not a resend`);
     const lines = (code, qty) => form.getAll(code).map((c, i) => ({ code: String(c), qty: Number(form.getAll(qty)[i]) }));
     const { records, duplicate } = await recordSwap({
       key: `${resend.resendFor.channel}|${resend.resendFor.id}`,
@@ -1533,13 +1533,13 @@ export async function handleWrite(form, ip, user, csrf) {
       out: lines('ocode', 'oqty'),
       by: user.name || user.email,
     });
-    if (duplicate) return { view: 'orders', back: '?view=orders', message: `Stok ${resendId} sudah disesuaikan, tidak dicatat dua kali` };
+    if (duplicate) return { view: 'orders', back: '?view=orders', message: `Stock ${resendId} already adjusted, not recorded twice` };
     const list = records.map((r) => `${r.code} ${r.delta > 0 ? '+' : ''}${r.delta} → ${r.after}`).join(', ');
     return {
       view: 'orders',
       back: '?view=orders',
-      message: `Stok disesuaikan: ${list}`,
-      audit: { menu: 'stock', verb: 'edit', target: resendId, summary: `Gudang kirim ulang ${resendId}: ${list}` },
+      message: `Stock adjusted: ${list}`,
+      audit: { menu: 'stock', verb: 'edit', target: resendId, summary: `Warehouse resend ${resendId}: ${list}` },
     };
   }
 
@@ -1548,7 +1548,7 @@ export async function handleWrite(form, ip, user, csrf) {
     const back = '?view=stock&tab=consignment';
     const by = user.name || user.email;
     const token = String(form.get('token') ?? '').slice(0, 64);
-    const fresh = () => { if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('formulir kedaluwarsa, muat ulang halaman'); };
+    const fresh = () => { if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('form expired, reload the page'); };
     const store = String(form.get('store') ?? '').trim().slice(0, 80);
     const shopName = async () => openConsign(await loadWarehouse()).stores[store]?.name ?? store;
     if (action === 'cs_send') {
@@ -1558,12 +1558,12 @@ export async function handleWrite(form, ip, user, csrf) {
       const lines = codes.map((code, i) => ({ code, qty: qtys[i] })).filter((l) => l.code);
       const note = String(form.get('note') ?? '').trim();
       const { records, duplicate } = await recordConsignSend({ store, lines, note, by, token });
-      if (duplicate) return { view: 'stock', back, message: 'Kiriman ini sudah tercatat, tidak dicatat dua kali' };
+      if (duplicate) return { view: 'stock', back, message: 'This shipment is already recorded, not recorded twice' };
       const name = await shopName();
       const list = records.map((r) => `${r.code} +${r.delta}`).join(', ');
       return {
-        view: 'stock', back, message: `Dikirim ke ${name}: ${list}`,
-        audit: { menu: 'stock', verb: 'edit', target: name, summary: `Kirim ke consignment ${name}: ${list}${note ? ` - ${note}` : ''}`, changes: records.map((r) => ({ field: `${name} ${r.code}`, from: r.after - r.delta, to: r.after, note })) },
+        view: 'stock', back, message: `Sent to ${name}: ${list}`,
+        audit: { menu: 'stock', verb: 'edit', target: name, summary: `Sent to consignment ${name}: ${list}${note ? ` - ${note}` : ''}`, changes: records.map((r) => ({ field: `${name} ${r.code}`, from: r.after - r.delta, to: r.after, note })) },
       };
     }
     if (action === 'cs_move') {
@@ -1574,12 +1574,12 @@ export async function handleWrite(form, ip, user, csrf) {
       const note = String(form.get('note') ?? '').trim();
       const { record, duplicate } = await recordConsignMove({ store, code, kind, qty, note, by, token });
       const name = await shopName();
-      if (duplicate) return { view: 'stock', back, message: `${name}: sudah tercatat, tidak dicatat dua kali` };
-      if (!record) return { view: 'stock', back, message: `${name}: ${code} sudah ${qty}, tidak ada yang berubah` };
+      if (duplicate) return { view: 'stock', back, message: `${name}: already recorded, not recorded twice` };
+      if (!record) return { view: 'stock', back, message: `${name}: ${code} is already ${qty}, nothing changed` };
       const label = CONSIGN_KINDS[kind];
       return {
         view: 'stock', back, message: `${name} · ${code} ${label} ${record.delta > 0 ? '+' : ''}${record.delta} → ${record.after}`,
-        audit: { menu: 'stock', verb: 'edit', target: name, summary: `Consignment ${name} ${code}: ${label} ${record.delta > 0 ? '+' : ''}${record.delta} (sekarang ${record.after})${note ? ` - ${note}` : ''}`, changes: [{ field: `${name} ${code}`, from: record.after - record.delta, to: record.after, note }] },
+        audit: { menu: 'stock', verb: 'edit', target: name, summary: `Consignment ${name} ${code}: ${label} ${record.delta > 0 ? '+' : ''}${record.delta} (now ${record.after})${note ? ` - ${note}` : ''}`, changes: [{ field: `${name} ${code}`, from: record.after - record.delta, to: record.after, note }] },
       };
     }
     const remove = form.get('remove') === '1';
@@ -1588,13 +1588,13 @@ export async function handleWrite(form, ip, user, csrf) {
       id: store, remove, name: form.get('name'), phone: form.get('phone'), address: form.get('address'),
     });
     if (remove) {
-      return { view: 'stock', back, message: `${before?.name ?? store} dihapus dari daftar consignment`, audit: { menu: 'stock', verb: 'delete', target: before?.name ?? store, summary: `Menghapus toko consignment ${before?.name ?? store}` } };
+      return { view: 'stock', back, message: `${before?.name ?? store} removed from the consignment list`, audit: { menu: 'stock', verb: 'delete', target: before?.name ?? store, summary: `Deleted consignment shop ${before?.name ?? store}` } };
     }
     return {
-      view: 'stock', back, message: `${saved.name} ${created ? 'ditambahkan' : 'disimpan'}`,
+      view: 'stock', back, message: `${saved.name} ${created ? 'added' : 'saved'}`,
       audit: {
         menu: 'stock', verb: created ? 'add' : 'edit', target: saved.name,
-        summary: `${created ? 'Menambah' : 'Mengubah'} toko consignment ${saved.name}`,
+        summary: `${created ? 'Added' : 'Changed'} consignment shop ${saved.name}`,
         changes: ['name', 'phone', 'address'].filter((f) => (before?.[f] ?? '') !== (saved[f] ?? '')).map((f) => ({ field: f, from: before?.[f] ?? '', to: saved[f] ?? '' })),
       },
     };
@@ -1606,21 +1606,21 @@ export async function handleWrite(form, ip, user, csrf) {
     const lines = codes.map((code, i) => ({ code, qty: qtys[i] })).filter((l) => l.code);
     const note = String(form.get('note') ?? '').trim();
     const token = String(form.get('token') ?? '').slice(0, 64);
-    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('formulir kedaluwarsa, muat ulang halaman');
+    if (!/^[a-z0-9-]{16,64}$/.test(token)) throw new Error('form expired, reload the page');
     const { records, duplicate } = await recordReceipt({ lines, note, by: user.name || user.email, token });
-    if (duplicate) return { view: 'stock', message: 'Barang masuk ini sudah tercatat, tidak dicatat dua kali' };
+    if (duplicate) return { view: 'stock', message: 'This goods receipt is already recorded, not recorded twice' };
     const list = records.map((r) => `${r.code} +${r.delta} → ${r.after}`).join(', ');
     return {
       view: 'stock',
-      message: `Barang masuk dicatat: ${list}`,
-      audit: { menu: 'stock', verb: 'edit', target: records.map((r) => r.code).join(', '), summary: `Gudang barang masuk: ${records.map((r) => `${r.code} +${r.delta}`).join(', ')}${note ? ` - ${note}` : ''}`, changes: records.map((r) => ({ field: r.code, from: r.after - r.delta, to: r.after, note })) },
+      message: `Goods receipt recorded: ${list}`,
+      audit: { menu: 'stock', verb: 'edit', target: records.map((r) => r.code).join(', '), summary: `Warehouse goods receipt:  ${records.map((r) => `${r.code} +${r.delta}`).join(', ')}${note ? ` - ${note}` : ''}`, changes: records.map((r) => ({ field: r.code, from: r.after - r.delta, to: r.after, note })) },
     };
   }
 
   if (action === 'product_save') {
     const sku = String(form.get('sku') ?? '').trim();
     const current = findProduct(sku);
-    if (!current || current.sku !== sku) throw new Error(`${sku} tidak ada di master`);
+    if (!current || current.sku !== sku) throw new Error(`${sku} is not in the master`);
     let before = {};
     try { before = JSON.parse(String(form.get('before') ?? '{}')); } catch { before = {}; }
     const picked = form.getAll('channel').map(String).filter((c) => Object.hasOwn(LISTING_CHANNELS, c) && isManaged(c));
@@ -1647,7 +1647,7 @@ export async function handleWrite(form, ip, user, csrf) {
     const qtyRaw = String(form.get('qty') ?? '').trim();
     if (qtyRaw !== '') {
       const qty = Number(qtyRaw);
-      if (!Number.isInteger(qty) || qty < 0) throw new Error('stok induk harus bilangan bulat >= 0');
+      if (!Number.isInteger(qty) || qty < 0) throw new Error('master stock must be a whole number >= 0');
       if (qty !== Number(before.qty)) {
         let was = null;
         await updateDoc(LEDGER_PATHNAME, (doc) => {
@@ -1657,9 +1657,9 @@ export async function handleWrite(form, ip, user, csrf) {
         }, emptyLedger());
         invalidate('ledger');
         const channels = await followAndConfirm();
-        done.push(channels.ok ? `stok induk (${channels.text})` : 'stok induk');
+        done.push(channels.ok ? `master stock (${channels.text})` : 'master stock');
         if (!channels.ok) problems.push(channels.text);
-        changes.push({ field: 'stok induk', from: was, to: qty });
+        changes.push({ field: 'master stock', from: was, to: qty });
       }
     }
 
@@ -1670,12 +1670,12 @@ export async function handleWrite(form, ip, user, csrf) {
     const priceRaw = String(form.get('price') ?? '').trim();
     if (priceRaw !== '' && picked.length && Number(priceRaw) !== Number(before.price)) {
       const price = Number(priceRaw);
-      if (!Number.isInteger(price) || price < 100) throw new Error('harga minimal Rp100, bilangan bulat');
+      if (!Number.isInteger(price) || price < 100) throw new Error('minimum price is Rp100, whole number');
       const results = await confirmCatalog((await applyPrice({ catalog, sku, price, channels: picked })).map((r) => ({ ...r, field: 'price' })));
       const failed = results.filter((r) => r.status !== 'ok');
-      if (results.length - failed.length) done.push(`harga di ${results.length - failed.length} listing`);
-      for (const f of failed) problems.push(`harga ${LISTING_CHANNELS[f.channel]?.label ?? f.channel}: ${f.error}`);
-      changes.push({ field: 'harga', from: before.price ?? null, to: price });
+      if (results.length - failed.length) done.push(`price on ${results.length - failed.length} listings`);
+      for (const f of failed) problems.push(`price ${LISTING_CHANNELS[f.channel]?.label ?? f.channel}: ${f.error}`);
+      changes.push({ field: 'price', from: before.price ?? null, to: price });
     }
 
     // 4. The listing content, on the channels ticked.
@@ -1703,26 +1703,26 @@ export async function handleWrite(form, ip, user, csrf) {
           } catch (error) { problems.push(`${LISTING_CHANNELS[channel].label}: ${error.message}`); }
         }
       }
-      if (ok) done.push(`${[...Object.keys(patch).map((k) => ({ title: 'judul', description: 'deskripsi', weightGram: 'berat', dims: 'dimensi' }[k])), ...(images.length ? ['foto'] : [])].join(', ')} di ${ok} listing`);
+      if (ok) done.push(`${[...Object.keys(patch).map((k) => ({ title: 'title', description: 'description', weightGram: 'weight', dims: 'dimensions' }[k])), ...(images.length ? ['photos'] : [])].join(', ')} on ${ok} listings`);
       for (const [k, v] of Object.entries(patch)) changes.push({ field: k, from: k === 'dims' ? JSON.stringify(before.listing?.dims ?? null) : before.listing?.[k] ?? null, to: typeof v === 'object' ? JSON.stringify(v) : v });
-      if (images.length) changes.push({ field: 'foto', to: images.map((i) => i.name).join(', ') });
+      if (images.length) changes.push({ field: 'photos', to: images.map((i) => i.name).join(', ') });
       invalidate('listing:');
     }
 
     invalidate('catalog');
     if (done.length === 0 && problems.length === 0) {
-      return { view: 'products', back: `?view=products&sku=${encodeURIComponent(sku)}`, message: 'Tidak ada yang berubah' };
+      return { view: 'products', back: `?view=products&sku=${encodeURIComponent(sku)}`, message: 'Nothing changed' };
     }
     console.log(`dashboard: product_save ${sku} - ${done.join('; ')}${problems.length ? ` | gagal: ${problems.join('; ')}` : ''}`);
     return {
       view: 'products', back: `?view=products&sku=${encodeURIComponent(sku)}`,
       kind: problems.length ? 'error' : 'ok',
-      message: `${sku}: ${done.length ? `disimpan - ${done.join(', ')}` : 'tidak ada yang tersimpan'}${problems.length ? `. Gagal: ${problems.join('; ')}` : ''}`,
-      celebrate: done.length && !problems.length ? 'Tersimpan & tersinkron' : null,
+      message: `${sku}: ${done.length ? `saved - ${done.join(', ')}` : 'nothing saved'}${problems.length ? `. Failed: ${problems.join('; ')}` : ''}`,
+      celebrate: done.length && !problems.length ? 'Saved & synced' : null,
       audit: {
         menu: 'products', verb: 'edit', target: sku, status: problems.length ? 'failed' : 'ok',
-        summary: `Menyimpan ${sku}: ${done.join(', ') || '-'}${problems.length ? ` (gagal: ${problems.length})` : ''}`,
-        changes: [...changes, ...problems.map((p) => ({ field: 'gagal', to: p }))],
+        summary: `Saved ${sku}: ${done.join(', ') || '-'}${problems.length ? ` (failed: ${problems.length})` : ''}`,
+        changes: [...changes, ...problems.map((p) => ({ field: 'failed', to: p }))],
       },
     };
   }
@@ -1743,16 +1743,16 @@ export async function handleWrite(form, ip, user, csrf) {
     const description = String(form.get('description') ?? '').replace(/\r\n/g, '\n').trim();
     const rawPrice = String(form.get('price') ?? '').replace(/[^\d]/g, '');
     const price = rawPrice ? Number(rawPrice) : null;
-    if (form.has('title') && (title.length < 3 || title.length > 255)) throw new Error('judul harus 3-255 karakter');
+    if (form.has('title') && (title.length < 3 || title.length > 255)) throw new Error('title must be 3-255 characters');
     if (description.length > 10000) throw new Error('deskripsi paling panjang 10.000 karakter');
-    if (form.has('description') && description.length < 20) throw new Error('deskripsi minimal 20 karakter');
-    if (price !== null && !(Number.isInteger(price) && price >= 100 && price <= 100_000_000)) throw new Error('harga harus Rp100 - Rp100.000.000');
+    if (form.has('description') && description.length < 20) throw new Error('description must be at least 20 characters');
+    if (price !== null && !(Number.isInteger(price) && price >= 100 && price <= 100_000_000)) throw new Error('price must be Rp100 - Rp100,000,000');
     const uploads = await imagesFrom(form);
     // A category chosen for this product, with its attributes checked against the list
     // the channel publishes for it - an unknown value or a missing required one is
     // refused here, before anything is created.
     const categoryId = String(form.get('category') ?? '').trim();
-    if (categoryId && !/^\d{1,12}$/.test(categoryId)) throw new Error('kategori tidak valid');
+    if (categoryId && !/^\d{1,12}$/.test(categoryId)) throw new Error('invalid category');
     if (categoryId && !isManaged(channel)) throw new Error(UNMANAGED_MESSAGE);
     const attributes = categoryId
       ? attributesFromForm(channel, await categoryAttributes(channel, categoryId), (key) => form.getAll(key))
@@ -1769,12 +1769,12 @@ export async function handleWrite(form, ip, user, csrf) {
     return {
       view: 'products', back: `?view=products&sku=${encodeURIComponent(sku)}`,
       ...(back.status === 'ok' ? {} : { kind: 'error' }),
-      message: back.status !== 'ok' ? `${sku} belum terkonfirmasi di ${LISTING_CHANNELS[channel].label}: ${back.error}` : `${sku} dipublikasikan${draft ? ' sebagai draft' : ''} di ${LISTING_CHANNELS[channel].label}${out.warnings?.length ? ` - catatan: ${out.warnings.join('; ')}` : ''}`,
-      celebrate: back.status === 'ok' ? 'Dipublikasikan' : null,
+      message: back.status !== 'ok' ? `${sku} not yet confirmed on ${LISTING_CHANNELS[channel].label}: ${back.error}` : `${sku} published${draft ? ' as a draft' : ''} on ${LISTING_CHANNELS[channel].label}${out.warnings?.length ? ` - notes: ${out.warnings.join('; ')}` : ''}`,
+      celebrate: back.status === 'ok' ? 'Published' : null,
       audit: {
         menu: 'products', verb: 'add', target: sku,
-        summary: `Mempublikasikan ${sku} ke ${LISTING_CHANNELS[channel].label}${draft ? ' sebagai draft' : ''}`,
-        changes: [{ field: LISTING_CHANNELS[channel].label, to: String(out.id) }, { field: 'harga', to: out.price }, { field: 'stok', to: out.stock }],
+        summary: `Published ${sku} to ${LISTING_CHANNELS[channel].label}${draft ? ' as a draft' : ''}`,
+        changes: [{ field: LISTING_CHANNELS[channel].label, to: String(out.id) }, { field: 'price', to: out.price }, { field: 'stock', to: out.stock }],
       },
     };
   }
@@ -1786,15 +1786,15 @@ export async function handleWrite(form, ip, user, csrf) {
    */
   if (action.startsWith('bulk_')) {
     const skus = [...new Set(form.getAll('sku').map((v) => String(v).trim()).filter(Boolean))];
-    if (skus.length === 0) throw new Error('belum ada produk yang dipilih');
-    if (skus.length > 50) throw new Error('maksimal 50 produk sekali kirim');
-    for (const sku of skus) if (!findProduct(sku)) throw new Error(`${sku} tidak ada di master`);
+    if (skus.length === 0) throw new Error('no products selected yet');
+    if (skus.length > 50) throw new Error('at most 50 products per submit');
+    for (const sku of skus) if (!findProduct(sku)) throw new Error(`${sku} is not in the master`);
     const results = [];
     let summary = '';
 
     if (action === 'bulk_stock') {
       const qty = Number(form.get('qty'));
-      if (!Number.isInteger(qty) || qty < 0) throw new Error('stok induk harus bilangan bulat >= 0');
+      if (!Number.isInteger(qty) || qty < 0) throw new Error('master stock must be a whole number >= 0');
       await updateDoc(LEDGER_PATHNAME, (doc) => {
         let ledger = doc ?? emptyLedger();
         for (const sku of skus) ledger = setSku(ledger, sku, { qty, needs_review: false, source: `manual:${user.email}` });
@@ -1803,20 +1803,20 @@ export async function handleWrite(form, ip, user, csrf) {
       invalidate('ledger');
       const channels = await followAndConfirm();
       for (const sku of skus) results.push({ sku, ok: channels.ok, error: channels.ok ? '' : channels.text });
-      summary = `stok induk ${qty}`;
+      summary = `master stock ${qty}`;
     } else if (action === 'bulk_remove') {
       for (const sku of skus) {
         try { await setMasterRemoved(sku, true); results.push({ sku, ok: true }); }
         catch (error) { results.push({ sku, ok: false, error: error.message }); }
       }
-      summary = 'dihapus dari daftar';
+      summary = 'removed from the list';
     } else {
       const catalog = await readCatalog();
       if (action === 'bulk_price') {
         const price = Number(form.get('price'));
-        if (!Number.isInteger(price) || price < 100) throw new Error('harga minimal Rp100, bilangan bulat');
+        if (!Number.isInteger(price) || price < 100) throw new Error('minimum price is Rp100, whole number');
         const picked = form.getAll('channel').map(String).filter((c) => Object.hasOwn(LISTING_CHANNELS, c) && isManaged(c));
-        if (picked.length === 0) throw new Error(form.getAll('channel').some((c) => String(c) === 'shopify') ? UNMANAGED_MESSAGE : 'pilih minimal satu kanal');
+        if (picked.length === 0) throw new Error(form.getAll('channel').some((c) => String(c) === 'shopify') ? UNMANAGED_MESSAGE : 'select at least one channel');
         const sent = [];
         for (const sku of skus) {
           const rows = await applyPrice({ catalog, sku, price, channels: picked }).catch((error) => [{ sku, status: 'failed', error: error.message }]);
@@ -1827,20 +1827,20 @@ export async function handleWrite(form, ip, user, csrf) {
         for (const sku of skus) {
           const r = seenBack.filter((x) => x.sku === sku);
           const failed = r.filter((x) => x.status !== 'ok');
-          results.push({ sku, ok: failed.length === 0 && r.length > 0, error: failed[0]?.error ?? (r.length ? '' : 'tidak tayang di kanal terpilih') });
+          results.push({ sku, ok: failed.length === 0 && r.length > 0, error: failed[0]?.error ?? (r.length ? '' : 'not live on the selected channel') });
         }
-        summary = `harga Rp${price.toLocaleString('id-ID')}`;
+        summary = `price Rp${price.toLocaleString('id-ID')}`;
       } else if (action === 'bulk_active') {
         const channel = String(form.get('channel') ?? '');
         const active = String(form.get('active') ?? '') === '1';
-        if (!Object.hasOwn(LISTING_CHANNELS, channel)) throw new Error('kanal tidak valid');
+        if (!Object.hasOwn(LISTING_CHANNELS, channel)) throw new Error('invalid channel');
         if (!isManaged(channel)) throw new Error(UNMANAGED_MESSAGE);
         for (const sku of skus) {
           const entry = catalog.skus.find((e) => e.sku === sku);
           const rows = active
             ? ((entry?.[channel]?.rows?.length ? [] : (entry?.[`${channel}_ignored`] ?? entry?.[channel]?.ignored ?? []).filter((r) => r.status !== 'DELETED')))
             : entry?.[channel]?.rows ?? [];
-          if (rows.length === 0) { results.push({ sku, ok: false, error: active ? 'tidak ada listing nonaktif' : 'tidak tayang' }); continue; }
+          if (rows.length === 0) { results.push({ sku, ok: false, error: active ? 'no inactive listing' : 'not live' }); continue; }
           try {
             const seen = new Set();
             for (const row of rows) {
@@ -1855,11 +1855,11 @@ export async function handleWrite(form, ip, user, csrf) {
             results.push({ sku, ok: true });
           } catch (error) { results.push({ sku, ok: false, error: error.message }); }
         }
-        summary = `${active ? 'diaktifkan' : 'dinonaktifkan'} di ${LISTING_CHANNELS[channel].label}`;
+        summary = `${active ? 'activated' : 'deactivated'} on ${LISTING_CHANNELS[channel].label}`;
       } else if (action === 'bulk_publish') {
         const channel = String(form.get('channel') ?? '');
         const draft = String(form.get('mode') ?? 'live') === 'draft';
-        if (!Object.hasOwn(CREATORS, channel)) throw new Error('kanal tidak valid');
+        if (!Object.hasOwn(CREATORS, channel)) throw new Error('invalid channel');
         if (!isManaged(channel)) throw new Error(UNMANAGED_MESSAGE);
         for (const sku of skus) {
           try {
@@ -1868,9 +1868,9 @@ export async function handleWrite(form, ip, user, csrf) {
             results.push({ sku, ok: back.status === 'ok', error: back.error ?? '' });
           } catch (error) { results.push({ sku, ok: false, error: error.message }); }
         }
-        summary = `dipublikasikan${draft ? ' sebagai draft' : ''} di ${LISTING_CHANNELS[channel].label}`;
+        summary = `published${draft ? ' as a draft' : ''} on ${LISTING_CHANNELS[channel].label}`;
       } else {
-        throw new Error('aksi tidak dikenal');
+        throw new Error('unknown action');
       }
     }
     invalidate('catalog');
@@ -1880,11 +1880,11 @@ export async function handleWrite(form, ip, user, csrf) {
     return {
       view: 'products',
       kind: failed.length ? 'error' : 'ok',
-      message: `${ok.length} produk ${summary}${failed.length ? `; ${failed.length} gagal: ${failed.slice(0, 3).map((f) => `${f.sku} (${f.error})`).join(', ')}${failed.length > 3 ? ', …' : ''}` : ''}`,
+      message: `${ok.length} products ${summary}${failed.length ? `; ${failed.length} failed: ${failed.slice(0, 3).map((f) => `${f.sku} (${f.error})`).join(', ')}${failed.length > 3 ? ', …' : ''}` : ''}`,
       audit: {
-        menu: 'products', verb: 'edit', target: `${skus.length} produk`, status: failed.length ? 'failed' : 'ok',
+        menu: 'products', verb: 'edit', target: `${skus.length} products`, status: failed.length ? 'failed' : 'ok',
         summary: `Aksi massal: ${skus.length} produk ${summary}`,
-        changes: results.map((r) => ({ field: r.sku, to: r.ok ? 'ok' : 'gagal', note: r.error ?? '' })),
+        changes: results.map((r) => ({ field: r.sku, to: r.ok ? 'ok' : 'failed', note: r.error ?? '' })),
       },
     };
   }
@@ -1917,23 +1917,23 @@ export async function handleWrite(form, ip, user, csrf) {
       borrowed = await downloadImages(source?.data?.images ?? []);
     }
     if (picked.length > 0) {
-      if (input.title.length < 5 || input.title.length > 255) throw new Error('judul listing 5-255 karakter');
-      if (input.description.length < 20) throw new Error('deskripsi minimal 20 karakter');
-      if (!Number.isInteger(input.price) || input.price < 100) throw new Error('harga minimal Rp100, bilangan bulat');
-      if (!Number.isInteger(input.stock) || input.stock < 1 || input.stock > 99999) throw new Error('stok awal 1-99.999');
-      if (!Number.isInteger(input.weightGram) || input.weightGram < 1) throw new Error('berat wajib diisi (gram)');
+      if (input.title.length < 5 || input.title.length > 255) throw new Error('listing title must be 5-255 characters');
+      if (input.description.length < 20) throw new Error('description must be at least 20 characters');
+      if (!Number.isInteger(input.price) || input.price < 100) throw new Error('minimum price is Rp100, whole number');
+      if (!Number.isInteger(input.stock) || input.stock < 1 || input.stock > 99999) throw new Error('initial stock must be 1-99,999');
+      if (!Number.isInteger(input.weightGram) || input.weightGram < 1) throw new Error('weight is required (grams)');
       if (picked.some((c) => c !== 'shopify') && !['l', 'w', 'h'].every((k) => Number.isInteger(input.dims[k]) && input.dims[k] > 0)) {
-        throw new Error('dimensi paket wajib untuk Tokopedia/TikTok dan Shopee');
+        throw new Error('package dimensions are required for Tokopedia/TikTok and Shopee');
       }
-      if (files.length + borrowed.length < 1) throw new Error('minimal 1 foto');
-      if (files.length > 9) throw new Error('maksimal 9 foto');
+      if (files.length + borrowed.length < 1) throw new Error('at least 1 photo');
+      if (files.length > 9) throw new Error('at most 9 photos');
     }
     const images = files.length ? await imagesFrom(form) : borrowed;
 
     const results = [];
     for (const channel of picked) {
       const templateId = channel === 'shopify' ? null : String(form.get(`template_${channel}`) ?? '').trim();
-      if (channel !== 'shopify' && !/^\d+$/.test(templateId)) { results.push({ channel, status: 'failed', error: 'pilih listing contoh' }); continue; }
+      if (channel !== 'shopify' && !/^\d+$/.test(templateId)) { results.push({ channel, status: 'failed', error: 'select an example listing' }); continue; }
       try {
         const out = await CREATORS[channel](input, images, { templateId, draft });
         results.push({ channel, ...await confirmPublished(channel, out.id, { draft }), id: out.id, warnings: out.warnings });
@@ -1945,7 +1945,7 @@ export async function handleWrite(form, ip, user, csrf) {
     const failed = results.filter((r) => r.status !== 'ok');
     // An unconfirmed listing may well exist, so its master entry is still kept.
     if (picked.length > 0 && results.every((r) => r.status === 'failed')) {
-      throw new Error(`tidak ada listing yang dibuat - ${failed.map((r) => `${LISTING_CHANNELS[r.channel].label}: ${r.error}`).join(' · ')}`);
+      throw new Error(`no listing was created -  ${failed.map((r) => `${LISTING_CHANNELS[r.channel].label}: ${r.error}`).join(' · ')}`);
     }
 
     await saveMasterProduct({ sku, entry });
@@ -1966,16 +1966,16 @@ export async function handleWrite(form, ip, user, csrf) {
       back: `?view=products&sku=${encodeURIComponent(sku)}`,
       kind: failed.length ? 'error' : 'ok',
       message: `${picked.length === 0
-        ? `${sku} ditambahkan ke master`
-        : `${ok.length ? `${sku} dibuat${draft ? ' sebagai draft' : ''} di ${ok.map((r) => label(r.channel)).join(', ')}` : `${sku} belum terkonfirmasi di kanal mana pun`}${failed.length ? `; bermasalah di ${failed.map((r) => `${label(r.channel)} (${r.error})`).join(', ')}` : ''}`}; Jurnal: ${jurnal}`,
-      celebrate: failed.length ? null : 'Produk dibuat',
+        ? `${sku} added to the master`
+        : `${ok.length ? `${sku} created${draft ? ' as a draft' : ''} on ${ok.map((r) => label(r.channel)).join(', ')}` : `${sku} not yet confirmed on any channel`}${failed.length ? `; problems on ${failed.map((r) => `${label(r.channel)} (${r.error})`).join(', ')}` : ''}`}; Jurnal: ${jurnal}`,
+      celebrate: failed.length ? null : 'Product created',
       audit: {
         menu: 'products', verb: 'add', target: sku,
-        summary: `Membuat produk ${sku} (${entry.name}${entry.variant ? ` ${entry.variant}` : ''})${picked.length ? ` di ${picked.map(label).join(', ')}${draft ? ' sebagai draft' : ''}` : ' di master'}`,
+        summary: `Created product ${sku} (${entry.name}${entry.variant ? ` ${entry.variant}` : ''})${picked.length ? ` on ${picked.map(label).join(', ')}${draft ? ' as a draft' : ''}` : ' in the master'}`,
         changes: [
-          { field: 'nama', to: entry.name }, { field: 'kategori', to: entry.category },
-          ...(picked.length ? [{ field: 'harga', to: input.price }, { field: 'stok awal', to: input.stock }] : []),
-          ...results.map((r) => ({ field: label(r.channel), to: r.status === 'ok' ? String(r.id) : (r.id ? `belum terkonfirmasi (${r.id})` : 'gagal'), note: r.error ?? (r.warnings ?? []).join('; ') })),
+          { field: 'name', to: entry.name }, { field: 'category', to: entry.category },
+          ...(picked.length ? [{ field: 'price', to: input.price }, { field: 'initial stock', to: input.stock }] : []),
+          ...results.map((r) => ({ field: label(r.channel), to: r.status === 'ok' ? String(r.id) : (r.id ? `not yet confirmed (${r.id})` : 'failed'), note: r.error ?? (r.warnings ?? []).join('; ') })),
         ],
       },
     };
@@ -1985,7 +1985,7 @@ export async function handleWrite(form, ip, user, csrf) {
   if (action === 'product_master') {
     const sku = String(form.get('sku') ?? '').trim();
     const current = findProduct(sku);
-    if (!current || current.sku !== sku) throw new Error(`${sku} tidak ada di master`);
+    if (!current || current.sku !== sku) throw new Error(`${sku} is not in the master`);
     const { entry } = cleanProduct({
       sku, name: form.get('name'), variant: form.get('variant'), category: form.get('category'),
       family: form.get('family'), aliases: form.get('aliases'), gift: form.get('gift') === '1',
@@ -1998,8 +1998,8 @@ export async function handleWrite(form, ip, user, csrf) {
       .map((k) => ({ field: k, from: JSON.stringify(current[k] ?? null), to: JSON.stringify(entry[k] ?? null) }));
     return {
       view: 'products', back: `?view=products&sku=${encodeURIComponent(sku)}`,
-      message: changes.length ? `Data master ${sku} disimpan` : `Data master ${sku} tidak berubah`,
-      audit: { menu: 'products', verb: 'edit', target: sku, summary: `Mengubah data master ${sku}`, changes },
+      message: changes.length ? `Master data ${sku} saved` : `Master data ${sku} unchanged`,
+      audit: { menu: 'products', verb: 'edit', target: sku, summary: `Changed master data ${sku}`, changes },
     };
   }
 
@@ -2011,8 +2011,8 @@ export async function handleWrite(form, ip, user, csrf) {
     invalidate('catalog');
     return {
       view: 'products', back: removed ? '?view=products' : `?view=products&sku=${encodeURIComponent(sku)}`,
-      message: removed ? `${sku} dihapus dari daftar produk (bisa dikembalikan)` : `${sku} dikembalikan ke daftar produk`,
-      audit: { menu: 'products', verb: 'edit', target: sku, summary: `${removed ? 'Menghapus' : 'Mengembalikan'} ${sku} ${removed ? 'dari' : 'ke'} daftar produk master` },
+      message: removed ? `${sku} removed from the product list (can be restored)` : `${sku} restored to the product list`,
+      audit: { menu: 'products', verb: 'edit', target: sku, summary: `${removed ? 'Removed' : 'Restored'} ${sku} ${removed ? 'from' : 'to'} the master product list` },
     };
   }
 
@@ -2031,28 +2031,28 @@ export async function handleWrite(form, ip, user, csrf) {
     // Both readers hand back the new reviews themselves, not a count.
     const newOf = (r) => (Array.isArray(r.added) ? r.added.length : Number(r.added) || 0);
     const said = Object.entries(outcomes).map(([channel, r]) => (r.error
-      ? `${REVIEW_CHANNELS[channel].label} gagal (${r.error})`
-      : `${REVIEW_CHANNELS[channel].label} +${newOf(r)} baru`)).join(', ');
+      ? `${REVIEW_CHANNELS[channel].label} failed (${r.error})`
+      : `${REVIEW_CHANNELS[channel].label} +${newOf(r)} new`)).join(', ');
     const failed = Object.values(outcomes).filter((r) => r.error).length;
     const added = Object.values(outcomes).reduce((n, r) => n + (r.error ? 0 : newOf(r)), 0);
     if (failed === 2) throw new Error(said);
     return {
       view: 'reviews',
-      message: `Ulasan diperbarui: ${said}`,
+      message: `Reviews updated: ${said}`,
       kind: failed ? 'error' : 'ok',
       audit: {
         menu: 'reviews', verb: 'sync', target: 'Tokopedia + Shopee',
-        summary: `Mengambil ulasan baru: ${said}`,
-        changes: Object.entries(outcomes).map(([channel, r]) => ({ field: REVIEW_CHANNELS[channel].label, to: r.error ? `gagal: ${r.error}` : `${r.total ?? 0} tersimpan, ${newOf(r)} baru` })),
+        summary: `Fetched new reviews: ${said}`,
+        changes: Object.entries(outcomes).map(([channel, r]) => ({ field: REVIEW_CHANNELS[channel].label, to: r.error ? `failed: ${r.error}` : `${r.total ?? 0} stored, ${newOf(r)} new` })),
       },
-      ...(added > 0 ? { celebrate: `${added} ulasan baru` } : {}),
+      ...(added > 0 ? { celebrate: `${added} new reviews` } : {}),
     };
   }
 
   if (action === 'mekari_sync') {
-    if (!isMekariConfigured()) throw new Error('kredensial Mekari belum diisi');
+    if (!isMekariConfigured()) throw new Error('Mekari credentials are not filled in');
     if (process.env.MEKARI_SYNC_LIVE !== '1') {
-      throw new Error('sinkronisasi masih dikunci - setel MEKARI_SYNC_LIVE=1 dulu');
+      throw new Error('sync is still locked - set MEKARI_SYNC_LIVE=1 first');
     }
 
     // Orders are re-read rather than trusted from the form: the page only ever carries a
@@ -2074,7 +2074,7 @@ export async function handleWrite(form, ip, user, csrf) {
     const result = await runSync({ orders, accounts, dryRun: false, limit: 15, deadlineMs: 80_000 });
     invalidate('jurnal');
 
-    if (result.skipped) return { view: 'jurnal', message: 'Sinkronisasi lain sedang berjalan' };
+    if (result.skipped) return { view: 'jurnal', message: 'Another sync is already running' };
     const failed = result.results.filter((r) => r.status === 'failed' || r.status === 'mismatch');
     await notifySyncFailures({ source: 'tombol Kirim di dashboard', results: result.results });
     console.log(`dashboard: mekari_sync ${result.created} created, ${result.exists} existing, ${result.failed} failed, ${result.deferred} deferred`);
@@ -2086,14 +2086,14 @@ export async function handleWrite(form, ip, user, csrf) {
       view: 'jurnal',
       ...(failed.length ? { kind: 'error' } : {}),
       message: failed.length === 0
-        ? `${result.created} faktur dibuat di Jurnal${result.exists ? `, ${result.exists} sudah ada` : ''}` +
-          (result.voided ? `, ${result.voided} dibatalkan dihapus` : '') +
-          (result.returned ? `, ${result.returned} refund dicatat sebagai retur penjualan` : '') +
-          (later > 0 ? `, ${later} sisanya dikirim sapuan otomatis berikutnya` : '')
-        : `${result.created} berhasil, ${failed.length} bermasalah - ${failed[0].customId}: ${failed[0].error}`,
+        ? `${result.created} invoices created in Jurnal${result.exists ? `, ${result.exists} already there` : ''}` +
+          (result.voided ? `, ${result.voided} cancelled and deleted` : '') +
+          (result.returned ? `, ${result.returned} refunds recorded as sales returns` : '') +
+          (later > 0 ? `, the remaining ${later} will go out in the next automatic sweep` : '')
+        : `${result.created} succeeded, ${failed.length} had problems -  ${failed[0].customId}: ${failed[0].error}`,
       audit: {
-        menu: 'jurnal', verb: 'sync', target: `${result.created} faktur`,
-        summary: `Mengirim penjualan ke Jurnal: ${result.created} faktur dibuat, ${result.exists ?? 0} sudah ada, ${failed.length} bermasalah${later > 0 ? `, ${later} menunggu sapuan` : ''}`,
+        menu: 'jurnal', verb: 'sync', target: `${result.created} invoices`,
+        summary: `Sent sales to Jurnal: ${result.created} invoices created, ${result.exists ?? 0} already there, ${failed.length} with problems${later > 0 ? `, ${later} waiting for the sweep` : ''}`,
         changes: result.results.filter((r) => r.status !== 'exists').map((r) => ({ field: r.customId ?? r.id ?? '?', to: r.status, note: r.error ?? '' })),
       },
     };
@@ -2122,11 +2122,11 @@ export async function handleWrite(form, ip, user, csrf) {
       : await ordersMatchingId(fragment).catch(() => []);
     const exact = matches.filter((o) => String(o.id).toLowerCase() === fragment.toLowerCase());
     const found = exact.length > 0 ? exact : matches;
-    if (found.length === 0) throw new Error(`pesanan "${fragment}" tidak ditemukan - periksa order ID-nya`);
+    if (found.length === 0) throw new Error(`order "${fragment}" not found - check the order ID`);
     // Two orders sharing an id across channels is possible and rare; guessing which one a
     // mistake belongs to is not something to do silently.
     if (found.length > 1) {
-      throw new Error(`"${fragment}" cocok dengan ${found.length} pesanan (${found.map((o) => `${o.channel} ${o.id}`).join(', ')}) - tulis order ID lengkapnya`);
+      throw new Error(`"${fragment}" matches ${found.length} orders (${found.map((o) => `${o.channel} ${o.id}`).join(', ')}) - enter the full order ID`);
     }
     const wrongOrder = found[0];
 
@@ -2152,35 +2152,35 @@ export async function handleWrite(form, ip, user, csrf) {
 
     const existing = await ordersByIds([{ channel: 'manual', id: order.id }]).catch(() => []);
     if (existing.length > 0) {
-      throw new Error(`kode ${order.id} sudah dipakai transaksi lain; buka formulir lagi untuk kode baru`);
+      throw new Error(`code ${order.id} is already used by another transaction; open the form again for a new code`);
     }
 
     const saved = await saveOrders([order], { source: 'resend' });
-    if (saved.rejected.length > 0) throw new Error(`daftar pesanan menolak ${order.id}: ${saved.rejected[0].error}`);
+    if (saved.rejected.length > 0) throw new Error(`the order list rejected ${order.id}: ${saved.rejected[0].error}`);
 
     invalidate('orders');
     const value = order.finance.wrongGoods.value;
     console.log(`dashboard: resend ${order.id} for ${wrongOrder.channel}/${wrongOrder.id} - goods lost ${value}`);
     return {
       view: 'orders',
-      message: `${order.id} dibuat untuk ${wrongOrder.id} - siap dipak dan dicetak labelnya`,
+      message: `${order.id} created for ${wrongOrder.id} - ready to pack and print its label`,
       // Lands on the stock swap rather than the confetti: the job is not done until the
       // shelf says what really left.
       back: `?view=orders&swap=${encodeURIComponent(order.id)}`,
       audit: {
         menu: 'orders', verb: 'add', target: `manual ${order.id}`,
-        summary: `Kirim ulang ${order.id} untuk ${wrongOrder.channel} ${wrongOrder.id} - barang hilang senilai Rp${value.toLocaleString('id-ID')}`,
+        summary: `Resend ${order.id} for ${wrongOrder.channel} ${wrongOrder.id} - lost goods worth Rp${value.toLocaleString('id-ID')}`,
         changes: [
-          { field: 'pesanan salah kirim', to: `${wrongOrder.channel} ${wrongOrder.id}` },
-          ...order.finance.wrongGoods.lines.map((l) => ({ field: `hilang ${l.sku}`, to: `${l.qty} × Rp${l.unitPrice.toLocaleString('id-ID')}` })),
-          ...order.finance.lines.map((l) => ({ field: `dikirim ulang ${l.sku}`, to: String(l.qty) })),
+          { field: 'wrongly shipped order', to: `${wrongOrder.channel} ${wrongOrder.id}` },
+          ...order.finance.wrongGoods.lines.map((l) => ({ field: `lost ${l.sku}`, to: `${l.qty} × Rp${l.unitPrice.toLocaleString('id-ID')}` })),
+          ...order.finance.lines.map((l) => ({ field: `resent ${l.sku}`, to: String(l.qty) })),
         ],
       },
     };
   }
 
   if (action === 'manual_invoice') {
-    if (!isMekariConfigured()) throw new Error('kredensial Mekari belum diisi');
+    if (!isMekariConfigured()) throw new Error('Mekari credentials are not filled in');
 
     // Rebuilt from the submitted fields and checked from scratch. The running total the
     // browser showed is a courtesy; nothing it sent is trusted as arithmetic.
@@ -2217,14 +2217,14 @@ export async function handleWrite(form, ip, user, csrf) {
     // idempotency key in Jurnal is the last line behind this one, not the first.
     const ledger = await loadSyncLedger().catch(() => ({ orders: {} }));
     if (manualCodes(ledger).includes(order.id)) {
-      throw new Error(`kode ${order.id} sudah dipakai transaksi lain; buka formulir lagi untuk kode baru`);
+      throw new Error(`code ${order.id} is already used by another transaction; open the form again for a new code`);
     }
 
     // One saved while Jurnal was out is in the orders table and not yet in the ledger.
     if (isSupabaseConfigured()) {
       const existing = await ordersByIds([{ channel: 'manual', id: order.id }]).catch(() => []);
       if (existing.length > 0) {
-        throw new Error(`kode ${order.id} sudah dipakai transaksi lain; buka formulir lagi untuk kode baru`);
+        throw new Error(`code ${order.id} is already used by another transaction; open the form again for a new code`);
       }
     }
 
@@ -2245,11 +2245,11 @@ export async function handleWrite(form, ip, user, csrf) {
     // stop, not a rounding note - they approved a number, and that is the number.
     const claimed = Number(form.get('total'));
     if (Number.isFinite(claimed) && claimed !== built.expectedTotal) {
-      throw new Error(`total di layar (${claimed}) tidak sama dengan hasil hitung ulang (${built.expectedTotal})`);
+      throw new Error(`the total on screen (${claimed}) does not match the recalculated total (${built.expectedTotal})`);
     }
 
     if (process.env.MEKARI_SYNC_LIVE !== '1') {
-      throw new Error(`${order.id} valid senilai ${built.expectedTotal}, tapi MEKARI_SYNC_LIVE belum disetel`);
+      throw new Error(`${order.id} is valid at ${built.expectedTotal}, but MEKARI_SYNC_LIVE is not set`);
     }
 
     const customId = customIdFor(order);
@@ -2288,7 +2288,7 @@ export async function handleWrite(form, ip, user, csrf) {
     if (queued && !listed) {
       // In neither place. Nothing may go on as though it were saved, stock included.
       await forgetRetry(customId);
-      throw new Error(`${order.id} belum tersimpan: Jurnal bermasalah dan daftar pesanan menolak (${listError})`);
+      throw new Error(`${order.id} was not saved: Jurnal had a problem and the order list rejected it (${listError})`);
     }
     if (queued) {
       // The sale is safe in the table by now, so a book that cannot be written is logged
@@ -2321,18 +2321,18 @@ export async function handleWrite(form, ip, user, csrf) {
         // an invoice holding the wrong number stops being anybody's problem.
         status: outcome.kind === 'error' ? 'failed' : 'ok',
         ...(outcome.kind === 'error' ? { error: outcome.message } : {}),
-        summary: `Menambah transaksi manual ${order.id} (${order.source}) untuk ${order.customer} senilai Rp${built.expectedTotal.toLocaleString('id-ID')}${
+        summary: `Added manual transaction ${order.id} (${order.source}) for ${order.customer} worth Rp${built.expectedTotal.toLocaleString('id-ID')}${
           result.status === 'created' && listed ? '' : ` — ${outcome.message}`}`,
         changes: [
-          { field: 'pelanggan', to: order.customer },
-          ...(order.buyer ? [{ field: 'penerima', to: order.buyer }] : []),
-          ...(order.buyerPhone ? [{ field: 'telepon', to: order.buyerPhone }] : []),
+          { field: 'customer', to: order.customer },
+          ...(order.buyer ? [{ field: 'recipient', to: order.buyer }] : []),
+          ...(order.buyerPhone ? [{ field: 'phone', to: order.buyerPhone }] : []),
           ...(order.buyerEmail ? [{ field: 'email', to: order.buyerEmail }] : []),
-          ...(order.shipTo ? [{ field: 'alamat', to: order.shipTo }] : []),
-          ...(order.carrier ? [{ field: 'kurir', to: order.carrier }] : []),
-          { field: 'tanggal', to: form.get('date') },
-          { field: 'keterangan', to: order.note },
-          { field: 'ongkir', to: order.finance.shipping },
+          ...(order.shipTo ? [{ field: 'address', to: order.shipTo }] : []),
+          ...(order.carrier ? [{ field: 'courier', to: order.carrier }] : []),
+          { field: 'date', to: form.get('date') },
+          { field: 'note', to: order.note },
+          { field: 'shipping fee', to: order.finance.shipping },
           ...order.finance.lines.map((l) => ({
             field: l.sku,
             to: `${l.qty} × Rp${Number(l.unitPrice).toLocaleString('id-ID')}${l.unitDiscount
@@ -2352,8 +2352,8 @@ export async function handleWrite(form, ip, user, csrf) {
     const { user: invited, token } = await inviteUser({ email: form.get('email'), name: form.get('name'), role: form.get('role'), by });
     const audit = {
       menu: 'users', verb: 'invite', target: invited.email,
-      summary: `Mengundang ${invited.name} (${invited.email}) sebagai ${ROLES[invited.role].label}`,
-      changes: [{ field: 'nama', to: invited.name }, { field: 'email', to: invited.email }, { field: 'peran', to: ROLES[invited.role].label }, { field: 'status', to: STATUS.invited }],
+      summary: `Invited ${invited.name} (${invited.email}) as ${ROLES[invited.role].label}`,
+      changes: [{ field: 'name', to: invited.name }, { field: 'email', to: invited.email }, { field: 'role', to: ROLES[invited.role].label }, { field: 'status', to: STATUS.invited }],
     };
     try {
       await deliverInvitation({ user: invited, token, by });
@@ -2361,12 +2361,12 @@ export async function handleWrite(form, ip, user, csrf) {
       console.error(`dashboard: undangan ${invited.email} dibuat tapi email gagal: ${error.message}`);
       return {
         view: 'users', kind: 'error',
-        message: `${invited.name} tercatat, tapi email gagal dikirim (${error.message}). Perbaiki SMTP lalu tekan "Kirim ulang".`,
-        audit: { ...audit, summary: `${audit.summary} - email gagal dikirim`, changes: [...audit.changes, { field: 'email undangan', to: 'gagal', note: error.message }] },
+        message: `${invited.name} was recorded, but the email failed to send (${error.message}). Fix SMTP, then press "Resend".`,
+        audit: { ...audit, summary: `${audit.summary} - email failed to send`, changes: [...audit.changes, { field: 'invitation email', to: 'failed', note: error.message }] },
       };
     }
     console.log(`dashboard: invited ${invited.email} as ${invited.role}`);
-    return { view: 'users', message: `Undangan terkirim ke ${invited.email}`, audit };
+    return { view: 'users', message: `Invitation sent to ${invited.email}`, audit };
   }
 
   if (action === 'user_resend') {
@@ -2375,45 +2375,45 @@ export async function handleWrite(form, ip, user, csrf) {
     await deliverInvitation({ user: invited, token, by });
     console.log(`dashboard: re-invited ${invited.email}`);
     return {
-      view: 'users', message: `Undangan baru terkirim ke ${invited.email}`,
-      audit: { menu: 'users', verb: 'send', target: invited.email, summary: `Mengirim ulang undangan ke ${invited.name} (${invited.email})`, changes: [{ field: 'tautan undangan', to: 'diperbarui, berlaku 72 jam' }] },
+      view: 'users', message: `New invitation sent to ${invited.email}`,
+      audit: { menu: 'users', verb: 'send', target: invited.email, summary: `Resent invitation to ${invited.name} (${invited.email})`, changes: [{ field: 'invitation link', to: 'renewed, valid for 72 hours' }] },
     };
   }
 
   if (action === 'user_role') {
     const id = String(form.get('id') ?? '');
-    if (id === user.id) throw new Error('peran sendiri tidak bisa diubah');
+    if (id === user.id) throw new Error('you cannot change your own role');
     const { before, after } = await updateUser(id, { role: String(form.get('role') ?? '') });
-    if (before.role === after.role) return { view: 'users', message: `Peran ${after.name} tidak berubah` };
+    if (before.role === after.role) return { view: 'users', message: `${after.name}'s role is unchanged` };
     return {
-      view: 'users', message: `${after.name} sekarang ${ROLES[after.role].label}`,
-      audit: { menu: 'users', verb: 'edit', target: after.email, summary: `Mengubah peran ${after.name} dari ${ROLES[before.role].label} menjadi ${ROLES[after.role].label}`, changes: [{ field: 'peran', from: ROLES[before.role].label, to: ROLES[after.role].label }] },
+      view: 'users', message: `${after.name} is now ${ROLES[after.role].label}`,
+      audit: { menu: 'users', verb: 'edit', target: after.email, summary: `Changed ${after.name}'s role from ${ROLES[before.role].label} to ${ROLES[after.role].label}`, changes: [{ field: 'role', from: ROLES[before.role].label, to: ROLES[after.role].label }] },
     };
   }
 
   if (action === 'user_status') {
     const id = String(form.get('id') ?? '');
-    if (id === user.id) throw new Error('status sendiri tidak bisa diubah');
+    if (id === user.id) throw new Error('you cannot change your own status');
     const status = String(form.get('status') ?? '');
     const { before, after } = await updateUser(id, { status });
     const verb = after.status === 'disabled' ? 'delete' : 'edit';
     return {
-      view: 'users', message: after.status === 'disabled' ? `${after.name} dinonaktifkan; sesinya berakhir` : `${after.name} aktif kembali`,
-      audit: { menu: 'users', verb, target: after.email, summary: `${after.status === 'disabled' ? 'Menonaktifkan' : 'Mengaktifkan kembali'} ${after.name} (${after.email})`, changes: [{ field: 'status', from: STATUS[before.status], to: STATUS[after.status] }] },
+      view: 'users', message: after.status === 'disabled' ? `${after.name} deactivated; their session has ended` : `${after.name} is active again`,
+      audit: { menu: 'users', verb, target: after.email, summary: `${after.status === 'disabled' ? 'Deactivated' : 'Reactivated'} ${after.name} (${after.email})`, changes: [{ field: 'status', from: STATUS[before.status], to: STATUS[after.status] }] },
     };
   }
 
   if (action === 'user_delete') {
     const id = String(form.get('id') ?? '');
-    if (id === user.id) throw new Error('tidak bisa menghapus diri sendiri');
+    if (id === user.id) throw new Error('you cannot delete yourself');
     const removed = await removeUser(id);
     return {
-      view: 'users', message: `${removed.name} dihapus`,
-      audit: { menu: 'users', verb: 'delete', target: removed.email, summary: `Menghapus pengguna ${removed.name} (${removed.email}, ${ROLES[removed.role]?.label ?? removed.role})`, changes: [{ field: 'status', from: STATUS[removed.status] ?? removed.status, to: 'dihapus' }] },
+      view: 'users', message: `${removed.name} deleted`,
+      audit: { menu: 'users', verb: 'delete', target: removed.email, summary: `Deleted user ${removed.name} (${removed.email}, ${ROLES[removed.role]?.label ?? removed.role})`, changes: [{ field: 'status', from: STATUS[removed.status] ?? removed.status, to: 'deleted' }] },
     };
   }
 
-  throw new Error(`aksi tidak dikenal: ${action}`);
+  throw new Error(`unknown action: ${action}`);
 }
 
 /** A failed action still tells the story: who tried what, and why it was refused. */
@@ -2481,13 +2481,13 @@ export default async function handler(req, res) {
       // channels' own limits. nginx carries the same cap (deploy/nginx-api.conf).
       form = await readFormBody(req, 64 * 1024, { multipartLimitBytes: 40 * 1024 * 1024 });
     } catch {
-      send(400, dashboardError('Permintaan tidak valid', 'Data formulir terlalu besar.'));
+      send(400, dashboardError('Invalid request', 'Form data is too large.'));
       return;
     }
 
     if (!csrfValid(session, form.get('csrf'))) {
       console.warn('dashboard: rejected write with a bad CSRF token');
-      send(403, dashboardError('Permintaan ditolak', 'Token formulir tidak cocok. Muat ulang halaman dan coba lagi.'));
+      send(403, dashboardError('Request rejected', 'The form token does not match. Reload the page and try again.'));
       return;
     }
 
@@ -2509,7 +2509,7 @@ export default async function handler(req, res) {
       await recordActivity({
         actor: user, ip, action, status: 'failed', error: error.message,
         menu: ACTION_MENU[action] ?? (form.get('view') || 'products'), verb: 'edit', target: failureTarget(form),
-        summary: `Aksi ${action || '?'} ditolak`,
+        summary: `Action ${action || '?'} refused`,
       });
       redirect(afterWrite(
         { view: form.get('view') || ACTION_MENU[action] || 'products', kind: 'error', message: error.message },
@@ -2555,7 +2555,7 @@ export default async function handler(req, res) {
 
     await clearFailures(ip);
     await touchLogin(account.id);
-    await recordActivity({ actor: account, ip, menu: 'auth', action: 'login', verb: 'login', summary: `${account.name} masuk` });
+    await recordActivity({ actor: account, ip, menu: 'auth', action: 'login', verb: 'login', summary: `${account.name} signed in` });
     redirect(here, { 'Set-Cookie': sessionCookie(issueSession(account)) });
     return;
   }
@@ -2593,7 +2593,7 @@ export default async function handler(req, res) {
     // owner and admins only. It reads nothing and writes nothing.
     if (url.searchParams.get('lab') === 'compress') {
       const json = (status, body) => send(status, JSON.stringify(body), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-      if (!lab) { json(403, { error: 'Tes printer hanya untuk owner dan admin.' }); return; }
+      if (!lab) { json(403, { error: 'The printer test is for the owner and admins only.' }); return; }
       try { json(200, { steps: await compressionLab({ printer }) }); }
       catch (error) { json(500, { error: error.message }); }
       return;
@@ -2637,7 +2637,7 @@ export default async function handler(req, res) {
   try {
     if (view === 'users') {
       if (!can(user, 'users')) {
-        send(403, dashboardError('Tidak berwenang', 'Hanya admin dan pemilik yang bisa membuka halaman pengguna.'));
+        send(403, dashboardError('Not authorised', 'Only admins and the owner can open the users page.'));
         return;
       }
       const users = await listUsers();
@@ -2735,7 +2735,7 @@ export default async function handler(req, res) {
           const prefill = { ...houseDefaults(schema), ...Object.fromEntries(Object.entries(fromTemplate?.values ?? {}).filter(([id]) => known.has(id))) };
           json(200, { attributes: schema, prefill });
         } else {
-          json(400, { error: 'meta tidak dikenal' });
+          json(400, { error: 'unknown meta' });
         }
       } catch (error) {
         console.warn(`dashboard/products meta: ${error.message}`);
@@ -2785,11 +2785,11 @@ export default async function handler(req, res) {
       const code = String(url.searchParams.get('edit')).slice(0, 64);
       const order = await orderById('manual', code).catch(() => null);
       if (!order) {
-        send(404, dashboardError('Transaksi tidak ditemukan', `${code} tidak ada di daftar pesanan.`));
+        send(404, dashboardError('Transaction not found', `${code} is not in the order list.`));
         return;
       }
       if (!EDITABLE_SOURCES.has(String(order.source ?? '').toUpperCase())) {
-        send(403, dashboardError('Tidak bisa diubah', `${code} adalah kirim ulang. Hapus lalu masukkan ulang kalau datanya salah.`));
+        send(403, dashboardError('Cannot be edited', `${code} is a resend. Delete it and enter it again if the data is wrong.`));
         return;
       }
       const ledger = await cached('jurnal', LEDGER_TTL_MS, () => loadSyncLedger().catch(() => ({ orders: {} })), SWR);
@@ -2833,7 +2833,7 @@ export default async function handler(req, res) {
         json(200, { rows: renderOrderPicks({ orders: found }), count: found.length });
       } catch (error) {
         console.error('dashboard/jurnal lookup failed:', error.message);
-        json(502, { error: 'Pencarian ke database gagal, coba lagi sebentar.' });
+        json(502, { error: 'The database search failed, try again in a moment.' });
       }
       return;
     }
@@ -2928,8 +2928,8 @@ export default async function handler(req, res) {
         // any file is no longer new.
         await recordExport(chosen, { actor: user?.email ?? null, only: onlyNew ? 'new' : 'all' });
         await recordActivity({
-          actor: user, ip, menu: 'reviews', action: 'export_klaviyo', verb: 'print', target: `${chosen.length} ulasan`,
-          summary: `Mengunduh CSV Klaviyo${onlyNew ? ' (baru saja)' : ''}: ${chosen.length} ulasan, ${summary.unmapped} tanpa produk`,
+          actor: user, ip, menu: 'reviews', action: 'export_klaviyo', verb: 'print', target: `${chosen.length} reviews`,
+          summary: `Downloaded Klaviyo CSV${onlyNew ? ' (new only)' : ''}: ${chosen.length} reviews, ${summary.unmapped} without a product`,
           changes: Object.entries(summary.byProduct).map(([name, n]) => ({ field: name, to: n })),
         });
         res.statusCode = 200;
@@ -2987,14 +2987,14 @@ export default async function handler(req, res) {
     if (view === 'labels' && url.searchParams.get('board') === '1') {
       const json = (status, body) => send(status, JSON.stringify(body), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       if (user.role === 'packer') {
-        json(403, { error: 'Papan penugasan hanya untuk admin label.' });
+        json(403, { error: 'The assignment board is for label admins only.' });
         return;
       }
       try {
         json(200, await cached('labels:board', 1_500, readLabelBoard));
       } catch (error) {
         console.error('dashboard/labels board failed:', error.message);
-        json(502, { error: 'Papan penugasan belum bisa dibaca, dicoba lagi otomatis.' });
+        json(502, { error: 'The assignment board cannot be read yet, retrying automatically.' });
       }
       return;
     }
@@ -3024,7 +3024,7 @@ export default async function handler(req, res) {
         json(200, { rows: renderLabelLookup({ orders: found, printed, arranged: arrangedNow, people, assignments: handed, user, shelf, shelfTurn }), count: found.length });
       } catch (error) {
         console.error('dashboard/labels lookup failed:', error.message);
-        json(502, { error: 'Pencarian ke database gagal, coba lagi sebentar.' });
+        json(502, { error: 'The database search failed, try again in a moment.' });
       }
       return;
     }
@@ -3202,13 +3202,13 @@ export default async function handler(req, res) {
  * Jurnal's own words.
  */
 async function productIntoJurnal(sku) {
-  if (process.env.MEKARI_SYNC_LIVE !== '1' || !isMekariConfigured()) return 'tidak aktif';
+  if (process.env.MEKARI_SYNC_LIVE !== '1' || !isMekariConfigured()) return 'inactive';
   try {
     const out = await ensureProductsFor([sku]);
-    if (out.created.length) return 'produk dibuat';
-    if (out.alreadyThere.length) return 'produk sudah ada';
-    return `gagal (${out.failed.map((f) => f.error.trim()).join('; ')}) - dibuat otomatis saat faktur pertama`;
+    if (out.created.length) return 'product created';
+    if (out.alreadyThere.length) return 'product already there';
+    return `failed (${out.failed.map((f) => f.error.trim()).join('; ')}) - created automatically with the first invoice`;
   } catch (error) {
-    return `gagal (${error.message}) - dibuat otomatis saat faktur pertama`;
+    return `failed (${error.message}) - created automatically with the first invoice`;
   }
 }

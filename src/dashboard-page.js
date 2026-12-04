@@ -34,11 +34,13 @@ export const escape = (value) =>
   );
 
 const rupiah = (n) => 'Rp' + Math.round(n).toLocaleString('id-ID');
+/** "1 order" / "2 orders": the count and its noun, agreeing. */
+const plural = (n, one, many = `${one}s`) => `${n} ${Number(n) === 1 ? one : many}`;
 
 const todayWib = businessToday;
 
 const wibStamp = (iso) =>
-  new Date(iso).toLocaleString('id-ID', {
+  new Date(iso).toLocaleString('en-GB', {
     day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: zoneName(),
   }) + ' WIB';
 
@@ -54,7 +56,7 @@ const wibStamp = (iso) =>
  * from the one the page filters by is worse than either choice alone.
  */
 const dateTime = (epochSeconds, channel = null) =>
-  new Date(epochSeconds * 1000).toLocaleString('id-ID', {
+  new Date(epochSeconds * 1000).toLocaleString('en-GB', {
     day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit',
     timeZone: zoneForChannel(channel).name,
   });
@@ -119,9 +121,9 @@ export const svg = (name, cls = '') =>
 
 
 export const VIEWS = {
-  orders: 'Pesanan', process: 'Proses', labels: 'Label',
-  stock: 'Stok', products: 'Produk', forecast: 'Prakiraan', reviews: 'Ulasan',
-  agent: 'AI Agent', users: 'Pengguna',
+  orders: 'Orders', process: 'Process', labels: 'Labels',
+  stock: 'Stock', products: 'Products', forecast: 'Forecast', reviews: 'Reviews',
+  agent: 'AI Agent', users: 'Users',
 };
 
 /**
@@ -131,7 +133,7 @@ export const VIEWS = {
  * stopped earning a place in the menu. The one thing an operator does reach for - typing
  * in a sale that never went through a marketplace - is a button on the orders page.
  */
-export const HIDDEN_VIEWS = { jurnal: 'Jurnal', activity: 'Aktivitas', express: 'Pickup Instant' };
+export const HIDDEN_VIEWS = { jurnal: 'Jurnal', activity: 'Activity', express: 'Instant Pickup' };
 export const VALID_VIEWS = { ...VIEWS, ...HIDDEN_VIEWS };
 
 /** Tabs that need a permission the person may not have are not shown, not merely refused. */
@@ -148,7 +150,7 @@ function viewNav(current, rangeQuery, user = null, { log = false } = {}) {
     .map(([id, label]) => {
       const query = id === 'products' || id === 'users' || id === 'agent' ? `?view=${id}` : `?view=${id}${rangeQuery}`;
       const count = Number(user?.badges?.[id]) || 0;
-      const badge = count ? `<span class="viewtab__n" title="${count} perlu konfirmasi">${count > 99 ? '99+' : count}</span>` : '';
+      const badge = count ? `<span class="viewtab__n" title="${count} to confirm">${count > 99 ? '99+' : count}</span>` : '';
       return `<a class="viewtab ${id === current ? 'is-on' : ''}" href="${escape(query)}">${escape(label)}${badge}</a>`;
     })
     .join('');
@@ -157,13 +159,13 @@ function viewNav(current, rangeQuery, user = null, { log = false } = {}) {
   // Typing in an off-marketplace sale is the only reason left to open Jurnal by hand, so
   // the door to it stands on the page the operator is already looking at.
   if (current === 'orders' && can(user, 'write')) {
-    end.push(`<a class="viewadd" href="?view=jurnal&amp;add=1">${svg('plus')}<span>Tambah transaksi</span></a>`);
+    end.push(`<a class="viewadd" href="?view=jurnal&amp;add=1">${svg('plus')}<span>Add transaction</span></a>`);
   }
   if (!log && LOGGED_MENUS.has(current) && (!user || canView(user, 'activity'))) {
-    end.push(`<a class="viewlog" href="${escape(`?view=activity&menu=${current}${rangeQuery}`)}">${svg('history')}<span>Log aktivitas</span></a>`);
+    end.push(`<a class="viewlog" href="${escape(`?view=activity&menu=${current}${rangeQuery}`)}">${svg('history')}<span>Activity log</span></a>`);
   }
   return {
-    tabs: `<nav class="views" aria-label="Halaman">${tabs}</nav>`,
+    tabs: `<nav class="views" aria-label="Pages">${tabs}</nav>`,
     actions: end.join(''),
   };
 }
@@ -173,7 +175,7 @@ function stageBar(stages, total) {
   const segments = STAGES.filter((s) => stages[s] > 0)
     .map((s) => `<span class="seg seg--${STAGE_META[s].tone}" style="flex:${stages[s]}" title="${STAGE_META[s].label}: ${stages[s]}"></span>`)
     .join('');
-  return `<div class="bar" role="img" aria-label="Sebaran status pesanan">${segments}</div>`;
+  return `<div class="bar" role="img" aria-label="Order status breakdown">${segments}</div>`;
 }
 
 /** A dense inline figure. Four of these fit where one KPI card used to sit. */
@@ -223,7 +225,7 @@ function celebration(flash) {
     </div>
     <h2 class="yay__title">${escape(flash.celebrate.title)}</h2>
     <p class="yay__text">${escape(flash.text)}</p>
-    <button class="yay__ok" type="button" id="yay-ok">Lanjut</button>
+    <button class="yay__ok" type="button" id="yay-ok">Continue</button>
   </div>
 </div>`;
 }
@@ -251,7 +253,7 @@ function channelCard(id, bucket) {
     </header>
     <p class="ch__rev">${escape(rupiah(bucket.received))}</p>
     ${stageBar(bucket.stages, bucket.count)}
-    <div class="ch__pills">${pills || '<span class="mini mini--muted">Tidak ada pesanan</span>'}</div>
+    <div class="ch__pills">${pills || '<span class="mini mini--muted">No orders</span>'}</div>
   </article>`;
 }
 
@@ -308,7 +310,7 @@ export function pager(paged, { baseQuery, noun }) {
   const { page, pages, total, from, to, perPage } = paged;
   const href = (p, per = perPage) => escape(pageHref(baseQuery, p, per));
   const summary = total
-    ? `<span class="pager__sum">Menampilkan <b>${idNumber(from)}&ndash;${idNumber(to)}</b> dari <b>${idNumber(total)}</b> ${escape(noun)}</span>`
+    ? `<span class="pager__sum">Showing <b>${idNumber(from)}&ndash;${idNumber(to)}</b> of <b>${idNumber(total)}</b> ${escape(noun)}</span>`
     : `<span class="pager__sum">0 ${escape(noun)}</span>`;
 
   const numbers = pages > 1
@@ -316,23 +318,23 @@ export function pager(paged, { baseQuery, noun }) {
       ? '<span class="pager__gap" aria-hidden="true">&hellip;</span>'
       : p === page
         ? `<span class="pager__n is-on" aria-current="page">${idNumber(p)}</span>`
-        : `<a class="pager__n" href="${href(p)}" aria-label="Halaman ${p}">${idNumber(p)}</a>`).join('')
+        : `<a class="pager__n" href="${href(p)}" aria-label="Page ${p}">${idNumber(p)}</a>`).join('')
     : '';
   const prev = page > 1
-    ? `<a class="pager__btn" href="${href(page - 1)}" rel="prev" aria-label="Halaman sebelumnya">${svg('chevL')}</a>`
+    ? `<a class="pager__btn" href="${href(page - 1)}" rel="prev" aria-label="Previous page">${svg('chevL')}</a>`
     : `<span class="pager__btn is-off" aria-disabled="true">${svg('chevL')}</span>`;
   const next = page < pages
-    ? `<a class="pager__btn" href="${href(page + 1)}" rel="next" aria-label="Halaman berikutnya">${svg('chevR')}</a>`
+    ? `<a class="pager__btn" href="${href(page + 1)}" rel="next" aria-label="Next page">${svg('chevR')}</a>`
     : `<span class="pager__btn is-off" aria-disabled="true">${svg('chevR')}</span>`;
 
   const sizes = PER_PAGE_OPTIONS.map((n) => n === perPage
     ? `<span class="pager__size is-on" aria-current="true">${n}</span>`
-    : `<a class="pager__size" href="${href(1, n)}" aria-label="${n} per halaman">${n}</a>`).join('');
+    : `<a class="pager__size" href="${href(1, n)}" aria-label="${n} per page">${n}</a>`).join('');
 
-  return `<nav class="pager" aria-label="Halaman ${escape(noun)}">
+  return `<nav class="pager" aria-label="${escape(noun)} pages">
     ${summary}
     ${pages > 1 ? `<span class="pager__pages">${prev}${numbers}${next}</span>` : ''}
-    <span class="pager__sizes"><span class="pager__lbl">Per halaman</span>${sizes}</span>
+    <span class="pager__sizes"><span class="pager__lbl">Per page</span>${sizes}</span>
   </nav>`;
 }
 
@@ -355,17 +357,17 @@ function channelTag(order) {
  * name, so the print form never posts them.
  */
 const MULTI_FILTERS = {
-  ch: { word: 'Kanal', all: 'Semua kanal', blank: 'Tanpa kanal' },
-  carrier: { word: 'Kurir', all: 'Semua kurir', blank: 'Belum ada kurir' },
+  ch: { word: 'Channel', all: 'All channels', blank: 'No channel' },
+  carrier: { word: 'Courier', all: 'All couriers', blank: 'No courier yet' },
   // A parcel of two products or more has no product of its own: that is "Lainnya".
-  products: { word: 'Produk', all: 'Semua produk', blank: 'Lainnya', hint: 'Isi lebih dari satu produk', sort: 'name' },
+  products: { word: 'Product', all: 'All products', blank: 'Other', hint: 'More than one product', sort: 'name' },
 };
 function multiFilter(key) {
   const f = MULTI_FILTERS[key];
-  const said = escape(`Saring ${f.word.toLowerCase()}`);
+  const said = escape(`Filter by ${f.word.toLowerCase()}`);
   return `<details class="lbf lbm" data-multi="${key}" data-blank="${escape(f.blank)}"${f.hint ? ` data-hint="${escape(f.hint)}"` : ''}${f.sort ? ` data-sort="${f.sort}"` : ''}>`
     + `<summary class="lbf__w" aria-label="${said}">${escape(f.word)}</summary>`
-    + `<div class="lbm__pop" role="group" aria-label="${said}"><div class="lbm__list"></div><p class="lbm__none" hidden>Tidak ada pilihan</p>`
+    + `<div class="lbm__pop" role="group" aria-label="${said}"><div class="lbm__list"></div><p class="lbm__none" hidden>No options</p>`
     + `<button type="button" class="lbm__clr">${escape(f.all)}</button></div></details>`;
 }
 
@@ -398,9 +400,9 @@ function soleProductOf(order) {
 /** Escaped: a marketplace order at what it pays out, anything else at its own total. */
 function orderWorth(order) {
   if (!isMarketplace(order)) return escape(rupiah(order.total));
-  if (!order.received) return '<span class="dim" title="Belum terbaca dari platform">&mdash;</span>';
+  if (!order.received) return '<span class="dim" title="Not read from the platform yet">&mdash;</span>';
   const text = escape(rupiah(order.received.amount));
-  return order.received.estimate ? `<span title="Estimasi, belum cair">&asymp; ${text}</span>` : text;
+  return order.received.estimate ? `<span title="Estimate, not paid out yet">&asymp; ${text}</span>` : text;
 }
 
 function row(order, index) {
@@ -408,15 +410,15 @@ function row(order, index) {
   const track = order.tracking
     ? `<span class="mono">${escape(order.tracking)}</span>`
     : AWAITING_AWB.has(order.stage)
-      ? '<span class="await">menunggu</span>'
+      ? '<span class="await">waiting</span>'
       : '<span class="dim">&mdash;</span>';
-  return `<tr class="row" tabindex="0" role="button" aria-label="Rincian pesanan ${escape(order.id)}"
+  return `<tr class="row" tabindex="0" role="button" aria-label="Order details ${escape(order.id)}"
     data-detail="od-${index}" data-key="${escape(`${order.channel}:${order.id}`)}" data-channel="${order.channel}" data-stage="${order.stage}">
     <td>${channelTag(order)}</td>
     <td class="mono nowrap">${escape(order.id)}</td>
     <td class="nowrap dim">${escape(dateTime(order.createdAt, order.channel))}</td>
     <td>${escape(order.buyer) || '<span class="dim">&mdash;</span>'}${order.gifts?.length
-      ? `<span class="gift-mark" title="${escape(`Hadiah: ${giftLinesOf(order).map((g) => `${g.qty}× ${[g.name, g.variant].filter(Boolean).join(' ')}`).join(', ')}`)}">${svg('gift')}<span class="visually-hidden">Ada hadiah</span></span>` : ''}</td>
+      ? `<span class="gift-mark" title="${escape(`Gift: ${giftLinesOf(order).map((g) => `${g.qty}× ${[g.name, g.variant].filter(Boolean).join(' ')}`).join(', ')}`)}">${svg('gift')}<span class="visually-hidden">Has a gift</span></span>` : ''}</td>
     <td class="num mono">${orderWorth(order)}</td>
     <td><span class="pill pill--${stage.tone}">${escape(stage.label)}</span></td>
     <td class="nowrap dim">${escape(order.carrier) || '&mdash;'}</td>
@@ -442,7 +444,7 @@ export const EDITABLE_MANUAL_SOURCES = new Set(SELLING_SOURCES);
 function editButton(order, { back }) {
   if (order.channel !== 'manual' || !EDITABLE_MANUAL_SOURCES.has(String(order.source ?? '').toUpperCase())) return '';
   return `<a class="od__sync__b" href="?view=jurnal&amp;edit=${escape(encodeURIComponent(order.id))}&amp;back=${escape(encodeURIComponent(back))}">
-    ${svg('list')}<span>Ubah transaksi</span></a>`;
+    ${svg('list')}<span>Edit transaction</span></a>`;
 }
 
 function discardButton(order, { csrf, back }) {
@@ -450,20 +452,20 @@ function discardButton(order, { csrf, back }) {
   const isResend = String(order.source ?? '').toUpperCase() === 'RS';
   return `<form class="od__sync od__sync--bad" method="post"
       data-confirm="${isResend
-        ? `Hapus ${escape(order.id)}? Catatan kirim ulang ini hilang dari dashboard, dan ini tidak bisa dibatalkan.`
-        : `Hapus ${escape(order.id)} senilai ${escape(rupiah(order.total))}? Fakturnya di Mekari Jurnal ikut dihapus, dan ini tidak bisa dibatalkan.`}">
+        ? `Delete ${escape(order.id)}? This resend record disappears from the dashboard, and it cannot be undone.`
+        : `Delete ${escape(order.id)} worth ${escape(rupiah(order.total))}? Its invoice in Mekari Jurnal is deleted too, and it cannot be undone.`}">
     <input type="hidden" name="csrf" value="${escape(csrf)}">
     <input type="hidden" name="action" value="discard_manual">
     <input type="hidden" name="order" value="${escape(order.id)}">
     <input type="hidden" name="view" value="orders">
     <input type="hidden" name="back" value="${escape(back)}">
-    <button class="od__sync__b um__act--bad" type="submit">${svg('trash')}<span>Hapus transaksi</span></button>
+    <button class="od__sync__b um__act--bad" type="submit">${svg('trash')}<span>Delete transaction</span></button>
     ${editButton(order, { back })}
     <span class="od__sync__n">${isResend
       // A resend never reached Jurnal, so saying its invoice goes with it would be
       // describing a document that does not exist.
-      ? 'Kirim ulang tidak pernah masuk Mekari Jurnal, jadi menghapusnya hanya menghapus catatan di dashboard ini.'
-      : 'Transaksi yang diketik manual. Menghapusnya juga menghapus fakturnya di Jurnal - kecuali faktur itu sudah menerima pembayaran.'}</span>
+      ? 'A resend never reaches Mekari Jurnal, so deleting it only removes the record on this dashboard.'
+      : 'A transaction typed in by hand. Deleting it also deletes its invoice in Jurnal - unless that invoice has already received a payment.'}</span>
   </form>`;
 }
 
@@ -474,7 +476,7 @@ function discardButton(order, { csrf, back }) {
 function refundButton(order, { csrf, back }) {
   if (order.channel === 'manual' || !csrf) return '';
   return `<form class="od__sync od__sync--bad" method="post"
-      data-confirm="Refund ${escape(order.id)} senilai ${escape(rupiah(order.total))}? Pesanan ini hilang dari dashboard dan dicatat sebagai retur penjualan di Mekari Jurnal (fakturnya tetap ada). Uangnya dikembalikan tim finance, bukan sistem. Tidak bisa dibatalkan.">
+      data-confirm="Refund ${escape(order.id)} worth ${escape(rupiah(order.total))}? This order disappears from the dashboard and is recorded as a sales return in Mekari Jurnal (its invoice stays). The money is returned by the finance team, not the system. This cannot be undone.">
     <input type="hidden" name="csrf" value="${escape(csrf)}">
     <input type="hidden" name="action" value="refund_order">
     <input type="hidden" name="channel" value="${escape(order.channel)}">
@@ -482,7 +484,7 @@ function refundButton(order, { csrf, back }) {
     <input type="hidden" name="view" value="orders">
     <input type="hidden" name="back" value="${escape(back)}">
     <button class="od__sync__b um__act--bad" type="submit">${svg('trash')}<span>Refund</span></button>
-    <span class="od__sync__n">Hapus dari dashboard dan catat retur penjualan di Mekari Jurnal (faktur tetap ada). Pengembalian dana dilakukan tim finance.</span>
+    <span class="od__sync__n">Remove from the dashboard and record a sales return in Mekari Jurnal (the invoice stays). The finance team handles the refund.</span>
   </form>`;
 }
 
@@ -501,7 +503,7 @@ function lineDiscount(l) {
   const total = unit * (Number(l.qty) || 0);
   const how = l.discountPercent !== undefined && Number.isFinite(Number(l.discountPercent))
     ? `${escape(percentText(l.discountPercent))} &middot; ` : '';
-  return `<span class="od__disc">Diskon ${how}-${escape(rupiah(total))}</span>`;
+  return `<span class="od__disc">Discount ${how}-${escape(rupiah(total))}</span>`;
 }
 
 /**
@@ -512,9 +514,9 @@ function lineDiscount(l) {
 function discountDetail(applied, discounted) {
   const rows = applied.filter((d) => d.amount > 0 || d.percent || d.fixed);
   if (rows.length === 0) return '';
-  return `<ul class="od__dl" aria-label="Rincian diskon">${rows.map((d) => `<li>
-    <span class="od__dl__n">${d.code ? '<span class="od__dl__t">Kode</span>' : ''}<b class="mono">${escape(d.label)}</b>${
-      d.shipping ? ' <span class="dim">ongkir</span>' : ''}</span>
+  return `<ul class="od__dl" aria-label="Discount breakdown">${rows.map((d) => `<li>
+    <span class="od__dl__n">${d.code ? '<span class="od__dl__t">Code</span>' : ''}<b class="mono">${escape(d.label)}</b>${
+      d.shipping ? ' <span class="dim">shipping</span>' : ''}</span>
     <span class="od__dl__v">${d.percent ? escape(percentText(d.percent)) : escape(rupiah(d.fixed ?? 0))}</span>
     <b class="od__dl__a mono">-${escape(rupiah(d.amount))}</b>
   </li>`).join('')}</ul>`;
@@ -540,7 +542,7 @@ function giftSection(order, index, { csrf, back, ctx }) {
       <span class="gf__img">${pic(g.sku) ? `<img src="${escape(pic(g.sku))}" alt="" width="40" height="40" loading="lazy" decoding="async">` : svg('gift')}</span>
       <span class="gf__n"><b>${escape(g.name)}</b>${g.variant ? `<small>${escape(g.variant)}</small>` : ''}</span>
       <span class="gf__q mono">&times;${escape(String(g.qty))}</span>
-      ${open ? `<form class="gf__rm" method="post" data-confirm-text="${escape(`Lepas hadiah ${g.qty}× ${label(g)} dari ${order.id}? Stoknya kembali tersedia.`)}">
+      ${open ? `<form class="gf__rm" method="post" data-confirm-text="${escape(`Remove the gift ${g.qty}× ${label(g)} from ${order.id}? Its stock becomes available again.`)}">
         <input type="hidden" name="csrf" value="${escape(csrf)}">
         <input type="hidden" name="action" value="gift_remove">
         <input type="hidden" name="channel" value="${escape(order.channel)}">
@@ -549,21 +551,21 @@ function giftSection(order, index, { csrf, back, ctx }) {
         <input type="hidden" name="token" value="${escape(`${ctx.token}-r${index}-${g.sku}`.replace(/[^a-z0-9-]/gi, '').toLowerCase().slice(0, 64))}">
         <input type="hidden" name="view" value="orders">
         <input type="hidden" name="back" value="${escape(back)}">
-        <button class="gf__x um__act--bad" type="submit" aria-label="Lepas hadiah ${escape(label(g))}" title="Lepas hadiah">${svg('x')}</button>
+        <button class="gf__x um__act--bad" type="submit" aria-label="Remove gift ${escape(label(g))}" title="Remove gift">${svg('x')}</button>
       </form>` : ''}
     </li>`;
-  return `<section class="gf${gifts.length ? ' gf--has' : ''}" aria-label="Hadiah untuk pesanan ${escape(order.id)}">
+  return `<section class="gf${gifts.length ? ' gf--has' : ''}" aria-label="Gifts for order ${escape(order.id)}">
     <header class="gf__h">
       <span class="gf__ico" aria-hidden="true">${svg('gift')}</span>
-      <span class="gf__t"><b>Hadiah</b><small>Masuk ke paket &middot; tagihan pembeli tidak berubah</small></span>
+      <span class="gf__t"><b>Gifts</b><small>Goes in the parcel &middot; the buyer's bill does not change</small></span>
       ${units ? `<span class="gf__count mono">${escape(String(units))} item</span>` : ''}
     </header>
     ${gifts.length ? `<ul class="gf__list">${gifts.map(item).join('')}</ul>` : ''}
     ${open
       ? `<button class="gf__add" type="button" data-gift-open data-channel="${escape(order.channel)}" data-order="${escape(order.id)}" data-key="${escape(key)}" data-back="${escape(back)}" data-token="${escape(`${ctx.token}-a${index}`)}" aria-expanded="false">
-          ${svg('plus')}<span>${gifts.length ? 'Tambah hadiah lain' : 'Tambah produk sebagai hadiah'}</span></button>
+          ${svg('plus')}<span>${gifts.length ? 'Add another gift' : 'Add a product as a gift'}</span></button>
         <div class="gf__slot" data-gift-slot></div>`
-      : `<p class="gf__lock">${svg('lock')}<span>${escape(verdict.text || 'Hadiah tidak bisa diubah lagi')}</span></p>`}
+      : `<p class="gf__lock">${svg('lock')}<span>${escape(verdict.text || 'Gifts can no longer be changed')}</span></p>`}
   </section>`;
 }
 
@@ -582,14 +584,14 @@ function giftPicker(ctx, csrf) {
       <input class="gp__radio" type="radio" name="sku" value="${escape(p.sku)}" required${out ? ' disabled' : ''} data-avail="${escape(String(Math.max(0, p.available)))}" data-label="${escape(label)}">
       <span class="gp__img">${p.img ? `<img src="${escape(p.img)}" alt="" width="56" height="56" loading="lazy" decoding="async">` : svg('cube')}</span>
       <span class="gp__name"><b>${escape(p.name)}</b>${p.variant ? `<small>${escape(p.variant)}</small>` : ''}</span>
-      <span class="gp__stock gp__stock--${tone(p.available)}">${out ? 'Stok habis' : `Tersedia <b class="mono">${escape(String(p.available))}</b>`}</span>
+      <span class="gp__stock gp__stock--${tone(p.available)}">${out ? 'Out of stock' : `Available <b class="mono">${escape(String(p.available))}</b>`}</span>
       ${p.gift ? '<span class="gp__tag">Free gift</span>' : ''}
       <span class="gp__tick" aria-hidden="true">${svg('check')}</span>
     </label>`;
   }).join('');
   const minus = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 12h12"/></svg>';
   return `<template id="gift-picker">
-    <form class="gp" method="post" data-gift-form data-confirm-text="Tambahkan hadiah ini ke pesanan?">
+    <form class="gp" method="post" data-gift-form data-confirm-text="Add this gift to the order?">
       <input type="hidden" name="csrf" value="${escape(csrf)}">
       <input type="hidden" name="action" value="gift_add">
       <input type="hidden" name="channel" value="" data-gp-channel>
@@ -598,21 +600,21 @@ function giftPicker(ctx, csrf) {
       <input type="hidden" name="view" value="orders">
       <input type="hidden" name="back" value="" data-gp-back>
       <div class="gp__bar">
-        <label class="gp__search">${svg('search')}<input type="search" placeholder="Cari produk..." autocomplete="off" aria-label="Cari produk untuk hadiah" data-gp-q></label>
-        <button class="gp__only" type="button" aria-pressed="false" data-gp-only>Hanya yang tersedia</button>
+        <label class="gp__search">${svg('search')}<input type="search" placeholder="Search products..." autocomplete="off" aria-label="Search products for the gift" data-gp-q></label>
+        <button class="gp__only" type="button" aria-pressed="false" data-gp-only>Available only</button>
       </div>
-      <div class="gp__grid" role="radiogroup" aria-label="Pilih produk hadiah">${cards}</div>
-      <p class="gp__none" hidden>Tidak ada produk yang cocok.</p>
+      <div class="gp__grid" role="radiogroup" aria-label="Choose the gift product">${cards}</div>
+      <p class="gp__none" hidden>No matching products.</p>
       <div class="gp__foot">
-        <p class="gp__sel" data-gp-sel aria-live="polite">Pilih satu produk di atas.</p>
+        <p class="gp__sel" data-gp-sel aria-live="polite">Pick one product above.</p>
         <div class="sw__step gp__step">
-          <button class="sw__s" type="button" data-gp-step="-1" aria-label="Kurangi jumlah">${minus}</button>
-          <input class="sw__q mono" name="qty" type="number" min="1" max="20" step="1" value="1" inputmode="numeric" required aria-label="Jumlah hadiah" data-gp-qty>
-          <button class="sw__s" type="button" data-gp-step="1" aria-label="Tambah jumlah">${svg('plus')}</button>
+          <button class="sw__s" type="button" data-gp-step="-1" aria-label="Decrease quantity">${minus}</button>
+          <input class="sw__q mono" name="qty" type="number" min="1" max="20" step="1" value="1" inputmode="numeric" required aria-label="Gift quantity" data-gp-qty>
+          <button class="sw__s" type="button" data-gp-step="1" aria-label="Increase quantity">${svg('plus')}</button>
         </div>
-        <button class="gp__go" type="submit" disabled data-gp-go>${svg('gift')}<span>Tambahkan hadiah</span></button>
+        <button class="gp__go" type="submit" disabled data-gp-go>${svg('gift')}<span>Add gift</span></button>
       </div>
-      <p class="gp__hint">${svg('info')}<span>Stok tersedia = di rak dikurangi pesanan yang belum dicetak. Produk yang habis tidak bisa dipilih, dan stok diperiksa lagi saat disimpan.</span></p>
+      <p class="gp__hint">${svg('info')}<span>Available stock = on the shelf minus orders not printed yet. Products that are out of stock cannot be picked, and stock is checked again on save.</span></p>
     </form>
   </template>`;
 }
@@ -638,8 +640,8 @@ export function orderDetail(order, index, { csrf = null, back = '', gifts = null
   const phoneField = (value) => {
     const intl = phoneForWa(value);
     const link = intl ? waLink(intl) : '';
-    if (!link) return field('Telepon', value, true);
-    return `<div class="od__f"><dt>Telepon</dt><dd class="mono"><a class="od__wa" href="${escape(link)}" target="_blank" rel="noopener noreferrer" title="Chat WhatsApp">${escape(phoneDisplay(intl))}${svg('chat')}</a></dd></div>`;
+    if (!link) return field('Phone', value, true);
+    return `<div class="od__f"><dt>Phone</dt><dd class="mono"><a class="od__wa" href="${escape(link)}" target="_blank" rel="noopener noreferrer" title="Chat on WhatsApp">${escape(phoneDisplay(intl))}${svg('chat')}</a></dd></div>`;
   };
 
   const items = lines.map((l) => `<tr>
@@ -666,35 +668,35 @@ export function orderDetail(order, index, { csrf = null, back = '', gifts = null
       <span class="pill pill--${stage.tone}">${escape(stage.label)}</span>
       <span class="od__when">${escape(dateTime(order.createdAt, order.channel))}</span>
     </div>
-    ${order.editedBy ? `<p class="od__edited">${svg('warn')}<span>Diubah oleh <b>${escape(order.editedBy)}</b> &middot; ${
+    ${order.editedBy ? `<p class="od__edited">${svg('warn')}<span>Edited by <b>${escape(order.editedBy)}</b> &middot; ${
       escape(dateTime(order.editedAt, order.channel))}${
       Number(order.editedTimes) > 1 ? ` &middot; ${escape(String(order.editedTimes))}&times;` : ''}</span></p>` : ''}
 
     <p class="od__id mono">${escape(order.id)}</p>
     ${order.resendFor?.id ? `<p class="od__ref">
-      <span class="od__ref__l">Kirim ulang untuk</span>
+      <span class="od__ref__l">Resend for</span>
       <a class="od__ref__a mono" href="?view=orders&amp;q=${escape(encodeURIComponent(order.resendFor.id))}">${escape(order.resendFor.id)}</a>
       <span class="dim">${escape(CHANNELS[order.resendFor.channel]?.label ?? order.resendFor.channel)}</span>
       ${order.finance?.wrongGoods?.value
-        ? `<span class="od__ref__v">barang hilang ${escape(rupiah(order.finance.wrongGoods.value))}</span>` : ''}
+        ? `<span class="od__ref__v">goods lost ${escape(rupiah(order.finance.wrongGoods.value))}</span>` : ''}
     </p>
     ${order.finance?.wrongGoods?.lines?.length ? `<ul class="od__wrong">${
       order.finance.wrongGoods.lines.map((l) => `<li><span>${escape(l.name || l.sku)}</span><b class="mono">${escape(String(l.qty ?? 0))}</b></li>`).join('')
     }</ul>` : ''}` : ''}
 
     <dl class="od__grid">
-      ${field('Pembeli', order.buyer)}
+      ${field('Buyer', order.buyer)}
       ${field('Username Shopee', order.buyerUsername, true)}
       ${phoneField(order.buyerPhone)}
       ${field('Email', order.buyerEmail)}
-      ${field('Kurir', order.carrier)}
-      ${field('Resi', order.tracking, true)}
+      ${field('Courier', order.carrier)}
+      ${field('Tracking', order.tracking, true)}
       ${field('Status platform', order.status)}
     </dl>
-    ${order.shipTo ? `<dl class="od__grid od__grid--wide">${field('Alamat', order.shipTo)}</dl>` : ''}
+    ${order.shipTo ? `<dl class="od__grid od__grid--wide">${field('Address', order.shipTo)}</dl>` : ''}
 
     ${items ? `<table class="od__items">
-      <thead><tr><th>Produk</th><th class="num">Qty</th>${priced ? '<th class="num">Harga</th><th class="num">Subtotal</th>' : ''}</tr></thead>
+      <thead><tr><th>Product</th><th class="num">Qty</th>${priced ? '<th class="num">Price</th><th class="num">Subtotal</th>' : ''}</tr></thead>
       <tbody>${items}</tbody>
     </table>` : ''}
 
@@ -704,11 +706,11 @@ export function orderDetail(order, index, { csrf = null, back = '', gifts = null
 
     <dl class="od__sum">
       <div><dt>Unit</dt><dd class="mono">${escape(String(units))}</dd></div>
-      ${discounted > 0 ? `<div><dt>Harga barang</dt><dd class="mono">${escape(rupiah(gross))}</dd></div>
-      <div class="od__sum--disc"><dt>Diskon</dt><dd class="mono">-${escape(rupiah(discounted))}</dd></div>` : ''}
-      ${order.finance?.shipping ? `<div><dt>Ongkir</dt><dd class="mono">${escape(rupiah(order.finance.shipping))}</dd></div>` : ''}
-      ${isMarketplace(order) ? `<div><dt>Dibayar pembeli</dt><dd class="mono">${escape(rupiah(order.total))}</dd></div>` : ''}
-      <div class="od__total"><dt>${isMarketplace(order) ? (order.received?.estimate ? 'Diterima (estimasi)' : 'Diterima') : 'Total'}</dt><dd class="mono">${orderWorth(order)}</dd></div>
+      ${discounted > 0 ? `<div><dt>Goods price</dt><dd class="mono">${escape(rupiah(gross))}</dd></div>
+      <div class="od__sum--disc"><dt>Discount</dt><dd class="mono">-${escape(rupiah(discounted))}</dd></div>` : ''}
+      ${order.finance?.shipping ? `<div><dt>Shipping</dt><dd class="mono">${escape(rupiah(order.finance.shipping))}</dd></div>` : ''}
+      ${isMarketplace(order) ? `<div><dt>Paid by buyer</dt><dd class="mono">${escape(rupiah(order.total))}</dd></div>` : ''}
+      <div class="od__total"><dt>${isMarketplace(order) ? (order.received?.estimate ? 'Received (estimate)' : 'Received') : 'Total'}</dt><dd class="mono">${orderWorth(order)}</dd></div>
     </dl>
 
     ${discardButton(order, { csrf, back })}
@@ -716,7 +718,7 @@ export function orderDetail(order, index, { csrf = null, back = '', gifts = null
 
     <a class="od__print" target="_blank" rel="noopener"
        href="/api/invoice?channel=${escape(order.channel)}&amp;id=${escape(encodeURIComponent(order.id))}">
-      ${svg('printer')}<span>Cetak faktur</span>
+      ${svg('printer')}<span>Print invoice</span>
     </a>
   </div>`;
 }
@@ -731,14 +733,14 @@ export function orderDetail(order, index, { csrf = null, back = '', gifts = null
  */
 export function ageOfData(readAt, generatedAt, settleFailed = false) {
   if (settleFailed) {
-    return { tone: 'bad', text: 'platform tidak bisa dibaca ulang - data mungkin tertinggal' };
+    return { tone: 'bad', text: 'the platform could not be re-read - data may be behind' };
   }
   if (!readAt) return null;
   const minutes = Math.floor((generatedAt - readAt * 1000) / 60_000);
   if (minutes < 15) return null;
-  if (minutes < 120) return { tone: 'flag', text: `baris tertua dibaca ${minutes} menit lalu` };
+  if (minutes < 120) return { tone: 'flag', text: `oldest row read ${minutes} min ago` };
   const hours = Math.round(minutes / 60);
-  return { tone: 'bad', text: `baris tertua dibaca ${hours} jam lalu` };
+  return { tone: 'bad', text: `oldest row read ${hours} h ago` };
 }
 
 export function shell({
@@ -773,42 +775,42 @@ export function shell({
     .join('');
 
   const notice = flash
-    ? `<div class="alert ${flash.kind === 'error' ? '' : 'alert--ok alert--toast'}"${flash.kind === 'error' ? '' : ' data-brief'} role="status">${svg(flash.kind === 'error' ? 'warn' : 'check')}<span>${escape(flash.text)}</span>${flash.kind === 'error' ? '' : `<button type="button" class="alert__x" data-dismiss aria-label="Tutup">${svg('x')}</button>`}</div>`
+    ? `<div class="alert ${flash.kind === 'error' ? '' : 'alert--ok alert--toast'}"${flash.kind === 'error' ? '' : ' data-brief'} role="status">${svg(flash.kind === 'error' ? 'warn' : 'check')}<span>${escape(flash.text)}</span>${flash.kind === 'error' ? '' : `<button type="button" class="alert__x" data-dismiss aria-label="Close">${svg('x')}</button>`}</div>`
     : '';
 
   // Every error the operator can do something about gets the one action that helps:
   // try again. Without it the only recourse is guessing at the browser's reload button.
-  const retry = `<a class="alert__btn" href="${escape(self)}${self.includes('?') ? '&' : '?'}retry=${Date.now()}">${svg('refresh')}Muat ulang</a>`;
+  const retry = `<a class="alert__btn" href="${escape(self)}${self.includes('?') ? '&' : '?'}retry=${Date.now()}">${svg('refresh')}Reload</a>`;
 
   const staleNote = stale
-    ? `<div class="alert alert--soft">${svg('warn')}<span>Menampilkan data terakhir yang berhasil dimuat${
-        staleSince ? ` (${escape(staleSince)})` : ''}. Marketplace sedang tidak merespons.</span>${retry}</div>`
+    ? `<div class="alert alert--soft">${svg('warn')}<span>Showing the last data that loaded successfully${
+        staleSince ? ` (${escape(staleSince)})` : ''}. The marketplace is not responding.</span>${retry}</div>`
     : '';
 
   const problems = notice + staleNote + [
     ...Object.entries(errors).map(
-      ([k, v]) => `<div class="alert">${svg('warn')}<span><b>${escape(k)}</b> gagal dimuat &mdash; ${escape(v)}</span>${retry}</div>`,
+      ([k, v]) => `<div class="alert">${svg('warn')}<span><b>${escape(k)}</b> failed to load &mdash; ${escape(v)}</span>${retry}</div>`,
     ),
     ...(truncated.length > 0
-      ? [`<div class="alert alert--soft">${svg('warn')}<span>Dipotong di ${maxPerPlatform} pesanan untuk ${escape(truncated.join(' dan '))}. Persempit rentang tanggal untuk melihat semuanya.</span></div>`]
+      ? [`<div class="alert alert--soft">${svg('warn')}<span>Cut off at ${maxPerPlatform} orders for ${escape(truncated.join(' and '))}. Narrow the date range to see them all.</span></div>`]
       : []),
     ...(range.clamped
-      ? [`<div class="alert alert--soft">${svg('warn')}<span>Rentang dipersingkat ke maksimum 90 hari.</span></div>`]
+      ? [`<div class="alert alert--soft">${svg('warn')}<span>The range was shortened to the 90-day maximum.</span></div>`]
       : []),
   ].join('');
 
   const rangeControls = hideRangeControls ? '' : `
-      <nav class="wins" aria-label="Rentang cepat">${windows}</nav>
-      <form class="daterange" method="get" role="search" aria-label="Rentang tanggal khusus">
+      <nav class="wins" aria-label="Quick ranges">${windows}</nav>
+      <form class="daterange" method="get" role="search" aria-label="Custom date range">
         <input type="hidden" name="view" value="${escape(view)}">
-        <label class="dr__lbl" for="from">Dari</label>
+        <label class="dr__lbl" for="from">From</label>
         <input class="dr__in" id="from" name="from" type="date" value="${escape(range.from)}" max="${escape(todayWib())}">
-        <label class="dr__lbl" for="to">s/d</label>
+        <label class="dr__lbl" for="to">to</label>
         <input class="dr__in" id="to" name="to" type="date" value="${escape(range.to)}" max="${escape(todayWib())}">
-        <button class="dr__go" type="submit">Terapkan</button>
+        <button class="dr__go" type="submit">Apply</button>
       </form>`;
 
-  return `<!doctype html><html lang="id"><head>
+  return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -829,15 +831,15 @@ ${style}
 </style>
 </head><body>
 <div id="nav-progress"></div>
-${user ? '<div id="alerts" class="alerts" aria-live="assertive" aria-label="Pemberitahuan pesanan instant"></div>' : ''}
+${user ? '<div id="alerts" class="alerts" aria-live="assertive" aria-label="Instant order notifications"></div>' : ''}
 <dialog class="cf" id="confirm" aria-labelledby="cf-title">
   <div class="cf__box">
     <span class="cf__ico" id="cf-ico" aria-hidden="true">${svg('warn')}</span>
-    <h2 class="cf__title" id="cf-title">Konfirmasi</h2>
+    <h2 class="cf__title" id="cf-title">Confirm</h2>
     <p class="cf__text" id="cf-text"></p>
     <div class="cf__row">
-      <button class="cf__no" type="button" id="cf-no">Batal</button>
-      <button class="cf__yes" type="button" id="cf-yes">Lanjutkan</button>
+      <button class="cf__no" type="button" id="cf-no">Cancel</button>
+      <button class="cf__yes" type="button" id="cf-yes">Continue</button>
     </div>
   </div>
 </dialog>
@@ -848,13 +850,13 @@ ${user ? '<div id="alerts" class="alerts" aria-live="assertive" aria-label="Pemb
     <div class="sk sk--ink"><span></span><span></span><span></span><span></span></div>
     <div class="sk--grid"><div class="sk"></div><div class="sk"></div><div class="sk"></div>
       <div class="sk"></div><div class="sk"></div><div class="sk"></div></div>
-    <p class="loader__note"><span class="loader__dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="loader-text">Memuat…</span></p>
+    <p class="loader__note"><span class="loader__dots" aria-hidden="true"><i></i><i></i><i></i></span><span id="loader-text">Loading…</span></p>
   </div>
 </div>
 ${celebration(flash)}
 <div class="wrap">
   <header class="top">
-    <a class="brandline" href="?view=${escape(homeView(user))}" aria-label="Treelogy, ke halaman utama">
+    <a class="brandline" href="?view=${escape(homeView(user))}" aria-label="Treelogy, go to the home page">
       <span class="logo" aria-hidden="true">T</span>
       <span class="brand__n">Treelogy</span>
     </a>
@@ -862,17 +864,17 @@ ${celebration(flash)}
     <div class="tools">
       ${who}
       ${can(user, 'orders') ? `<a class="iconbtn${view === 'express' ? ' is-on' : ''}" href="?view=express"
-        aria-label="Riwayat pickup instant" title="Riwayat pesanan instant &amp; instant prioritas">${svg('bell')}</a>` : ''}
-      <button class="iconbtn" id="theme" type="button" aria-label="Ganti tema terang/gelap">${svg('sun')}</button>
-      <a class="iconbtn" href="${escape(self)}" aria-label="Muat ulang data">${svg('refresh')}</a>
-      <a class="iconbtn" href="?logout=1" aria-label="Keluar">${svg('logout')}</a>
+        aria-label="Instant pickup history" title="History of instant &amp; priority instant orders">${svg('bell')}</a>` : ''}
+      <button class="iconbtn" id="theme" type="button" aria-label="Switch light/dark theme">${svg('sun')}</button>
+      <a class="iconbtn" href="${escape(self)}" aria-label="Reload data">${svg('refresh')}</a>
+      <a class="iconbtn" href="?logout=1" aria-label="Log out">${svg('logout')}</a>
     </div>
   </header>
 
   ${hideHead ? '' : `<section class="pagehead">
     <div class="pagehead__t">
       <h1>${escape(title)}</h1>
-      <p class="sub">${escape(shopeeShop?.shop_name ?? 'Treelogy Moringa')} &middot; ${escape(scope ?? range.label)} &middot; diperbarui ${escape(new Date(generatedAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: zoneName() }))} ${zoneLabel()}${
+      <p class="sub">${escape(shopeeShop?.shop_name ?? 'Treelogy Moringa')} &middot; ${escape(scope ?? range.label)} &middot; updated ${escape(new Date(generatedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: zoneName() }))} ${zoneLabel()}${
       dataAge ? ` &middot; <span class="${dataAge.tone}">${escape(dataAge.text)}</span>` : ''}</p>
     </div>
     ${rangeControls || nav.actions || actions ? `<div class="pagehead__acts">${rangeControls}${nav.actions}${actions}</div>` : ''}
@@ -933,7 +935,7 @@ ${celebration(flash)}
     // mailto:, tel: and javascript: hand off to another app or run in place; the page stays
     // and a skeleton armed for them sat over it for good - the Pengguna tab's emails did.
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^https?:/i.test(href)) return;
-    beginNavigation(link.classList.contains('viewtab') ? 'Memuat ' + link.firstChild.textContent.trim() + '…' : 'Memuat…');
+    beginNavigation(link.classList.contains('viewtab') ? 'Loading ' + link.firstChild.textContent.trim() + '…' : 'Loading…');
   }, true);
 
   document.addEventListener('submit', function (e) {
@@ -941,7 +943,7 @@ ${celebration(flash)}
     // A form whose answer is a file never navigates, so a skeleton armed here would stay
     // over the page until the next click. Same reason a download link is skipped above.
     if (e.target.hasAttribute('data-download')) return;
-    beginNavigation('Menyimpan…');
+    beginNavigation('Saving…');
     // A listener further down the chain can still cancel this submit - every confirmation
     // on this dashboard does exactly that - and a navigation that never starts must not
     // leave a skeleton over the page forever. Checked on the next tick, by which time
@@ -1016,7 +1018,7 @@ ${celebration(flash)}
     if (!dialog || !dialog.showModal) return Promise.resolve(window.confirm(text));
     dialogText.textContent = text;
     dialog.classList.toggle('cf--bad', Boolean(danger));
-    yes.textContent = danger ? 'Ya, lanjutkan' : 'Lanjutkan';
+    yes.textContent = danger ? 'Yes, continue' : 'Continue';
     return new Promise(function (resolve) {
       var done = false;
       function finish(answer) {
@@ -1163,22 +1165,22 @@ ${can(user, 'orders') ? `(function () {
      * row, and only the separator - which this file wrote - is markup.
      */
     var rows = [
-      d.courier ? ['Kurir', esc(d.courier)] : null,
-      d.buyer ? ['Pembeli', esc(d.buyer)] : null,
-      d.total ? ['Nilai', esc(d.total) + (d.items ? ' &middot; ' + esc(d.items) + ' item' : '')] : null,
-      d.placedAt ? ['Masuk', esc(d.placedAt) + ' WITA'] : null,
+      d.courier ? ['Courier', esc(d.courier)] : null,
+      d.buyer ? ['Buyer', esc(d.buyer)] : null,
+      d.total ? ['Value', esc(d.total) + (d.items ? ' &middot; ' + esc(d.items) + ' item' : '')] : null,
+      d.placedAt ? ['Placed', esc(d.placedAt) + ' WITA'] : null,
     ].filter(Boolean);
 
     el.innerHTML =
       '<div class="al__top"><span class="al__tag">' + esc(d.channelName || '') + '</span>' +
       '<span class="al__id">' + esc(d.id || '') + '</span>' +
-      '<button type="button" class="al__x" aria-label="Tutup">&times;</button></div>' +
+      '<button type="button" class="al__x" aria-label="Close">&times;</button></div>' +
       '<h3 class="al__h">' + esc(a.title || '') + '</h3>' +
       '<dl class="al__d">' + rows.map(function (r) {
         return '<dt>' + esc(r[0]) + '</dt><dd>' + r[1] + '</dd>';
       }).join('') + '</dl>' +
-      (samePath(a.href) ? '<a class="al__go" href="' + esc(a.href) + '">Buka daftar label</a>' : '') +
-      (blockedSound() ? '<button type="button" class="al__snd">🔔 Aktifkan suara</button>' : '');
+      (samePath(a.href) ? '<a class="al__go" href="' + esc(a.href) + '">Open label list</a>' : '') +
+      (blockedSound() ? '<button type="button" class="al__snd">🔔 Enable sound</button>' : '');
 
     el.querySelector('.al__x').addEventListener('click', function () { close(el); });
     var snd = el.querySelector('.al__snd');
@@ -1378,13 +1380,13 @@ ${can(user, 'orders') ? `(function () {
 
     fetch('/api/alert-test', { method: 'POST', body: body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); })
-      .catch(function (e) { note('Gagal meminta uji: ' + e.message); })
+      .catch(function (e) { note('Failed to request the test: ' + e.message); })
       .then(function () {
         // Five seconds covers the stream's own poll, which is the slow path.
         setTimeout(function () {
           test.disabled = false;
           if (!arrived && box.children.length === before) {
-            note('Uji terkirim tapi tidak ada alert yang kembali - jalur pemberitahuan bermasalah.');
+            note('The test was sent but no alert came back - the notification path has a problem.');
           }
         }, 5000);
       });
@@ -1448,7 +1450,7 @@ export function renderDashboard({
     `<a class="chip ${on ? 'is-on' : ''}" href="${escape(href)}"${accent ? ` style="--chip:${accent}"` : ''}${on ? ' aria-current="true"' : ''}>${label}</a>`;
 
   const filters = [
-    chip('Semua kanal', channel === 'all', link({ channel: 'all' })),
+    chip('All channels', channel === 'all', link({ channel: 'all' })),
     ...Object.keys(CHANNELS).map((id) => chip(escape(CHANNELS[id].label), channel === id, link({ channel: id }), CHANNELS[id].accent)),
     // Typed-in sales get a chip but no card: there is nothing to pull or ship for them.
     chip(escape(MANUAL_CHANNEL.label), channel === MANUAL_CHANNEL.id, link({ channel: MANUAL_CHANNEL.id }), MANUAL_CHANNEL.accent),
@@ -1458,7 +1460,7 @@ export function renderDashboard({
   // Shopee is selected, not eleven across the shop.
   const stages = channel === 'all' ? all.stages : (byChannel[channel]?.stages ?? {});
   const stageChips = [
-    chip('Semua status', stage === 'all', link({ stage: 'all' })),
+    chip('All statuses', stage === 'all', link({ stage: 'all' })),
     ...STAGES.filter((s) => stages[s] > 0).map(
       (s) => chip(`${escape(STAGE_META[s].label)} <b>${stages[s]}</b>`, stage === s, link({ stage: s })),
     ),
@@ -1472,59 +1474,59 @@ export function renderDashboard({
     .join('');
 
   const paged = paginate(orders, paging);
-  const noun = orders.fuzzy ? 'pesanan mirip' : q || channel !== 'all' || stage !== 'all' ? 'pesanan cocok' : 'pesanan';
+  const noun = orders.fuzzy ? 'similar orders' : q || channel !== 'all' || stage !== 'all' ? 'matching orders' : 'orders';
 
   return shell({ user, flash,
     csrf,
     title: 'Omnichannel Orders',
     range, errors, truncated, maxPerPlatform, shopeeShop, generatedAt,
     view: 'orders',
-    kpis: `<section class="kpis" aria-label="Ringkasan">
-    ${kpiCard({ iconName: 'wallet', label: 'Omzet', value: rupiah(all.received) })}
-    ${kpiCard({ iconName: 'cube', label: 'Pesanan', value: String(all.count) })}
-    ${kpiCard({ iconName: 'bell', label: 'Perlu tindakan', value: String(all.actionable), tone: all.actionable > 0 ? 'is-act' : '' })}
-    ${kpiCard({ iconName: 'truck', label: 'Dalam pengiriman', value: String(inTransit) })}
+    kpis: `<section class="kpis" aria-label="Summary">
+    ${kpiCard({ iconName: 'wallet', label: 'Revenue', value: rupiah(all.received) })}
+    ${kpiCard({ iconName: 'cube', label: 'Orders', value: String(all.count) })}
+    ${kpiCard({ iconName: 'bell', label: 'Needs action', value: String(all.actionable), tone: all.actionable > 0 ? 'is-act' : '' })}
+    ${kpiCard({ iconName: 'truck', label: 'In transit', value: String(inTransit) })}
   </section>`,
-    body: `<section class="chs" aria-label="Per kanal">
+    body: `<section class="chs" aria-label="Per channel">
     ${Object.keys(CHANNELS).map((id) => channelCard(id, byChannel[id])).join('')}
   </section>
 
-  <section class="panel" aria-label="Daftar pesanan">
+  <section class="panel" aria-label="Order list">
     <div class="filters">
       ${filters}
       <form class="searchform" method="get" role="search">
         ${searchHidden}
-        <input class="search" id="q" name="q" type="search" value="${escape(q)}" aria-label="Cari pesanan berdasarkan order ID, pembeli, nomor telepon atau nomor resi" placeholder="Cari order ID, pembeli, telepon, resi..." autocomplete="off">
-        <button type="submit" aria-label="Cari">${svg('search')}</button>
-        ${q ? `<a class="chip" href="${escape(link({ q: '' }))}">Hapus pencarian</a>` : ''}
+        <input class="search" id="q" name="q" type="search" value="${escape(q)}" aria-label="Search orders by order ID, buyer, phone number or tracking number" placeholder="Search order ID, buyer, phone, tracking..." autocomplete="off">
+        <button type="submit" aria-label="Search">${svg('search')}</button>
+        ${q ? `<a class="chip" href="${escape(link({ q: '' }))}">Clear search</a>` : ''}
       </form>
     </div>
     <div class="filters">
       ${stageChips}
-      <button class="exbtn" type="button" id="ex-open" aria-haspopup="dialog">${svg('export')}Ekspor</button>
+      <button class="exbtn" type="button" id="ex-open" aria-haspopup="dialog">${svg('export')}Export</button>
     </div>
-${orders.fuzzy ? `<div class="alert alert--soft fz" role="status">${svg('search')}<span>Tidak ada yang persis cocok dengan <b>${escape(q)}</b> - ini ${orders.length} pesanan yang paling mirip, dari yang paling dekat.</span></div>` : ''}
+${orders.fuzzy ? `<div class="alert alert--soft fz" role="status">${svg('search')}<span>Nothing matches <b>${escape(q)}</b> exactly - here are the ${orders.length} closest orders, nearest first.</span></div>` : ''}
         ${pager(paged, { baseQuery, noun }).replace('class="pager"', 'class="pager pager--top"')}
     <div class="scroll">
       ${paged.total ? `<table>
         <thead><tr>
-          <th>Kanal</th><th>Order ID</th><th>Waktu</th><th>Pembeli</th>
-          <th class="num">Total</th><th>Status</th><th>Kurir</th><th>Resi</th>
+          <th>Channel</th><th>Order ID</th><th>Time</th><th>Buyer</th>
+          <th class="num">Total</th><th>Status</th><th>Courier</th><th>Tracking</th>
         </tr></thead>
         <tbody id="rows">${paged.items.map((o, i) => row(o, i)).join('')}</tbody>
-      </table>` : '<p class="empty">Tidak ada pesanan yang cocok dengan filter.</p>'}
+      </table>` : '<p class="empty">No orders match the filter.</p>'}
     </div>
     <div id="od-store" hidden>${paged.items.map((o, i) => orderDetail(o, i, { csrf, back: baseQuery, gifts: giftCtx })).join('')}</div>
     ${giftPicker(giftCtx, csrf)}
     <dialog class="od" id="od">
-      <button class="od__x" type="button" id="od-close" aria-label="Tutup">${svg('x')}</button>
+      <button class="od__x" type="button" id="od-close" aria-label="Close">${svg('x')}</button>
       <div id="od-body"></div>
     </dialog>
     ${swapDialog(swap, csrf)}
     ${pager(paged, { baseQuery, noun })}
     <div class="foot">
-      <span>${idNumber(all.count)} pesanan pada rentang ini</span>
-      <span>Waktu mengikuti jam masing-masing platform</span>
+      <span>${idNumber(all.count)} orders in this range</span>
+      <span>Times follow each platform's own clock</span>
     </div>
   </section>
 
@@ -1548,10 +1550,10 @@ function swapDialog(swap, csrf) {
   const rows = (lines, code, qty, sign) => lines.map((line, index) => `<div class="sw__row">
       <label class="sw__n" for="sw-${qty}-${index}">${escape(line.name)}<small class="mono">${escape(line.code)}</small></label>
       <div class="sw__step">
-        <button class="sw__s" type="button" data-sw-step="-1" aria-label="Kurangi ${escape(line.name)}">${minus}</button>
+        <button class="sw__s" type="button" data-sw-step="-1" aria-label="Decrease ${escape(line.name)}">${minus}</button>
         <input type="hidden" name="${code}" value="${escape(line.code)}">
         <input class="sw__q mono" id="sw-${qty}-${index}" name="${qty}" type="number" min="0" max="100000" step="1" inputmode="numeric" required value="${escape(String(line.qty))}" data-sw-qty data-code="${escape(line.code)}" data-sign="${sign}">
-        <button class="sw__s" type="button" data-sw-step="1" aria-label="Tambah ${escape(line.name)}">${svg('plus')}</button>
+        <button class="sw__s" type="button" data-sw-step="1" aria-label="Add ${escape(line.name)}">${svg('plus')}</button>
       </div>
       <small class="sw__u">${escape(line.uom ?? '')}</small>
     </div>`).join('');
@@ -1582,21 +1584,21 @@ function swapDialog(swap, csrf) {
 
   return `<dialog class="od sw" id="swapdlg" aria-labelledby="sw-title">
     <div>
-      <h2 class="sw__t" id="sw-title">Sesuaikan stok gudang</h2>
-      <p class="sw__p">Kirim ulang untuk pesanan <b class="mono">${escape(swap.orderId)}</b>. Periksa jumlahnya, ubah kalau perlu.</p>
+      <h2 class="sw__t" id="sw-title">Adjust warehouse stock</h2>
+      <p class="sw__p">Resend for order <b class="mono">${escape(swap.orderId)}</b>. Check the quantities and change them if needed.</p>
       <form method="post" data-sw-form>
         <input type="hidden" name="csrf" value="${escape(csrf ?? '')}">
         <input type="hidden" name="view" value="orders">
         <input type="hidden" name="action" value="wh_swap">
         <input type="hidden" name="resend" value="${escape(swap.resendId)}">
-        ${part('in', 'Stok masuk: kembali ke rak', swap.back, 'bcode', 'bqty', 1, 'Pesanan ini tidak tercatat keluar dari gudang.')}
-        ${part('out', 'Stok keluar: barang salah kirim', swap.out, 'ocode', 'oqty', -1, 'Tidak ada barang gudang yang cocok dengan barang salah kirim.')}
-        ${swap.unknown.length ? `<p class="sw__w">${svg('warn')}<span>Belum punya isi produk, jadi tidak dihitung: ${escape(swap.unknown.join(', '))}</span></p>` : ''}
-        ${outcome ? `<section class="sw__res" aria-live="polite"><h3 class="sw__rh">Stok setelah disesuaikan</h3><ul>${outcome}</ul></section>` : ''}
-        <p class="sw__p sw__note">Barang kirim ulangnya terpotong dari stok saat labelnya dicetak, sama seperti pesanan lain.</p>
+        ${part('in', 'Stock in: back to the shelf', swap.back, 'bcode', 'bqty', 1, 'This order was not recorded as leaving the warehouse.')}
+        ${part('out', 'Stock out: wrong goods sent', swap.out, 'ocode', 'oqty', -1, 'No warehouse item matches the wrong goods sent.')}
+        ${swap.unknown.length ? `<p class="sw__w">${svg('warn')}<span>No product contents yet, so not counted: ${escape(swap.unknown.join(', '))}</span></p>` : ''}
+        ${outcome ? `<section class="sw__res" aria-live="polite"><h3 class="sw__rh">Stock after adjustment</h3><ul>${outcome}</ul></section>` : ''}
+        <p class="sw__p sw__note">The resend goods are deducted from stock when its label is printed, like any other order.</p>
         <div class="sw__go">
-          <button class="sw__b" type="button" data-swap-skip>Lewati</button>
-          <button class="sw__b sw__b--go" type="submit">${svg('check')}<span>Oke, perbarui stok</span></button>
+          <button class="sw__b" type="button" data-swap-skip>Skip</button>
+          <button class="sw__b sw__b--go" type="submit">${svg('check')}<span>OK, update stock</span></button>
         </div>
       </form>
     </div>
@@ -1656,54 +1658,54 @@ function exportDialog(range) {
         </label>`).join('')}</div>
     </div>`).join('');
 
-  const quick = [['Hari ini', 0], ['7 hari', 6], ['30 hari', 29], ['90 hari', 89]]
+  const quick = [['Today', 0], ['7 days', 6], ['30 days', 29], ['90 days', 89]]
     .map(([label, back]) => `<button class="ex__q" type="button" data-back="${back}">${label}</button>`).join('');
 
   return `<dialog class="ex" id="export" aria-labelledby="ex-title">
   <form class="ex__box" method="get" action="/api/export" data-download>
-    <button class="od__x" type="button" id="ex-x" aria-label="Tutup">${svg('x')}</button>
+    <button class="od__x" type="button" id="ex-x" aria-label="Close">${svg('x')}</button>
     <span class="ex__ico" aria-hidden="true">${svg('export')}</span>
-    <h2 class="ex__title" id="ex-title">Ekspor data</h2>
-    <p class="ex__text">Filter di halaman ini tidak ikut terbawa &mdash; pilih sendiri apa yang mau diambil.</p>
+    <h2 class="ex__title" id="ex-title">Export data</h2>
+    <p class="ex__text">The filters on this page are not carried over &mdash; choose what to export yourself.</p>
 
     <fieldset class="ex__set">
-      <legend class="ex__leg">Isi filenya</legend>
+      <legend class="ex__leg">File contents</legend>
       <div class="ex__picks">${dataset}</div>
     </fieldset>
 
     <fieldset class="ex__set">
-      <legend class="ex__leg">Rentang tanggal</legend>
+      <legend class="ex__leg">Date range</legend>
       <div class="ex__quick">${quick}</div>
       <div class="ex__dates">
-        <label>Dari <input type="date" name="from" id="ex-from" value="${escape(from)}" max="${escape(today)}" required></label>
-        <label>s/d <input type="date" name="to" id="ex-to" value="${escape(to)}" max="${escape(today)}" required></label>
+        <label>From <input type="date" name="from" id="ex-from" value="${escape(from)}" max="${escape(today)}" required></label>
+        <label>to <input type="date" name="to" id="ex-to" value="${escape(to)}" max="${escape(today)}" required></label>
       </div>
-      <p class="ex__note">Maksimal 90 hari. Rentang yang lebih panjang dipotong dari tanggal akhir.</p>
+      <p class="ex__note">Up to 90 days. A longer range is cut from the end date.</p>
     </fieldset>
 
     <fieldset class="ex__set">
-      <legend class="ex__leg">Kanal</legend>
+      <legend class="ex__leg">Channels</legend>
       <div class="ex__chs">${channels}</div>
-      <label class="ex__all"><input type="checkbox" id="ex-all" checked><span>Semua kanal</span></label>
+      <label class="ex__all"><input type="checkbox" id="ex-all" checked><span>All channels</span></label>
     </fieldset>
 
     <fieldset class="ex__set">
-      <legend class="ex__leg">Produk</legend>
+      <legend class="ex__leg">Products</legend>
       <div class="ex__prs scroll">${products}</div>
-      <label class="ex__all"><input type="checkbox" id="ex-allp" checked><span>Semua produk</span></label>
+      <label class="ex__all"><input type="checkbox" id="ex-allp" checked><span>All products</span></label>
     </fieldset>
 
     <fieldset class="ex__set">
       <legend class="ex__leg">Format</legend>
       <div class="ex__seg">
-        <label><input type="radio" name="format" value="xlsx" checked><span>XLSX<small>Excel, siap di-pivot</small></span></label>
-        <label><input type="radio" name="format" value="csv"><span>CSV<small>Teks, untuk tool lain</small></span></label>
+        <label><input type="radio" name="format" value="xlsx" checked><span>XLSX<small>Excel, ready to pivot</small></span></label>
+        <label><input type="radio" name="format" value="csv"><span>CSV<small>Text, for other tools</small></span></label>
       </div>
     </fieldset>
 
     <div class="ex__row">
-      <button class="pu__no" type="button" id="ex-no">Batal</button>
-      <button class="pu__yes" type="submit">${svg('export')}Unduh</button>
+      <button class="pu__no" type="button" id="ex-no">Cancel</button>
+      <button class="pu__yes" type="submit">${svg('export')}Download</button>
     </div>
   </form>
 </dialog>`;
@@ -1880,16 +1882,16 @@ export function untilText(deadline, now = Math.floor(Date.now() / 1000)) {
   const say = (n, unit) => `${n} ${unit}`;
   const shape = (secs) => {
     const mins = Math.floor(secs / 60);
-    if (mins < 60) return say(Math.max(mins, 0), 'mnt');
+    if (mins < 60) return say(Math.max(mins, 0), 'min');
     const hours = Math.floor(mins / 60);
     if (hours < 24) {
       const rest = mins % 60;
-      return rest ? `${say(hours, 'jam')} ${say(rest, 'mnt')}` : say(hours, 'jam');
+      return rest ? `${say(hours, 'h')} ${say(rest, 'min')}` : say(hours, 'h');
     }
-    return say(Math.floor(hours / 24), 'hari');
+    return say(Math.floor(hours / 24), 'd');
   };
-  if (left <= 0) return `lewat ${shape(-left)}`;
-  return `${shape(left)} lagi`;
+  if (left <= 0) return `${shape(-left)} late`;
+  return `${shape(left)} left`;
 }
 
 /** How loudly to say it. Past, within the hour, within the day, or plenty. */
@@ -2223,7 +2225,7 @@ const ORDER_DETAIL_SCRIPT = `
     });
     swapBox.querySelector('[data-sw-form]').addEventListener('submit', function () {
       var go = swapBox.querySelector('.sw__b--go');
-      window.setTimeout(function () { go.disabled = true; go.querySelector('span').textContent = 'Menyimpan…'; }, 0);
+      window.setTimeout(function () { go.disabled = true; go.querySelector('span').textContent = 'Saving…'; }, 0);
     });
   }
   /*
@@ -2242,7 +2244,7 @@ const ORDER_DETAIL_SCRIPT = `
     var sel = form.querySelector('[data-gp-sel]');
     if (!picked) {
       go.disabled = true;
-      sel.textContent = 'Pilih satu produk di atas.';
+      sel.textContent = 'Pick one product above.';
       form.dataset.confirmText = '';
       return;
     }
@@ -2260,11 +2262,11 @@ const ORDER_DETAIL_SCRIPT = `
     sel.appendChild(b);
     var rest = document.createElement('span');
     rest.className = 'gp__left' + (left < 0 ? ' is-short' : '');
-    rest.textContent = 'Stok tersedia ' + countText(avail) + ' → sisa ' + countText(Math.max(0, left));
+    rest.textContent = 'Stock available ' + countText(avail) + ' → left ' + countText(Math.max(0, left));
     sel.appendChild(rest);
     go.disabled = avail < 1 || n > avail;
-    form.dataset.confirmText = 'Tambahkan ' + n + '× ' + picked.dataset.label + ' sebagai hadiah untuk pesanan '
-      + form.querySelector('[data-gp-order]').value + '? Ikut dikemas dan mengurangi stok gudang (tersedia ' + countText(avail) + ' → ' + countText(Math.max(0, left)) + ').';
+    form.dataset.confirmText = 'Add ' + n + '× ' + picked.dataset.label + ' as a gift for order '
+      + form.querySelector('[data-gp-order]').value + '? It is packed with the order and reduces warehouse stock (available ' + countText(avail) + ' → ' + countText(Math.max(0, left)) + ').';
   }
   function giftFilter(form) {
     var q = (form.querySelector('[data-gp-q]').value || '').trim().toLowerCase();
@@ -2382,12 +2384,12 @@ function pickupDialog(pickup, csrf) {
     const chosen = pickup.chosen?.[order.id] ?? defaultSlot(plan)?.id ?? '';
     const options = (plan.slots ?? []).map((slot) =>
       `<option value="${escape(slot.id)}" data-text="${escape(slot.text)}"${slot.id === chosen ? ' selected' : ''}>${
-        escape(slot.text)}${slot.recommended ? ' &middot; disarankan' : ''}</option>`).join('');
+        escape(slot.text)}${slot.recommended ? ' &middot; recommended' : ''}</option>`).join('');
     return `<tr>
       <td><span class="mono nowrap">${escape(order.id)}</span><span class="pick__s">${escape(order.buyer) || '&mdash;'}</span></td>
       <td class="nowrap">${escape(order.carrier) || '&mdash;'}</td>
       <td><select class="pu__slot" name="slot:${escape(order.id)}" data-slot required
-                  aria-label="Waktu jemput ${escape(order.id)}">${options}</select></td>
+                  aria-label="Pickup time ${escape(order.id)}">${options}</select></td>
     </tr>`;
   }).join('');
 
@@ -2399,24 +2401,24 @@ function pickupDialog(pickup, csrf) {
     <input type="hidden" name="action" value="mass_arrange">
     ${pickup.selection.map((value) => `<input type="hidden" name="order" value="${escape(value)}">`).join('')}
     <span class="pu__ico" aria-hidden="true">${svg('truck')}</span>
-    <h2 class="pu__title" id="pu-title">Kapan kurir menjemput?</h2>
-    <p class="pu__text">${pickup.waiting.length} pesanan pakai kurir instan, jadi Shopee mengirim driver dan menahan pesanannya sampai waktu jemput dipilih.${
-      others > 0 ? ` ${others} pesanan lain tinggal diantar ke agen dan ikut diatur sekaligus.` : ''}</p>
-    ${address ? `<p class="pu__at">${svg('truck')}<span>Dijemput di ${escape(address)}</span></p>` : ''}
+    <h2 class="pu__title" id="pu-title">When does the courier pick up?</h2>
+    <p class="pu__text">${pickup.waiting.length} orders use an instant courier, so Shopee sends a driver and holds the order until a pickup time is chosen.${
+      others > 0 ? ` ${others} other orders only need to be dropped at an agent and are arranged together.` : ''}</p>
+    ${address ? `<p class="pu__at">${svg('truck')}<span>Picked up at ${escape(address)}</span></p>` : ''}
     ${slotTexts.length > 1 ? `<label class="pu__all">
-      <span>Terapkan ke semua</span>
-      <select class="pu__slot" id="pu-all" aria-label="Waktu jemput untuk semua pesanan">
-        <option value="">Pilih satu per satu</option>
+      <span>Apply to all</span>
+      <select class="pu__slot" id="pu-all" aria-label="Pickup time for all orders">
+        <option value="">Choose one by one</option>
         ${slotTexts.map((text) => `<option value="${escape(text)}">${escape(text)}</option>`).join('')}
       </select>
     </label>` : ''}
     <div class="pu__list scroll"><table class="dense">
-      <thead><tr><th>Pesanan</th><th>Kurir</th><th>Waktu jemput</th></tr></thead>
+      <thead><tr><th>Order</th><th>Courier</th><th>Pickup time</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
     <div class="pu__row">
-      <a class="pu__no" href="?view=process">Batal</a>
-      <button class="pu__yes" type="submit">Atur pengiriman ${pickup.total} pesanan</button>
+      <a class="pu__no" href="?view=process">Cancel</a>
+      <button class="pu__yes" type="submit">Arrange shipping for ${plural(pickup.total, 'order')}</button>
     </div>
   </form>
 </dialog>`;
@@ -2428,7 +2430,7 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
 
   const carriers = new Map();
   for (const { order } of rows) {
-    const name = order.carrier || 'Belum ditentukan';
+    const name = order.carrier || 'Not set yet';
     carriers.set(name, (carriers.get(name) ?? 0) + 1);
   }
   const carrierChips = [...carriers.entries()]
@@ -2465,7 +2467,7 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
     const at = Number(o.shipBy) || 0;
     if (!at) return '';
     // Every marketplace's figure is now its own "ship by" deadline.
-    const label = 'Batas kirim';
+    const label = 'Ship by';
     return `<span class="sla" data-deadline="${at}" data-tone="${untilTone(at)}" title="${escape(label)}: ${escape(dateTime(at, o.channel))}">
       ${svg('clock')}<span class="sla__t">${escape(untilText(at))}</span>
       <span class="sla__at">${escape(label.toLowerCase())} ${escape(dateTime(at, o.channel))}</span>
@@ -2488,23 +2490,23 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
    * filters and the cut-off filter all find their row with closest('.wo'), and a row is
    * as good a thing to find as a card.
    */
-  const row = ({ order: o, next }) => `<tr class="wo" data-carrier="${escape(o.carrier || 'Belum ditentukan')}"
+  const row = ({ order: o, next }) => `<tr class="wo" data-carrier="${escape(o.carrier || 'Not set yet')}"
       data-early="${o.createdAt < cutoff ? '1' : '0'}">
       <td class="wtab__pick">
         ${next.action === 'seller_centre' ? '' : `<input class="wo__pick" type="checkbox" name="order" value="${escape(o.channel)}:${escape(o.id)}" checked
-          aria-label="Pilih ${escape(o.id)}">`}
+          aria-label="Select ${escape(o.id)}">`}
       </td>
       <td>${channelTag(o)}</td>
       <td class="mono nowrap">${escape(o.id)}</td>
-      <td class="wtab__who">${escape(o.buyer) || '<span class="dim">tanpa nama</span>'}</td>
+      <td class="wtab__who">${escape(o.buyer) || '<span class="dim">no name</span>'}</td>
       <td class="dim nowrap">${escape(dateTime(o.createdAt, o.channel))}</td>
       <td class="num mono nowrap">${orderWorth(o)}</td>
       <td class="nowrap">${o.carrier
         ? `<span class="wtab__car">${svg('truck')}${escape(o.carrier)}</span>`
         // Shopify books its courier outside Shopify, so an empty one there is the normal
         // case rather than something missing.
-        : (o.channel === 'shopify' ? '<span class="dim">&mdash;</span>' : '<span class="dim">belum ditentukan</span>')}
-        ${next.action === 'seller_centre' ? `<a class="wtab__retry" href="${SELLER_CENTRE_ORDERS}" target="_blank" rel="noopener">${svg('warn')}Gagal jemput: atur ulang di Seller Centre</a>` : ''}</td>
+        : (o.channel === 'shopify' ? '<span class="dim">&mdash;</span>' : '<span class="dim">not set yet</span>')}
+        ${next.action === 'seller_centre' ? `<a class="wtab__retry" href="${SELLER_CENTRE_ORDERS}" target="_blank" rel="noopener">${svg('warn')}Pickup failed: rearrange in Seller Centre</a>` : ''}</td>
       <td class="wtab__sla">${deadline(o) || '<span class="dim">&mdash;</span>'}</td>
     </tr>`;
 
@@ -2513,9 +2515,9 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
   const table = `<div class="scroll wtab__wrap">
     <table class="wtab">
       <thead><tr>
-        <th class="wtab__pick"><span class="vh">Pilih</span></th>
-        <th>Kanal</th><th>Pesanan</th><th>Pembeli</th><th>Waktu</th>
-        <th class="num">Total</th><th>Kurir</th><th>Batas kirim</th>
+        <th class="wtab__pick"><span class="vh">Select</span></th>
+        <th>Channel</th><th>Order</th><th>Buyer</th><th>Time</th>
+        <th class="num">Total</th><th>Courier</th><th>Ship by</th>
       </tr></thead>
       <tbody>${rows.map(row).join('')}</tbody>
     </table>
@@ -2523,18 +2525,18 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
 
   return shell({ user,
     csrf,
-    title: 'Proses Pesanan',
+    title: 'Process Orders',
     range, errors, shopeeShop, generatedAt,
     view: 'process',
     // A worklist, not a report: it shows everything still waiting, so a date filter here
     // would only hide work. See loadOutstanding.
-    hideRangeControls: true, scope: 'semua yang belum diatur',
+    hideRangeControls: true, scope: 'everything not yet arranged',
     readAt, settleFailed,
     flash,
     kpis: `<div class="strip">
-      ${stat('Perlu diatur', String(rows.length), rows.length > 0 ? 'flag' : 'ok')}
-      ${stat('Menunggu kurir', String(waiting))}
-      ${stat('Dalam pengiriman', String(moving))}
+      ${stat('Needs arranging', String(rows.length), rows.length > 0 ? 'flag' : 'ok')}
+      ${stat('Waiting for courier', String(waiting))}
+      ${stat('In transit', String(moving))}
     </div>`,
     script: `
 (function () {
@@ -2607,10 +2609,10 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
     counter.textContent = n;
     // Nothing selected means nothing to do; a live button would only produce an error.
     go.disabled = n === 0;
-    form.dataset.confirm = 'Atur pengiriman untuk ' + n + ' pesanan sekaligus?';
+    form.dataset.confirm = 'Arrange shipping for ' + n + ' orders at once?';
     // One control, and it says what pressing it will do rather than what is true now.
     var allOn = n > 0 && n === picks.length;
-    toggle.textContent = allOn ? 'Kosongkan semua' : 'Pilih semua';
+    toggle.textContent = allOn ? 'Clear all' : 'Select all';
     toggle.setAttribute('aria-pressed', allOn ? 'true' : 'false');
   }
   function setAll(v) {
@@ -2707,24 +2709,24 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
   paint();
 })();\n`,
     body: pickupDialog(pickup, csrf) + (rows.length === 0
-      ? `<p class="empty">Semua pesanan sudah diatur pengirimannya.${
-          waiting > 0 ? ` ${waiting} menunggu dijemput kurir.` : ''}</p>`
-      : `<form method="post" id="massform" data-confirm="Atur pengiriman untuk {n} pesanan sekaligus?">
+      ? `<p class="empty">All orders have their shipping arranged.${
+          waiting > 0 ? ` ${waiting} waiting for courier pickup.` : ''}</p>`
+      : `<form method="post" id="massform" data-confirm="Arrange shipping for {n} orders at once?">
           ${hidden}
           <input type="hidden" name="action" value="mass_arrange">
           <div class="wl__bar">
-            <button class="chip is-on" type="button" data-carrier="">Semua kurir <b>${rows.length}</b></button>
+            <button class="chip is-on" type="button" data-carrier="">All couriers <b>${rows.length}</b></button>
             ${carrierChips}
             ${early > 0 && early < rows.length
               ? `<span class="wl__sep" aria-hidden="true"></span>
-                 <button class="chip" type="button" data-early>Masuk sebelum ${DISPATCH_HOUR_WITA}.00 WITA <b>${early}</b></button>`
+                 <button class="chip" type="button" data-early>In before ${DISPATCH_HOUR_WITA}.00 WITA <b>${early}</b></button>`
               : ''}
             <span class="strip__grow"></span>
-            <button class="chip" type="button" id="pickall" aria-pressed="true">Kosongkan semua</button>
+            <button class="chip" type="button" id="pickall" aria-pressed="true">Clear all</button>
           </div>
           ${table}
           <div class="wl__go">
-            <button class="wo__go" type="submit" id="go">Atur pengiriman <span id="n">${rows.length}</span> pesanan</button>
+            <button class="wo__go" type="submit" id="go">Arrange shipping for <span id="n">${rows.length}</span> orders</button>
           </div>
         </form>`),
   });
@@ -2774,16 +2776,16 @@ export function renderExpressLog({ orders, range, errors, shopeeShop, generatedA
     title: 'Pickup Instant',
     range, errors, shopeeShop, generatedAt,
     view: 'express',
-    scope: 'pesanan instant & instant prioritas',
+    scope: 'instant & priority instant orders',
     flash, csrf,
     kpis: `
       <div class="strip">
-        ${stat('Instant hari ini', String(todays))}
-        ${stat('Belum dipacking', String(waiting), waiting > 0 ? 'flag' : 'ok')}
-        ${stat('Dalam rentang ini', String(rows.length))}
+        ${stat('Instant today', String(todays))}
+        ${stat('Not packed yet', String(waiting), waiting > 0 ? 'flag' : 'ok')}
+        ${stat('In this range', String(rows.length))}
       </div>`,
     body: rows.length === 0
-      ? `<p class="empty">Belum ada pesanan instant dalam rentang ini.</p>
+      ? `<p class="empty">No instant orders in this range yet.</p>
          <div class="apply">${testButton(csrf)}</div>`
       : `<div class="filters">
           ${[...byCourier.entries()].sort((a, b) => b[1] - a[1])
@@ -2793,17 +2795,17 @@ export function renderExpressLog({ orders, range, errors, shopeeShop, generatedA
         </div>
         <div class="scroll"><table class="dense">
           <thead><tr>
-            <th>Masuk</th><th>Kanal</th><th>Pesanan</th><th>Pembeli</th><th>Kurir</th>
+            <th>Placed</th><th>Channel</th><th>Order</th><th>Buyer</th><th>Courier</th>
             <th class="num">Total</th><th>Status</th>
           </tr></thead>
           <tbody>${body}</tbody>
         </table></div>
-        <div class="foot"><span>Bel berbunyi hanya untuk yang sudah dibayar dan belum dipacking; yang di sini adalah seluruh riwayatnya.</span></div>`,
+        <div class="foot"><span>The bell only rings for orders that are paid and not packed yet; this is the full history.</span></div>`,
   });
 }
 
 const testButton = (csrf) => `<button class="chip" type="button" id="alerttest" data-csrf="${escape(csrf ?? '')}"
-  title="Bunyikan alert uji lewat server, seperti pesanan sungguhan">&#128276; Tes bunyi alert</button>`;
+  title="Sound a test alert through the server, like a real order">&#128276; Test alert sound</button>`;
 
 /* --- the stock export: the warehouse movement log, as the team's old sheet filed it --- */
 
@@ -2831,16 +2833,16 @@ const testButton = (csrf) => `<button class="chip" type="button" id="alerttest" 
  */
 const EXPORT_KINDS = {
   inventory: {
-    id: 'stock-export', p: 'ix', dataset: 'inventory', file: 'Inventory', title: 'Ekspor stok gudang',
-    text: 'Riwayat barang masuk dan keluar gudang, satu baris per gerakan &mdash; format yang sama dengan sheet Inventory Movement.',
-    since: 'Gudang tercatat di dashboard sejak', emptyBefore: 'Gudang baru tercatat mulai', emptyIn: 'Tidak ada gerakan stok di rentang ini',
-    stats: [['', 'gerakan'], ['is-in', 'masuk', '+'], ['is-out', 'keluar', '&minus;']],
+    id: 'stock-export', p: 'ix', dataset: 'inventory', file: 'Inventory', title: 'Export warehouse stock',
+    text: 'History of goods in and out of the warehouse, one row per movement &mdash; same format as the Inventory Movement sheet.',
+    since: 'Warehouse recorded on the dashboard since', emptyBefore: 'The warehouse is only recorded from', emptyIn: 'No stock movements in this range',
+    stats: [['', 'movements'], ['is-in', 'in', '+'], ['is-out', 'out', '&minus;']],
   },
   labels: {
-    id: 'label-export', p: 'lx', dataset: 'labels', file: 'Log Cetak Label', title: 'Ekspor log cetak label',
-    text: 'Setiap label yang dicetak, ditandai atau gagal &mdash; siapa, kapan, pesanan mana. Satu baris per pesanan per cetakan.',
-    since: 'Log cetak tercatat sejak', emptyBefore: 'Log cetak baru tercatat mulai', emptyIn: 'Tidak ada label yang dicetak di rentang ini',
-    stats: [['', 'label'], ['is-in', 'dicetak'], ['is-out', 'gagal']],
+    id: 'label-export', p: 'lx', dataset: 'labels', file: 'Log Cetak Label', title: 'Export label print log',
+    text: 'Every label that was printed, marked or failed &mdash; who, when, which order. One row per order per print.',
+    since: 'Print log recorded since', emptyBefore: 'The print log is only recorded from', emptyIn: 'No labels were printed in this range',
+    stats: [['', 'labels'], ['is-in', 'printed'], ['is-out', 'failed']],
   },
 };
 
@@ -2861,8 +2863,8 @@ function exportKit(kind, data) {
 
 function logExportDialog(k, { today, first, days, daysUrl = '' }) {
   const formats = [
-    ['xlsx', 'Excel', 'Siap diolah & di-pivot'],
-    ['csv', 'CSV', 'Teks untuk tool lain'],
+    ['xlsx', 'Excel', 'Ready to process & pivot'],
+    ['csv', 'CSV', 'Text for other tools'],
   ].map(([value, label, hint], i) => `
       <label class="ix__fmt">
         <input type="radio" name="format" value="${value}"${i === 0 ? ' checked' : ''}>
@@ -2872,7 +2874,7 @@ function logExportDialog(k, { today, first, days, daysUrl = '' }) {
           <span class="ix__tick" aria-hidden="true">${svg('check')}</span>
         </span>
       </label>`).join('');
-  const presets = [['today', 'Hari ini'], ['yesterday', 'Kemarin'], ['7d', '7 hari'], ['month', 'Bulan ini'], ['last-month', 'Bulan lalu'], ['all', 'Semua']]
+  const presets = [['today', 'Today'], ['yesterday', 'Yesterday'], ['7d', '7 days'], ['month', 'This month'], ['last-month', 'Last month'], ['all', 'All']]
     .map(([key, label]) => `<button class="ix__q" type="button" data-preset="${key}" aria-pressed="${key === 'month'}">${label}</button>`).join('');
   const from = `${today.slice(0, 8)}01`;
   const p = k.p;
@@ -2880,7 +2882,7 @@ function logExportDialog(k, { today, first, days, daysUrl = '' }) {
   return `<dialog class="ex ix" id="${k.id}" aria-labelledby="${p}-title" aria-describedby="${p}-text">
   <form class="ex__box ix__box" method="get" action="/api/export" data-download data-today="${escape(today)}" data-first="${escape(first)}"${daysUrl ? ` data-days-url="${escape(daysUrl)}"` : ''}>
     <input type="hidden" name="dataset" value="${k.dataset}">
-    <button class="ix__x" type="button" data-ix-close aria-label="Tutup">${svg('x')}</button>
+    <button class="ix__x" type="button" data-ix-close aria-label="Close">${svg('x')}</button>
     <span class="ex__ico" aria-hidden="true">${svg('export')}</span>
     <h2 class="ex__title" id="${p}-title" tabindex="-1" autofocus>${k.title}</h2>
     <p class="ex__text" id="${p}-text">${k.text}</p>
@@ -2891,20 +2893,20 @@ function logExportDialog(k, { today, first, days, daysUrl = '' }) {
     </fieldset>
 
     <fieldset class="ex__set">
-      <legend class="ex__leg">Rentang tanggal</legend>
-      <div class="ix__quick" role="group" aria-label="Pilihan cepat">${presets}</div>
+      <legend class="ex__leg">Date range</legend>
+      <div class="ix__quick" role="group" aria-label="Quick options">${presets}</div>
       <div class="ix__dates">
-        <label><span>Dari</span><input type="date" name="from" id="${p}-from" value="${escape(from)}" max="${escape(today)}" required></label>
+        <label><span>From</span><input type="date" name="from" id="${p}-from" value="${escape(from)}" max="${escape(today)}" required></label>
         <span class="ix__arrow" aria-hidden="true">${svg('chevR')}</span>
-        <label><span>Sampai</span><input type="date" name="to" id="${p}-to" value="${escape(today)}" max="${escape(today)}" required></label>
+        <label><span>To</span><input type="date" name="to" id="${p}-to" value="${escape(today)}" max="${escape(today)}" required></label>
       </div>
-      <p class="ex__note">${k.since} <span id="${p}-since">${escape(new Date(`${first}T00:00:00Z`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))}</span>.</p>
+      <p class="ex__note">${k.since} <span id="${p}-since">${escape(new Date(`${first}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }))}</span>.</p>
     </fieldset>
 
     <section class="ix__out" aria-live="polite">
       <span class="ix__doc ix__doc--xlsx ix__doc--lg" id="${p}-doc" aria-hidden="true"><i>XLSX</i></span>
       <div class="ix__outb">
-        <span class="ix__outl">Akan diunduh</span>
+        <span class="ix__outl">Will download</span>
         <b class="ix__name" id="${p}-name">${escape(k.file)}.xlsx</b>
         <span class="ix__stats" id="${p}-stats"></span>
       </div>
@@ -2912,10 +2914,10 @@ function logExportDialog(k, { today, first, days, daysUrl = '' }) {
     <p class="ix__err" id="${p}-err" role="alert" hidden></p>
 
     <div class="ex__row">
-      <button class="pu__no" type="button" data-ix-close>Batal</button>
+      <button class="pu__no" type="button" data-ix-close>Cancel</button>
       <button class="pu__yes ix__go" type="submit" id="${p}-go">
-        <span class="ix__go-idle">${svg('export')}Unduh</span>
-        <span class="ix__go-busy" aria-hidden="true"><i class="ix__spin"></i>Menyiapkan&hellip;</span>
+        <span class="ix__go-idle">${svg('export')}Download</span>
+        <span class="ix__go-busy" aria-hidden="true"><i class="ix__spin"></i>Preparing&hellip;</span>
         <span class="ix__go-done" aria-hidden="true">${svg('check')}Terunduh</span>
       </button>
     </div>
@@ -3064,14 +3066,14 @@ function exportScript(k) {
   function show() {
     reset(); if (dialog.showModal) dialog.showModal(); else dialog.setAttribute('open', '');
     if (!daysLoaded) {
-      daysLoaded = true; stats.innerHTML = '<span class="is-empty">Menghitung…</span>';
+      daysLoaded = true; stats.innerHTML = '<span class="is-empty">Counting…</span>';
       fetch(daysUrl, { credentials: 'same-origin', cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : {}; })
         .then(function (d) {
           days = d.days || {};
           if (d.first) {
             first = d.first;
             var since = document.getElementById('${k.p}-since');
-            if (since) since.textContent = new Date(first + 'T00:00:00Z').toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+            if (since) since.textContent = new Date(first + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
           }
           render();
         }).catch(function () { render(); });
@@ -3170,7 +3172,7 @@ function exportScript(k) {
     var url = form.getAttribute('action') + '?dataset=${k.dataset}&format=' + ext + '&from=' + r.from + '&to=' + r.to;
     busy = true; go.setAttribute('data-state', 'busy'); err.hidden = true;
     fetch(url, { credentials: 'same-origin' }).then(function (res) {
-      if (!res.ok) throw new Error(res.status === 401 ? 'Sesi berakhir - masuk lagi lalu ulangi.' : 'Server menolak (' + res.status + '). Coba lagi sebentar.');
+      if (!res.ok) throw new Error(res.status === 401 ? 'Session expired - sign in again and retry.' : 'Server refused (' + res.status + '). Try again in a moment.');
       return res.blob();
     }).then(function (blob) {
       var a = document.createElement('a');
@@ -3182,7 +3184,7 @@ function exportScript(k) {
       setTimeout(function () { busy = false; hide(); }, 1100);
     }).catch(function (error) {
       busy = false; go.removeAttribute('data-state');
-      err.textContent = error.message || 'Unduhan gagal.'; err.hidden = false;
+      err.textContent = error.message || 'Download failed.'; err.hidden = false;
     });
   });
   render();
@@ -3195,10 +3197,10 @@ function exportScript(k) {
 
 
 const JURNAL_STATE = {
-  synced: { label: 'Tersinkron', tone: 'good' },
-  queued: { label: 'Antre', tone: 'warn' },
-  skipped: { label: 'Dilewati', tone: 'done' },
-  broken: { label: 'Perlu ditinjau', tone: 'bad' },
+  synced: { label: 'Synced', tone: 'good' },
+  queued: { label: 'Queued', tone: 'warn' },
+  skipped: { label: 'Skipped', tone: 'done' },
+  broken: { label: 'Needs review', tone: 'bad' },
 };
 
 /**
@@ -3230,17 +3232,17 @@ function syncHealth(heartbeat, now = Date.now()) {
     const rejecting = rejected && (!beat?.at || rejected.at > beat.at);
     const tone = rejecting ? 'stop' : !beat?.at ? 'muted' : stale(beat.at, 4 * 60) ? 'flag' : 'ok';
     const text = rejecting
-      ? `push ditolak ${escape(ageOf(rejected.at, now))} <span class="dim">(${rejected.count}x · ${escape(rejected.reason)})</span>`
+      ? `push rejected ${escape(ageOf(rejected.at, now))} <span class="dim">(${rejected.count}x · ${escape(rejected.reason)})</span>`
       : beat?.at
         ? `${escape(ageOf(beat.at, now))} <span class="dim">(${escape(beat.status)})</span>`
-        : 'belum ada push';
+        : 'no push yet';
     return `<span class="hb hb--${tone}"><b>${escape(label)}</b> ${text}</span>`;
   });
   const sweep = heartbeat?.sweep;
   const sweepTone = !sweep ? 'muted' : stale(sweep.at, 60) ? 'flag' : 'ok';
-  rows.push(`<span class="hb hb--${sweepTone}"><b>Sapuan</b> ${
-    sweep ? `${escape(ageOf(sweep.at, now))} <span class="dim">(${sweep.created ?? 0} dibuat, ${sweep.failed ?? 0} gagal)</span>` : 'belum pernah jalan'}</span>`);
-  return `<div class="hbs" aria-label="Kesehatan sinkronisasi">${rows.join('')}</div>`;
+  rows.push(`<span class="hb hb--${sweepTone}"><b>Sweep</b> ${
+    sweep ? `${escape(ageOf(sweep.at, now))} <span class="dim">(${sweep.created ?? 0} created, ${sweep.failed ?? 0} failed)</span>` : 'never run'}</span>`);
+  return `<div class="hbs" aria-label="Sync health">${rows.join('')}</div>`;
 }
 
 export function renderJurnal({
@@ -3260,7 +3262,7 @@ export function renderJurnal({
         <td class="nowrap dim">${escape(dateTime(r.order.createdAt, r.order.channel))}</td>
         <td class="num mono">${r.total ? escape(rupiah(r.total)) : '<span class="dim">&mdash;</span>'}</td>
         <td><span class="pill pill--${state.tone}">${escape(state.label)}</span></td>
-        <td class="dim">${escape(r.reason ?? (r.invoiceId ? `faktur ${r.invoiceId}` : ''))}</td>
+        <td class="dim">${escape(r.reason ?? (r.invoiceId ? `invoice ${r.invoiceId}` : ''))}</td>
       </tr>`;
     })
     .join('');
@@ -3280,36 +3282,36 @@ export function renderJurnal({
     flash,
     kpis: `
       <div class="strip">
-        ${stat('Tersinkron', String(overview.synced))}
-        ${stat('Nilai tersinkron', rupiah(overview.syncedValue))}
+        ${stat('Synced', String(overview.synced))}
+        ${stat('Synced value', rupiah(overview.syncedValue))}
         ${stat('Antre', String(overview.queued), overview.queued > 0 ? 'flag' : 'ok')}
-        ${stat('Nilai antre', rupiah(overview.queuedValue))}
-        ${overview.broken > 0 ? stat('Perlu ditinjau', String(overview.broken), 'stop') : ''}
+        ${stat('Queued value', rupiah(overview.queuedValue))}
+        ${overview.broken > 0 ? stat('Needs review', String(overview.broken), 'stop') : ''}
         <span class="strip__grow"></span>
-        <a class="cta" href="?view=jurnal&amp;add=1">${svg('plus')}<span>Tambah transaksi</span></a>
+        <a class="cta" href="?view=jurnal&amp;add=1">${svg('plus')}<span>Add transaction</span></a>
       </div>`,
     body: `
-      ${configured ? '' : '<div class="alert">' + svg('warn') + '<span>Kredensial Mekari belum diisi, jadi tidak ada yang bisa dikirim.</span></div>'}
-      ${live ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Sinkronisasi belum aktif.</span></div>`}
+      ${configured ? '' : '<div class="alert">' + svg('warn') + '<span>Mekari credentials are not set, so nothing can be sent.</span></div>'}
+      ${live ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Sync is not active yet.</span></div>`}
       ${syncHealth(heartbeat, generatedAt)}
-      ${canPost ? `<form method="post" data-confirm="Kirim ${overview.queued} faktur senilai ${escape(rupiah(overview.queuedValue))} ke Mekari Jurnal?">
+      ${canPost ? `<form method="post" data-confirm="Send ${overview.queued} invoices worth ${escape(rupiah(overview.queuedValue))} to Mekari Jurnal?">
         <input type="hidden" name="csrf" value="${escape(csrf)}">
         <input type="hidden" name="view" value="jurnal">
         <input type="hidden" name="action" value="mekari_sync">
         <div class="apply">
-          <button type="submit">Kirim ${overview.queued} faktur sekarang</button>
+          <button type="submit">Send ${overview.queued} invoices now</button>
         </div>
       </form>` : ''}
       ${rows
-        ? `${pager(paged, { baseQuery, noun: 'pesanan' }).replace('class="pager"', 'class="pager pager--top"')}
+        ? `${pager(paged, { baseQuery, noun: 'orders' }).replace('class="pager"', 'class="pager pager--top"')}
           <div class="scroll"><table class="dense">
             <thead><tr>
-              <th>Kanal</th><th>Kode</th><th>Tanggal</th><th class="num">Nilai</th><th>Status</th><th>Catatan</th>
+              <th>Channel</th><th>Code</th><th>Date</th><th class="num">Value</th><th>Status</th><th>Notes</th>
             </tr></thead>
             <tbody>${rows}</tbody>
           </table></div>
-          ${pager(paged, { baseQuery, noun: 'pesanan' })}`
-        : '<p class="empty">Tidak ada pesanan pada rentang ini.</p>'}`,
+          ${pager(paged, { baseQuery, noun: 'orders' })}`
+        : '<p class="empty">No orders in this range.</p>'}`,
   });
 }
 
@@ -3452,24 +3454,24 @@ export function renderManual({
     <div class="ln" data-row>
       <span class="ln__prod">
         <img class="ln__pic" alt="" width="38" height="38" ${picture ? `src="${escape(picture)}"` : 'hidden'}>
-        <select name="sku" aria-label="Produk baris ${index + 1}">
-          <option value="">Pilih produk&hellip;</option>
+        <select name="sku" aria-label="Product row ${index + 1}">
+          <option value="">Choose a product&hellip;</option>
           ${line ? productOptions.replace(`value="${escape(String(line.sku ?? ''))}"`, `value="${escape(String(line.sku ?? ''))}" selected`) : productOptions}
         </select>
       </span>
-      <input type="number" name="qty" value="${escape(String(line?.qty ?? 1))}" min="1" step="1" inputmode="numeric" aria-label="Kuantitas">
-      <input type="number" name="unitPrice" value="${line ? escape(String(Number(line.unitPrice) || 0)) : ''}" min="0" step="1" inputmode="numeric" placeholder="Harga" aria-label="Harga satuan">
+      <input type="number" name="qty" value="${escape(String(line?.qty ?? 1))}" min="1" step="1" inputmode="numeric" aria-label="Quantity">
+      <input type="number" name="unitPrice" value="${line ? escape(String(Number(line.unitPrice) || 0)) : ''}" min="0" step="1" inputmode="numeric" placeholder="Price" aria-label="Unit price">
       <span class="ln__disc">
         <input type="number" name="unitDiscount" value="${escape(String(discount || 0))}" min="0" step="1" inputmode="numeric"
-               ${percent ? 'max="100"' : ''} aria-label="Diskon baris ${index + 1}">
-        <span class="seg" role="group" aria-label="Satuan diskon baris ${index + 1}">
+               ${percent ? 'max="100"' : ''} aria-label="Discount row ${index + 1}">
+        <span class="seg" role="group" aria-label="Discount unit row ${index + 1}">
           <button class="seg__b${percent ? '' : ' is-on'}" type="button" data-mode="rp" aria-pressed="${percent ? 'false' : 'true'}">Rp</button>
           <button class="seg__b${percent ? ' is-on' : ''}" type="button" data-mode="pct" aria-pressed="${percent ? 'true' : 'false'}">%</button>
         </span>
         <input type="hidden" name="discountMode" value="${percent ? 'pct' : 'rp'}">
       </span>
       <span class="ln__t" data-line-total>&mdash;</span>
-      <button class="ln__x" type="button" data-remove aria-label="Hapus baris ${index + 1}">&times;</button>
+      <button class="ln__x" type="button" data-remove aria-label="Remove row ${index + 1}">&times;</button>
     </div>`;
   };
 
@@ -3489,15 +3491,15 @@ export function renderManual({
     <div class="ln ln--wrong" data-wrong>
       <span class="ln__prod">
         <img class="ln__pic" alt="" width="38" height="38" hidden>
-        <select name="wsku" aria-label="Barang yang sudah dikirim baris ${index + 1}">
-          <option value="">Pilih produk&hellip;</option>
+        <select name="wsku" aria-label="Goods already sent, row ${index + 1}">
+          <option value="">Choose a product&hellip;</option>
           ${productOptions}
         </select>
       </span>
-      <input type="number" name="wqty" value="1" min="1" step="1" inputmode="numeric" aria-label="Kuantitas barang yang sudah dikirim">
-      <input type="number" name="wunitPrice" value="" min="0" step="1" inputmode="numeric" placeholder="Nilai" aria-label="Nilai satuan">
+      <input type="number" name="wqty" value="1" min="1" step="1" inputmode="numeric" aria-label="Quantity of goods already sent">
+      <input type="number" name="wunitPrice" value="" min="0" step="1" inputmode="numeric" placeholder="Value" aria-label="Unit value">
       <span class="ln__t" data-wrong-total>&mdash;</span>
-      <button class="ln__x" type="button" data-remove-wrong aria-label="Hapus baris ${index + 1}">&times;</button>
+      <button class="ln__x" type="button" data-remove-wrong aria-label="Remove row ${index + 1}">&times;</button>
     </div>`;
 
   /*
@@ -3509,16 +3511,16 @@ export function renderManual({
    */
   const resendRef = edit ? '' : `
     <div class="fset" id="rsref" hidden>
-      <h3 class="fset__h">Pesanan asal</h3>
+      <h3 class="fset__h">Original order</h3>
       <div class="flds flds--one">
         <div class="fld rsf">
-          <label for="resendFor">Order ID pesanan asal</label>
+          <label for="resendFor">Original order ID</label>
           <input id="resendFor" name="resendFor" maxlength="64" autocomplete="off" spellcheck="false"
                  role="combobox" aria-expanded="false" aria-controls="rs-picks" aria-autocomplete="list"
-                 placeholder="mis. 2609ABCDE atau #11143">
+                 placeholder="e.g. 2609ABCDE or #11143">
           <input type="hidden" name="resendChannel" id="resendChannel">
-          <ul class="pick0s" id="rs-picks" role="listbox" aria-label="Pesanan yang cocok" hidden></ul>
-          <span class="fld__hint" id="rs-status" role="status" aria-live="polite">Ketik sebagian order ID &mdash; pilihan muncul sambil mengetik.</span>
+          <ul class="pick0s" id="rs-picks" role="listbox" aria-label="Matching orders" hidden></ul>
+          <span class="fld__hint" id="rs-status" role="status" aria-live="polite">Type part of the order ID &mdash; choices appear as you type.</span>
           <div class="rsprev" id="rs-preview" hidden></div>
         </div>
       </div>
@@ -3527,13 +3529,13 @@ export function renderManual({
   const resendFieldset = edit ? '' : `
     <div class="fset fset--key fset--sent" id="rsfields" hidden>
       <h3 class="fset__h"><span class="fset__i" aria-hidden="true">${svg('cube')}</span>
-        <span>Barang yang sudah dikirim ke customer</span><span class="req" data-req-wrong>Wajib diisi</span></h3>
-      <p class="fld__hint rs__note">Barang di bawah ini yang terlanjur dikirim ke pelanggan. Sesuai SOP tidak ditarik kembali -
-        jadi nilainya dibukukan ke Jurnal sebagai beban barang rusak, bukan sebagai penjualan. Barang yang ingin dikirim ulang
-        di atas adalah penggantinya, dan itu gratis.</p>
-      <div class="lnh lnh--wrong"><span>Produk</span><span>Qty</span><span>Nilai</span><span>Subtotal</span><span></span></div>
+        <span>Goods already sent to the customer</span><span class="req" data-req-wrong>Required</span></h3>
+      <p class="fld__hint rs__note">The goods below were already sent to the customer. Per SOP they are not taken back -
+        so their value is booked to Jurnal as a damaged-goods expense, not as a sale. The goods to resend
+        above are the replacement, and it is free.</p>
+      <div class="lnh lnh--wrong"><span>Product</span><span>Qty</span><span>Value</span><span>Subtotal</span><span></span></div>
       <div id="wlines">${wrongRow(0)}</div>
-      <button class="addln" type="button" id="addwln">+ Tambah baris</button>
+      <button class="addln" type="button" id="addwln">+ Add row</button>
     </div>`;
 
   /*
@@ -3550,25 +3552,25 @@ export function renderManual({
     return `<div class="csx__card" data-card-for="${escape(s.id)}"${s.id === picked ? '' : ' hidden'}>
       <div class="csx__row">
         <span class="csx__mono" aria-hidden="true">${escape(String(s.name).replace(/\(.*?\)/g, ' ').split(/[\s&]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase())}</span>
-        <span class="csx__who"><b>${escape(s.name)}</b><span>${s.address ? `${svg('pin')}${escape(s.address)}` : 'Alamat belum diisi'}</span></span>
-        ${link ? `<a class="csx__wa" href="${escape(link)}" target="_blank" rel="noopener noreferrer" aria-label="Chat WhatsApp ${escape(s.name)}">${svg('chat')}<span class="mono">${escape(phoneDisplay(s.phone))}</span></a>`
-          : `<span class="csx__wa csx__wa--none">${s.phoneRaw ? `${svg('warn')}<span class="mono">${escape(s.phoneRaw)}</span>` : 'Tanpa nomor'}</span>`}
+        <span class="csx__who"><b>${escape(s.name)}</b><span>${s.address ? `${svg('pin')}${escape(s.address)}` : 'Address not set'}</span></span>
+        ${link ? `<a class="csx__wa" href="${escape(link)}" target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp ${escape(s.name)}">${svg('chat')}<span class="mono">${escape(phoneDisplay(s.phone))}</span></a>`
+          : `<span class="csx__wa csx__wa--none">${s.phoneRaw ? `${svg('warn')}<span class="mono">${escape(s.phoneRaw)}</span>` : 'No number'}</span>`}
       </div>
-      <div class="csx__stock"><span class="csx__lbl">Stok di toko</span>${stock.length
+      <div class="csx__stock"><span class="csx__lbl">Stock at the shop</span>${stock.length
         ? stock.map((x) => `<span class="csx__chip${x.qty < 0 ? ' is-short' : ''}"><b class="mono">${escape(String(x.qty))}</b> ${escape(x.name)}</span>`).join('')
-        : '<span class="csx__chip csx__chip--empty">Belum ada barang - kirim dulu dari Stok → Consignment</span>'}</div>
+        : '<span class="csx__chip csx__chip--empty">No goods yet - send some first from Stock → Consignment</span>'}</div>
     </div>`;
   };
   const shopPicker = !csMode ? '' : `
             <div class="fset" data-cust-cs${chosen.prefix === 'CS' ? '' : ' hidden'}>
-              <h3 class="fset__h"><span class="fset__i" aria-hidden="true">${svg('store')}</span><span>Toko consignment</span></h3>
+              <h3 class="fset__h"><span class="fset__i" aria-hidden="true">${svg('store')}</span><span>Consignment shop</span></h3>
               <div class="fld">
-                <label for="consignee">Toko</label>
+                <label for="consignee">Shop</label>
                 <select id="consignee" name="consignee" required${chosen.prefix === 'CS' ? '' : ' disabled'}>
-                  <option value="">${consignees.length ? 'Pilih toko consignment&hellip;' : 'Daftar toko belum terbaca - muat ulang halaman'}</option>
+                  <option value="">${consignees.length ? 'Choose a consignment shop&hellip;' : 'The shop list could not be read - reload the page'}</option>
                   ${consignees.map((s) => `<option value="${escape(s.id)}"${s.id === picked ? ' selected' : ''}>${escape(s.name)}</option>`).join('')}
                 </select>
-                <span class="fld__hint">Ditagih atas nama toko ini, dan stok <b>toko ini</b> yang berkurang &mdash; bukan stok gudang. Toko baru ditambah di <a href="?view=stock&amp;tab=consignment">Stok &rarr; Consignment</a>.</span>
+                <span class="fld__hint">Billed in this shop's name, and <b>this shop's</b> stock is the one reduced &mdash; not the warehouse stock. New shops are added under <a href="?view=stock&amp;tab=consignment">Stock &rarr; Consignment</a>.</span>
               </div>
               ${consignees.map(shopCard).join('')}
             </div>`;
@@ -3576,7 +3578,7 @@ export function renderManual({
   return shell({ user,
     csrf,
     style: CSX_STYLE,
-    title: edit ? `Ubah ${edit.id}` : 'Transaksi manual',
+    title: edit ? `Edit ${edit.id}` : 'Manual transaction',
     range,
     errors,
     shopeeShop,
@@ -3584,13 +3586,13 @@ export function renderManual({
     view: 'jurnal',
     flash,
     hideRangeControls: true,
-    kpis: '<div class="backbar"><a class="chip" href="?view=orders">&larr; Kembali</a></div>',
+    kpis: '<div class="backbar"><a class="chip" href="?view=orders">&larr; Back</a></div>',
     body: `
-      ${live ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Sinkronisasi belum aktif.</span></div>`}
-      ${fromShopify ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Harga Shopify belum tersinkron, jadi daftar produk masih menampilkan seluruh katalog dan harga harus diisi manual.</span></div>`}
+      ${live ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Sync is not active yet.</span></div>`}
+      ${fromShopify ? '' : `<div class="alert alert--soft">${svg('warn')}<span>Shopify prices are not synced yet, so the product list still shows the whole catalogue and prices must be entered by hand.</span></div>`}
       <form method="post" id="mxform" data-confirm="${edit
-        ? `Simpan perubahan pada ${escape(edit.id)} dan perbarui fakturnya di Mekari Jurnal?`
-        : 'Simpan transaksi ini dan kirim ke Mekari Jurnal?'}">
+        ? `Save changes to ${escape(edit.id)} and update its invoice in Mekari Jurnal?`
+        : 'Save this transaction and send it to Mekari Jurnal?'}">
         <input type="hidden" name="csrf" value="${escape(csrf)}">
         <input type="hidden" name="view" value="jurnal">
         <input type="hidden" name="action" value="${edit ? 'manual_update' : 'manual_invoice'}">
@@ -3599,7 +3601,7 @@ export function renderManual({
         <div class="mx">
           <div class="panel">
             <div class="fset">
-              <h3 class="fset__h">Sumber</h3>
+              <h3 class="fset__h">Source</h3>
               <div class="src">${sources}</div>
             </div>
 
@@ -3609,20 +3611,20 @@ export function renderManual({
               <h3 class="fset__h">Detail</h3>
               <div class="flds">
                 <div class="fld fld--mono">
-                  <label for="code">Kode transaksi</label>
+                  <label for="code">Transaction code</label>
                   <!-- The hyphen is escaped: browsers compile pattern with the v flag, where a bare
                        trailing "-" in a class is a syntax error and the whole pattern is silently
                        dropped. Unescaped, this checked nothing, and LB-260921-000011~ got through. -->
                   <input id="code" name="code" value="${escape(edit ? edit.id : code)}" required maxlength="43"
                          pattern="[A-Za-z]{2}-[A-Za-z0-9\\-]{1,40}" ${edit ? 'readonly' : 'data-code'}>
-                  ${edit ? '<span class="fld__hint">Kode tidak bisa diubah: ini yang menghubungkan transaksi ini dengan fakturnya di Jurnal.</span>' : ''}
+                  ${edit ? '<span class="fld__hint">The code cannot be changed: it links this transaction to its invoice in Jurnal.</span>' : ''}
                 </div>
                 <div class="fld">
-                  <label for="date">Tanggal</label>
+                  <label for="date">Date</label>
                   <input id="date" name="date" type="date" value="${escape(edit ? channelDate(edit.createdAt, BENCH_CHANNEL) : today)}" max="${escape(today)}" required>
                 </div>
                 <div class="fld">
-                  <label for="shipping">Ongkir</label>
+                  <label for="shipping">Shipping</label>
                   <input id="shipping" name="shipping" type="number" value="${escape(String(edit?.finance?.shipping ?? 0))}" min="0" step="1" inputmode="numeric">
                 </div>
               </div>
@@ -3631,16 +3633,16 @@ export function renderManual({
             ${shopPicker}
 
             <div class="fset" data-cust-other${csMode && chosen.prefix === 'CS' ? ' hidden' : ''}>
-              <h3 class="fset__h">Pelanggan</h3>
+              <h3 class="fset__h">Customer</h3>
               <div class="flds">
                 <div class="fld">
-                  <label for="buyer">Nama pelanggan</label>
+                  <label for="buyer">Customer name</label>
                   <input id="buyer" name="buyer" list="mxcontacts" maxlength="120" autocomplete="off"
-                         value="${escape(edit?.buyer ?? '')}" placeholder="Nama orang atau toko" data-customer>
-                  <span class="fld__hint" data-customer-hint>Kosong: ditagih atas nama ${escape(chosen.label)}</span>
+                         value="${escape(edit?.buyer ?? '')}" placeholder="Name of a person or shop" data-customer>
+                  <span class="fld__hint" data-customer-hint>Empty: billed in the name of ${escape(chosen.label)}</span>
                 </div>
                 <div class="fld">
-                  <label for="buyerPhone">Nomor telepon</label>
+                  <label for="buyerPhone">Phone number</label>
                   <input id="buyerPhone" name="buyerPhone" type="tel" maxlength="40" autocomplete="off" value="${escape(edit?.buyerPhone ?? '')}" placeholder="08...">
                 </div>
                 <div class="fld">
@@ -3648,22 +3650,22 @@ export function renderManual({
                   <!-- The browser calls ika@treelogy a valid address and the server does not, so a typed-in
                        sale was refused after submit and the whole form lost. The pattern is the
                        server's own rule (src/mekari/manual.js), caught before anything is sent. -->
-                  <input id="buyerEmail" name="buyerEmail" type="email" maxlength="120" autocomplete="off" value="${escape(edit?.buyerEmail ?? '')}" placeholder="nama@contoh.id"
-                         pattern="[^\\s@]+@[^\\s@]+\\.[^\\s@]+" title="Email lengkap dengan domain, mis. nama@treelogy.com">
+                  <input id="buyerEmail" name="buyerEmail" type="email" maxlength="120" autocomplete="off" value="${escape(edit?.buyerEmail ?? '')}" placeholder="name@example.com"
+                         pattern="[^\\s@]+@[^\\s@]+\\.[^\\s@]+" title="Full email with domain, e.g. name@treelogy.com">
                 </div>
                 <div class="fld">
-                  <label for="carrier">Kurir</label>
+                  <label for="carrier">Courier</label>
                   <select id="carrier" name="carrier">
-                    <option value="">Belum ditentukan</option>
+                    <option value="">Not set yet</option>
                     ${MANUAL_CARRIERS.map((name) => `<option value="${escape(name)}"${edit?.carrier === name ? ' selected' : ''}>${escape(name)}</option>`).join('')}
                   </select>
                 </div>
               </div>
               <div class="flds flds--one">
                 <div class="fld">
-                  <label for="shipTo">Alamat</label>
+                  <label for="shipTo">Address</label>
                   <textarea id="shipTo" name="shipTo" rows="2" maxlength="400" data-nomoji
-                            placeholder="Jalan, kelurahan, kecamatan, kota, provinsi, kode pos">${escape(edit?.shipTo ?? '')}</textarea>
+                            placeholder="Street, village, district, city, province, postal code">${escape(edit?.shipTo ?? '')}</textarea>
                 </div>
               </div>
               <datalist id="mxcontacts">${
@@ -3673,25 +3675,25 @@ export function renderManual({
 
             <div class="fset" data-lines-set>
               <h3 class="fset__h"><span class="fset__i" aria-hidden="true">${svg('truck')}</span>
-                <span data-lines-h>Produk</span><span class="req" data-req-lines>Wajib diisi</span></h3>
+                <span data-lines-h>Products</span><span class="req" data-req-lines>Required</span></h3>
               <div class="lnh">
-                <span>Produk</span><span>Qty</span><span>Harga</span><span>Diskon</span><span>Subtotal</span><span></span>
+                <span>Product</span><span>Qty</span><span>Price</span><span>Discount</span><span>Subtotal</span><span></span>
               </div>
               <div id="lines">${editLines.length > 0 ? editLines.map((line, i) => lineRow(i, line)).join('') : lineRow(0)}</div>
-              <button class="addln" type="button" id="addln">+ Tambah baris</button>
+              <button class="addln" type="button" id="addln">+ Add row</button>
             </div>
 
             ${resendFieldset}
 
             <div class="fset">
-              <h3 class="fset__h">Catatan</h3>
+              <h3 class="fset__h">Note</h3>
               <div class="fld">
-                <label for="note">Keterangan (ikut ke memo faktur)</label>
-                <input id="note" name="note" maxlength="200" value="${escape(noteOf(edit))}" placeholder="mis. titip di toko A, tempo 7 hari"
+                <label for="note">Note (goes into the invoice memo)</label>
+                <input id="note" name="note" maxlength="200" value="${escape(noteOf(edit))}" placeholder="e.g. left at shop A, 7-day terms"
                   data-nomoji aria-describedby="note-warn">
                 <p class="fld__warn" id="note-warn" hidden>
-                  Jurnal menolak faktur yang memonya berisi emoji, jadi emoji dilepas sebelum dikirim
-                  ke buku. Catatan di label dan faktur cetak tetap utuh.
+                  Jurnal rejects invoices whose memo contains emoji, so emoji are stripped before sending
+                  to the books. The note on the label and the printed invoice stays intact.
                 </p>
               </div>
             </div>
@@ -3699,15 +3701,15 @@ export function renderManual({
 
           <aside class="mx__side">
             <div class="panel sum">
-              <div class="sum__r"><span>Produk</span><b data-sum-goods>Rp0</b></div>
-              <div class="sum__r"><span>Ongkir</span><b data-sum-ship>Rp0</b></div>
+              <div class="sum__r"><span>Products</span><b data-sum-goods>Rp0</b></div>
+              <div class="sum__r"><span>Shipping</span><b data-sum-ship>Rp0</b></div>
               <div class="sum__r"><span>Termin</span><b data-sum-term>Net ${chosen.termDays}</b></div>
-              <div class="sum__r"><span>Jatuh tempo</span><b data-sum-due>&mdash;</b></div>
-              <div class="sum__r sum__r--wrong" data-wrong-row hidden><span>Nilai barang terkirim</span><b data-sum-wrong>Rp0</b></div>
+              <div class="sum__r"><span>Due</span><b data-sum-due>&mdash;</b></div>
+              <div class="sum__r sum__r--wrong" data-wrong-row hidden><span>Value of goods sent</span><b data-sum-wrong>Rp0</b></div>
               <div class="sum__t"><span data-total-label>Total</span><b data-sum-total>Rp0</b></div>
               <input type="hidden" name="total" data-total-field value="0">
-              <button class="sum__go" type="submit" id="mxgo" data-sell="${edit ? 'Simpan perubahan' : 'Simpan &amp; kirim ke Jurnal'}"
-                disabled>${edit ? 'Simpan perubahan' : 'Simpan &amp; kirim ke Jurnal'}</button>
+              <button class="sum__go" type="submit" id="mxgo" data-sell="${edit ? 'Save changes' : 'Save &amp; send to Jurnal'}"
+                disabled>${edit ? 'Save changes' : 'Save &amp; send to Jurnal'}</button>
             </div>
           </aside>
         </div>
@@ -3838,7 +3840,7 @@ export function renderManual({
   function markDone(badge, ok) {
     if (!badge) return;
     badge.classList.toggle('is-ok', ok);
-    badge.textContent = ok ? 'Sudah diisi' : 'Wajib diisi';
+    badge.textContent = ok ? 'Filled' : 'Required';
   }
 
   /** At least one line that actually names something to put in the box. */
@@ -3879,12 +3881,12 @@ export function renderManual({
     rsFields.hidden = !on;
     if (rsRef) rsRef.hidden = !on;
     form.querySelector('[data-wrong-row]').hidden = !on;
-    form.querySelector('[data-total-label]').textContent = on ? 'Ditagih' : 'Total';
-    form.querySelector('[data-lines-h]').textContent = on ? 'Barang yang ingin dikirim ulang' : 'Produk';
+    form.querySelector('[data-total-label]').textContent = on ? 'Billed' : 'Total';
+    form.querySelector('[data-lines-h]').textContent = on ? 'Goods to resend' : 'Products';
     form.querySelector('[data-lines-set]').classList.toggle('fset--key', on);
     // "kirim ulang" never sends an invoice, and a button that says it does is the kind of
     // small lie somebody eventually repeats to an accountant.
-    go.textContent = on ? 'Simpan kirim ulang' : go.dataset.sell;
+    go.textContent = on ? 'Save resend' : go.dataset.sell;
     if (linked) linked.required = on;
   }
 
@@ -3901,7 +3903,7 @@ export function renderManual({
     if (!editing || baseline === null || go.disabled) return;
     var same = fingerprint() === baseline;
     go.disabled = same;
-    go.title = same ? 'Belum ada yang diubah' : '';
+    go.title = same ? 'Nothing has been changed' : '';
   }
 
   function total() {
@@ -3986,9 +3988,9 @@ export function renderManual({
     // The confirmation quotes what is actually about to be written - the house rule for
     // anything that writes - so it is rebuilt whenever the numbers change.
     form.dataset.confirm = editing
-      ? 'Simpan perubahan pada ' + code + ' senilai ' + rupiah(goods + ship) + ' dan perbarui fakturnya di Mekari Jurnal?'
-      : 'Simpan ' + ((codeField && codeField.value) || 'transaksi') +
-        ' senilai ' + rupiah(goods + ship) + ' dan kirim ke Mekari Jurnal?';
+      ? 'Save changes to ' + code + ' worth ' + rupiah(goods + ship) + ' and update its invoice in Mekari Jurnal?'
+      : 'Save ' + ((codeField && codeField.value) || 'transaction') +
+        ' worth ' + rupiah(goods + ship) + ' and send it to Mekari Jurnal?';
     return goods + ship;
   }
 
@@ -4093,7 +4095,7 @@ export function renderManual({
     if (e.target.name === 'sku') { showPicture(e.target.closest('[data-row]')); syncPrice(e.target); }
     if (e.target.name === 'source') {
       // An empty name bills the source itself, and the hint says which.
-      if (customerHint) customerHint.textContent = 'Kosong: ditagih atas nama ' + e.target.dataset.label;
+      if (customerHint) customerHint.textContent = 'Empty: billed in the name of ' + e.target.dataset.label;
       refreshCode();
     }
     if (e.target === dateField) refreshCode();
@@ -4230,7 +4232,7 @@ export function renderManual({
         row.querySelector('[name="qty"]').value = bits[1] || '1';
       });
       if (button) {
-        button.textContent = pairs.length + ' baris pengganti terisi dari pesanan ini';
+        button.textContent = pairs.length + ' replacement rows filled from this order';
         button.classList.add('is-done');
         button.disabled = true;
       }
@@ -4247,7 +4249,7 @@ export function renderManual({
       preview.innerHTML = '';
       preview.appendChild(card0.content.cloneNode(true));
       preview.hidden = false;
-      status.textContent = 'Terpilih: ' + row.dataset.channel + ' ' + row.dataset.id;
+      status.textContent = 'Selected: ' + row.dataset.channel + ' ' + row.dataset.id;
 
       var card = preview.querySelector('.prev');
       // The parcel goes to the same person at the same address as the one that went wrong.
@@ -4273,7 +4275,7 @@ export function renderManual({
           channelField.value = '';
           linked.value = '';
           linked.focus();
-          status.textContent = 'Ketik minimal 4 karakter dari order ID';
+          status.textContent = 'Type at least 4 characters of the order ID';
           total();
         });
       }
@@ -4285,7 +4287,7 @@ export function renderManual({
 
     function lookup(fragment) {
       var mine = ++pickSeq;
-      status.textContent = 'Mencari\u2026';
+      status.textContent = 'Searching\u2026';
       fetch('?view=jurnal&add=1&lookup=' + encodeURIComponent(fragment), { headers: { Accept: 'application/json' } })
         .then(function (r) { return r.json(); })
         .then(function (data) {
@@ -4310,12 +4312,12 @@ export function renderManual({
            */
           if (data.count === 1) { choose(rows[0]); return; }
           status.textContent = data.count > 0
-            ? data.count + ' pesanan cocok - pilih satu'
-            : 'Tidak ada pesanan dengan order ID itu';
+            ? data.count + ' orders match - pick one'
+            : 'No order with that order ID';
         })
         .catch(function () {
           if (mine !== pickSeq) return;
-          status.textContent = 'Pencarian gagal - coba lagi sebentar';
+          status.textContent = 'Search failed - try again in a moment';
         });
     }
 
@@ -4326,7 +4328,7 @@ export function renderManual({
       var bare = linked.value.replace(/[^A-Za-z0-9-]/g, '');
       if (bare.length < 4) {
         closeList();
-        status.textContent = 'Ketik minimal 4 karakter dari order ID';
+        status.textContent = 'Type at least 4 characters of the order ID';
         total();
         return;
       }
@@ -4370,7 +4372,7 @@ export function renderManual({
   var phoneField = form.querySelector('[name="buyerPhone"]');
   if (phoneField) phoneField.addEventListener('change', function () {
     var tidy = phoneForCourier(phoneField.value);
-    phoneField.setCustomValidity(tidy === null ? 'Nomor telepon tidak valid - contoh: 081234567890' : '');
+    phoneField.setCustomValidity(tidy === null ? 'Invalid phone number - example: 081234567890' : '');
     if (tidy !== null) phoneField.value = tidy; else phoneField.reportValidity();
   });
   var DRAFT = 'mx-draft';
@@ -4441,11 +4443,11 @@ export function renderManual({
 }
 
 const URGENCY_META = {
-  stockout: { label: 'Habis', tone: 'stockout' },
-  critical: { label: 'Kritis', tone: 'critical' },
-  watch: { label: 'Awasi', tone: 'watch' },
-  ok: { label: 'Aman', tone: 'ok' },
-  idle: { label: 'Diam', tone: 'idle' },
+  stockout: { label: 'Out', tone: 'stockout' },
+  critical: { label: 'Critical', tone: 'critical' },
+  watch: { label: 'Watch', tone: 'watch' },
+  ok: { label: 'Safe', tone: 'ok' },
+  idle: { label: 'Idle', tone: 'idle' },
 };
 
 /**
@@ -4461,7 +4463,7 @@ function sparkline(weekly = []) {
   const max = Math.max(...weekly, 1);
   const step = w / (weekly.length - 1);
   const points = weekly.map((v, i) => `${(i * step).toFixed(1)},${(h - (v / max) * (h - 3) - 1.5).toFixed(1)}`);
-  return `<svg class="fc__spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="Permintaan 12 minggu terakhir, puncak ${max}">
+  return `<svg class="fc__spark" viewBox="0 0 ${w} ${h}" role="img" aria-label="Demand over the last 12 weeks, peak ${max}">
     <path d="M${points.join(' L')}"/>
   </svg>`;
 }
@@ -4477,9 +4479,9 @@ export function renderForecast({ forecast, range, errors, shopeeShop, generatedA
   if (!forecast) {
     return shell({ user,
       csrf,
-      title: 'Prakiraan stok', range, errors, shopeeShop, generatedAt, view: 'forecast', flash,
+      title: 'Stock forecast', range, errors, shopeeShop, generatedAt, view: 'forecast', flash,
       hideRangeControls: true,
-      body: '<p class="empty">Belum ada prakiraan.</p>',
+      body: '<p class="empty">No forecast yet.</p>',
     });
   }
 
@@ -4491,7 +4493,7 @@ export function renderForecast({ forecast, range, errors, shopeeShop, generatedA
       return `<tr>
         <td><span class="pick__n">${escape(r.name)}</span><span class="pick__s mono">${escape(r.sku)}</span></td>
         <td class="num mono">${r.onHand ?? '<span class="dim">&mdash;</span>'}</td>
-        <td colspan="5" class="dim">Belum cukup riwayat (${r.historyDays} hari; butuh 42) &mdash; belum ada ramalan yang bisa diperiksa</td>
+        <td colspan="5" class="dim">Not enough history (${r.historyDays} days; needs 42) &mdash; no forecast can be checked yet</td>
       </tr>`;
     }
     const f30 = r.forecasts[30] ?? {};
@@ -4515,42 +4517,42 @@ export function renderForecast({ forecast, range, errors, shopeeShop, generatedA
       <td>
         <span class="fc__u fc__u--${u.tone}">${escape(u.label)}</span>
         <span class="fc__why">${escape(a30.modelName ?? '')} &middot; MASE <span class="${maseClass}">${a30.mase ?? '?'}</span>${
-          a30.beatsNaive ? '' : ' &middot; tak lebih baik dari pola minggu lalu'}</span>
+          a30.beatsNaive ? '' : ' &middot; no better than last week\'s pattern'}</span>
       </td>
     </tr>`;
   }).join('');
 
   return shell({ user,
     csrf,
-    title: 'Prakiraan stok',
+    title: 'Stock forecast',
     range, errors, shopeeShop, generatedAt, view: 'forecast', flash,
     hideRangeControls: true,
     kpis: `
       <div class="strip">
-        ${stat('Habis', String(counts.stockout ?? 0), counts.stockout ? 'stop' : '')}
-        ${stat('Kritis', String(counts.critical ?? 0), counts.critical ? 'stop' : '')}
-        ${stat('Awasi', String(counts.watch ?? 0), counts.watch ? 'flag' : '')}
-        ${stat('Aman', String(counts.ok ?? 0), 'ok')}
+        ${stat('Out', String(counts.stockout ?? 0), counts.stockout ? 'stop' : '')}
+        ${stat('Critical', String(counts.critical ?? 0), counts.critical ? 'stop' : '')}
+        ${stat('Watch', String(counts.watch ?? 0), counts.watch ? 'flag' : '')}
+        ${stat('Safe', String(counts.ok ?? 0), 'ok')}
         <span class="strip__grow"></span>
-        <span class="note">Lead time ${forecast.policy.leadTimeDays} hari &middot; review ${forecast.policy.reviewDays} hari</span>
+        <span class="note">Lead time ${forecast.policy.leadTimeDays} days &middot; review ${forecast.policy.reviewDays} days</span>
       </div>`,
     body: `
       <div class="fc__note">
-        Dihitung dari <b>${Number(h.orders).toLocaleString('id-ID')}</b> pesanan berbayar
-        (${escape(h.from ?? '?')} s/d ${escape(h.to ?? '?')}), ${Number(h.excluded).toLocaleString('id-ID')} batal/retur dikeluarkan.
-        Bundel dipecah ke komponennya &mdash; yang diramal adalah barang yang benar-benar diproduksi.
-        Tiap angka membawa <b>MASE</b>-nya: di bawah 1 berarti lebih baik daripada menebak &ldquo;sama seperti minggu lalu&rdquo;.
-        Rentang p10&ndash;p90 berasal dari kesalahan model ini sendiri pada data yang disembunyikan, bukan dari asumsi.
-        Terakhir dihitung ${escape(wibStamp(forecast.generated_at))}.
+        Calculated from <b>${Number(h.orders).toLocaleString('id-ID')}</b> paid orders
+        (${escape(h.from ?? '?')} to ${escape(h.to ?? '?')}), ${Number(h.excluded).toLocaleString('id-ID')} cancelled/returned excluded.
+        Bundles are split into their components &mdash; what is forecast is what is actually produced.
+        Every figure carries its <b>MASE</b>: below 1 means better than guessing &ldquo;same as last week&rdquo;.
+        The p10&ndash;p90 range comes from this model's own errors on held-out data, not from assumptions.
+        Last calculated ${escape(wibStamp(forecast.generated_at))}.
       </div>
       ${rows ? `<div class="scroll"><table class="dense">
         <thead><tr>
-          <th>Produk</th><th class="num">Stok</th><th class="num">Hari tersisa</th>
-          <th class="num">30 hari (p10&ndash;p90)</th><th>12 minggu</th><th class="num">Pesan</th><th>Status &amp; akurasi</th>
+          <th>Product</th><th class="num">Stock</th><th class="num">Days left</th>
+          <th class="num">30 days (p10&ndash;p90)</th><th>12 weeks</th><th class="num">Order</th><th>Status &amp; accuracy</th>
         </tr></thead>
         <tbody>${rows}</tbody>
-      </table></div>` : '<p class="empty">Tidak ada SKU untuk diramal.</p>'}
-      <div class="foot"><span>${(forecast.rows ?? []).length} SKU komponen</span></div>`,
+      </table></div>` : '<p class="empty">No SKUs to forecast.</p>'}
+      <div class="foot"><span>${(forecast.rows ?? []).length} component SKUs</span></div>`,
   });
 }
 
@@ -4572,15 +4574,15 @@ const rvSvg = (name, cls = '') =>
 
 /** Five stars as one accessible figure; the fill colour says low or fine, the label says the number. */
 const rvStars = (n, low) =>
-  `<span class="rv__stars ${low ? 'rv__stars--low' : ''}" role="img" aria-label="${n} dari 5 bintang">${
+  `<span class="rv__stars ${low ? 'rv__stars--low' : ''}" role="img" aria-label="${n} of 5 stars">${
     [1, 2, 3, 4, 5].map((i) => `<svg viewBox="0 0 24 24" class="rv__star ${i <= n ? 'is-on' : ''}" aria-hidden="true"><path d="${STAR_PATH}"/></svg>`).join('')
   }</span>`;
 
 const REVIEW_RATING_OPTIONS = [
-  ['', 'Semua bintang'], ['1,2,3', '≤ 3 bintang'], ['4', '4 bintang'], ['5', '5 bintang'],
+  ['', 'All stars'], ['1,2,3', '≤ 3 stars'], ['4', '4 stars'], ['5', '5 stars'],
 ];
-const REVIEW_DAYS_OPTIONS = [['', 'Sepanjang waktu'], ['7', '7 hari'], ['30', '30 hari'], ['90', '90 hari'], ['365', '1 tahun']];
-const REVIEW_CHANNEL_OPTIONS = [['', 'Semua kanal'], ...Object.entries(REVIEW_CHANNELS).map(([id, m]) => [id, m.label])];
+const REVIEW_DAYS_OPTIONS = [['', 'All time'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['365', '1 year']];
+const REVIEW_CHANNEL_OPTIONS = [['', 'All channels'], ...Object.entries(REVIEW_CHANNELS).map(([id, m]) => [id, m.label])];
 
 const channelBadge = (channel) => {
   const meta = REVIEW_CHANNELS[channel] ?? REVIEW_CHANNELS.tokopedia;
@@ -4597,9 +4599,9 @@ function reviewCard(r, mediaUrl) {
   const low = r.rating <= 3;
   const when = r.createdAt
     ? `<time datetime="${escape(r.createdAt)}">${dateTime(r.createdAtEpoch, r.channel)}</time>${
-        r.createdAtPrecision === 'approx' ? ' <span class="rv__approx" title="perkiraan dari teks relatif">~</span>' : ''}`
+        r.createdAtPrecision === 'approx' ? ' <span class="rv__approx" title="estimated from relative text">~</span>' : ''}`
     : '<span class="dim">&mdash;</span>';
-  const name = r.anonymous ? 'Anonim' : r.reviewerName || 'Pembeli';
+  const name = r.anonymous ? 'Anonymous' : r.reviewerName || 'Buyer';
   const channel = r.channel ?? 'tokopedia';
   const productLabel = r.variantName ? `${r.variantName}` : r.productName;
   const productHref = channel === 'tokopedia' ? `${r.productUrl}/review` : r.productUrl;
@@ -4608,16 +4610,16 @@ function reviewCard(r, mediaUrl) {
     : `<span class="rv__product" title="${escape(r.productName)}">${escape(productLabel)}</span>`;
 
   const photos = (r.images ?? []).map((img, i, all) => `
-        <button type="button" class="rv__photo" data-full="${escape(mediaUrl(img.id, 'full'))}" data-caption="${escape(`${name} · ${productLabel} · foto ${i + 1} dari ${all.length}`)}" aria-label="Buka foto ${i + 1} dari ${all.length}">
-          <img src="${escape(mediaUrl(img.id, 'thumb'))}" alt="Foto ulasan ${i + 1} dari ${escape(name)}" width="84" height="84" loading="lazy" decoding="async">
+        <button type="button" class="rv__photo" data-full="${escape(mediaUrl(img.id, 'full'))}" data-caption="${escape(`${name} · ${productLabel} · photo ${i + 1} of ${all.length}`)}" aria-label="Open photo ${i + 1} of ${all.length}">
+          <img src="${escape(mediaUrl(img.id, 'thumb'))}" alt="Review photo ${i + 1} by ${escape(name)}" width="84" height="84" loading="lazy" decoding="async">
         </button>`).join('');
   const videos = (r.videos ?? []).filter((v) => v.url).map((v, i) => `
         <a class="rv__video" href="${escape(v.url)}" target="_blank" rel="noopener">${rvSvg('play')}Video ${i + 1}</a>`).join('');
-  const gallery = photos || videos ? `<div class="rv__gallery" role="group" aria-label="Lampiran ulasan">${photos}${videos}</div>` : '';
+  const gallery = photos || videos ? `<div class="rv__gallery" role="group" aria-label="Review attachments">${photos}${videos}</div>` : '';
 
   const status = r.reply
-    ? `<span class="rv__pill rv__pill--done">${rvSvg('reply')}Dibalas</span>`
-    : `<span class="rv__pill ${low ? 'rv__pill--bad' : 'rv__pill--warn'}">Belum dibalas</span>`;
+    ? `<span class="rv__pill rv__pill--done">${rvSvg('reply')}Replied</span>`
+    : `<span class="rv__pill ${low ? 'rv__pill--bad' : 'rv__pill--warn'}">Not replied</span>`;
 
   return `<article class="rv ${low ? 'rv--low' : ''} ${low && !r.reply ? 'rv--open' : ''}">
       <header class="rv__head">
@@ -4631,17 +4633,17 @@ function reviewCard(r, mediaUrl) {
         ${rvStars(r.rating, low)}
         <div class="rv__sku">
           ${channelBadge(channel)}
-          ${r.sku ? `<span class="rv__chip mono">${escape(r.sku)}</span>` : '<span class="rv__chip rv__chip--none">tanpa SKU</span>'}
+          ${r.sku ? `<span class="rv__chip mono">${escape(r.sku)}</span>` : '<span class="rv__chip rv__chip--none">no SKU</span>'}
           ${product}
         </div>
-        <div class="rv__status">${r.hidden ? '<span class="rv__pill">Disembunyikan</span>' : ''}${status}</div>
+        <div class="rv__status">${r.hidden ? '<span class="rv__pill">Hidden</span>' : ''}${status}</div>
       </header>
       <div class="rv__body">
-        ${r.text ? `<p class="rv__text">${escape(r.text)}</p>` : '<p class="rv__text rv__text--none">Tanpa teks, hanya bintang.</p>'}
+        ${r.text ? `<p class="rv__text">${escape(r.text)}</p>` : '<p class="rv__text rv__text--none">No text, stars only.</p>'}
         ${r.badRatingReason ? `<p class="rv__reason">${escape(r.badRatingReason)}</p>` : ''}
         ${gallery}
-        ${r.likes ? `<span class="rv__likes">${rvSvg('thumb')}${r.likes} terbantu</span>` : ''}
-        ${r.reply ? `<blockquote class="rv__reply"><span class="rv__reply-tag">${rvSvg('reply')}Balasan toko${r.reply.relative ? ` · ${escape(r.reply.relative)}` : ''}</span>${escape(r.reply.text)}</blockquote>` : ''}
+        ${r.likes ? `<span class="rv__likes">${rvSvg('thumb')}${r.likes} found helpful</span>` : ''}
+        ${r.reply ? `<blockquote class="rv__reply"><span class="rv__reply-tag">${rvSvg('reply')}Shop reply${r.reply.relative ? ` · ${escape(r.reply.relative)}` : ''}</span>${escape(r.reply.text)}</blockquote>` : ''}
       </div>
     </article>`;
 }
@@ -4704,13 +4706,13 @@ export function klaviyoButtons({ baseQuery = '', klaviyo = null } = {}) {
   const href = (extra) => escape(`?${baseQuery}${baseQuery ? '&' : 'view=reviews&'}export=klaviyo${extra}`);
   const fresh = klaviyo?.fresh ?? null;
   const last = klaviyo?.last ?? null;
-  const when = last ? new Date(last.at * 1000).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+  const when = last ? new Date(last.at * 1000).toLocaleString('en-GB', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
   const newButton = fresh === 0
-    ? `<span class="chip rv__csv is-off" aria-disabled="true" title="Semua ulasan di saringan ini sudah pernah diunduh">${rvSvg('download')}Tidak ada ulasan baru</span>`
-    : `<a class="cta rv__csv" href="${href('&only=new')}" download data-reload-after>${rvSvg('download')}Unduh baru untuk Klaviyo${fresh !== null ? ` · ${fresh}` : ''}</a>`;
+    ? `<span class="chip rv__csv is-off" aria-disabled="true" title="Every review in this filter has already been downloaded">${rvSvg('download')}No new reviews</span>`
+    : `<a class="cta rv__csv" href="${href('&only=new')}" download data-reload-after>${rvSvg('download')}Download new for Klaviyo${fresh !== null ? ` · ${fresh}` : ''}</a>`;
   return `${newButton}
-          <a class="chip rv__csv" href="${href('')}" download title="Semua ulasan di saringan ini, termasuk yang sudah pernah diunduh">${rvSvg('download')}Unduh semua</a>
-          ${last ? `<span class="note">Terakhir diunduh ${escape(when)} WIB · ${last.count} ulasan</span>` : ''}`;
+          <a class="chip rv__csv" href="${href('')}" download title="Every review in this filter, including ones already downloaded">${rvSvg('download')}Download all</a>
+          ${last ? `<span class="note">Last downloaded ${escape(when)} WIB · ${last.count} reviews</span>` : ''}`;
 }
 
 export function renderReviews({
@@ -4720,9 +4722,9 @@ export function renderReviews({
   if (!doc?.syncedAt) {
     return shell({ user,
       csrf,
-      title: 'Ulasan', range, errors, shopeeShop, generatedAt, view: 'reviews', flash,
+      title: 'Reviews', range, errors, shopeeShop, generatedAt, view: 'reviews', flash,
       hideRangeControls: true,
-      body: '<p class="empty">Belum ada ulasan tersimpan.</p>',
+      body: '<p class="empty">No reviews stored yet.</p>',
     });
   }
 
@@ -4737,7 +4739,7 @@ export function renderReviews({
   const distRows = [5, 4, 3, 2, 1].map((n) => {
     const count = dist[n] ?? 0;
     const pct = distTotal ? Math.round((count / distTotal) * 1000) / 10 : 0;
-    return `<a class="rv__dist-row" href="?view=reviews&rating=${n}" title="Lihat ulasan ${n} bintang">
+    return `<a class="rv__dist-row" href="?view=reviews&rating=${n}" title="See ${n}-star reviews">
       <span class="rv__dist-label">${n}<svg viewBox="0 0 24 24" class="rv__star is-on rv__star--sm" aria-hidden="true"><path d="${STAR_PATH}"/></svg></span>
       <span class="rv__dist-bar"><span class="rv__dist-fill ${n <= 3 ? 'is-low' : ''}" style="width:${pct}%"></span></span>
       <span class="rv__dist-n mono">${count.toLocaleString('id-ID')}<span class="dim"> · ${pct}%</span></span>
@@ -4754,7 +4756,7 @@ export function renderReviews({
   const withPhotos = reviews.filter((r) => r.images?.length).length;
   const paged = paginate(reviews, paging);
   const cards = paged.items.map((r) => reviewCard(r, mediaUrl)).join('');
-  const reviewPager = (top) => pager(paged, { baseQuery, noun: 'ulasan' }).replace('class="pager"', top ? 'class="pager pager--top"' : 'class="pager"');
+  const reviewPager = (top) => pager(paged, { baseQuery, noun: 'reviews' }).replace('class="pager"', top ? 'class="pager pager--top"' : 'class="pager"');
 
   const skuRows = Object.entries(stats.bySku ?? {}).map(([sku, b]) => `<tr>
       <td>${sku.startsWith('(tanpa SKU)') ? `<span class="dim">${escape(sku)}</span>` : `<a class="mono" href="?view=reviews&sku=${escape(encodeURIComponent(sku))}">${escape(sku)}</a>`}</td>
@@ -4764,14 +4766,14 @@ export function renderReviews({
     </tr>`).join('');
 
   const lightbox = `
-    <dialog id="rv-lightbox" class="rv__lb" aria-label="Foto ulasan">
-      <button type="button" class="rv__lb-btn rv__lb-close" aria-label="Tutup">${rvSvg('close')}</button>
-      <button type="button" class="rv__lb-btn rv__lb-prev" aria-label="Foto sebelumnya">${rvSvg('chevronL')}</button>
+    <dialog id="rv-lightbox" class="rv__lb" aria-label="Review photo">
+      <button type="button" class="rv__lb-btn rv__lb-close" aria-label="Close">${rvSvg('close')}</button>
+      <button type="button" class="rv__lb-btn rv__lb-prev" aria-label="Previous photo">${rvSvg('chevronL')}</button>
       <figure class="rv__lb-fig">
         <img alt="" decoding="async">
         <figcaption><span class="rv__lb-cap"></span><span class="rv__lb-count mono"></span></figcaption>
       </figure>
-      <button type="button" class="rv__lb-btn rv__lb-next" aria-label="Foto berikutnya">${rvSvg('chevronR')}</button>
+      <button type="button" class="rv__lb-btn rv__lb-next" aria-label="Next photo">${rvSvg('chevronR')}</button>
     </dialog>`;
 
   const channelStats = Object.entries(REVIEW_CHANNELS)
@@ -4783,66 +4785,66 @@ export function renderReviews({
     })
     .join('');
   const syncNotes = Object.entries(REVIEW_CHANNELS)
-    .map(([id, meta]) => channels[id]?.syncedAt ? `${meta.label} ${wibStamp(channels[id].syncedAt)}` : `${meta.label} belum disinkronkan`)
+    .map(([id, meta]) => channels[id]?.syncedAt ? `${meta.label} ${wibStamp(channels[id].syncedAt)}` : `${meta.label} not synced yet`)
     .join(' · ');
   const tokopediaLink = `<a href="https://www.tokopedia.com/${escape(loadTokopediaSlug())}/review" target="_blank" rel="noopener">${escape(channels.tokopedia?.shopName || 'Tokopedia')}${rvSvg('external', 'rv__ext')}</a>`;
   const shopeeNote = channels.shopee?.syncedAt
-    ? `Shopee lewat Open API resmi, <b>termasuk penilaian tanpa teks</b>.`
-    : 'Shopee belum disinkronkan.';
+    ? `Shopee through the official Open API, <b>including ratings without text</b>.`
+    : 'Shopee is not synced yet.';
 
   return shell({ user,
     csrf,
-    title: 'Ulasan',
+    title: 'Reviews',
     range, errors, shopeeShop, generatedAt, view: 'reviews', flash,
     hideRangeControls: true,
     script: REVIEW_LIGHTBOX_SCRIPT,
     kpis: `
       <div class="strip">
         ${channelStats}
-        ${stat('Ulasan', String(stats.written.count))}
-        ${stat('≤ 3 bintang', String(stats.written.low), stats.written.low ? 'flag' : '')}
-        ${stat('Belum dibalas', String(stats.unreplied), stats.unreplied ? 'flag' : '')}
-        ${stat('30 hari', `${stats.last30Days.count} · ${stats.last30Days.average ?? '—'}`, stats.last30Days.low ? 'stop' : '')}
+        ${stat('Reviews', String(stats.written.count))}
+        ${stat('≤ 3 stars', String(stats.written.low), stats.written.low ? 'flag' : '')}
+        ${stat('Not replied', String(stats.unreplied), stats.unreplied ? 'flag' : '')}
+        ${stat('30 days', `${stats.last30Days.count} · ${stats.last30Days.average ?? '—'}`, stats.last30Days.low ? 'stop' : '')}
         <span class="strip__grow"></span>
         <span class="rv__acts">
-          <span class="note">Sinkron ${escape(syncNotes)}</span>
+          <span class="note">Synced ${escape(syncNotes)}</span>
           ${csrf ? `<form method="post" action="/api/dashboard" class="rv__sync">
             <input type="hidden" name="csrf" value="${escape(csrf)}">
             <input type="hidden" name="view" value="reviews">
             <button class="cta" type="submit" name="action" value="reviews_sync"
-                    data-confirm-text="Ambil ulasan baru dari Tokopedia dan Shopee sekarang? Butuh sekitar satu menit.">${svg('refresh')}<span>Ambil ulasan baru</span></button>
+                    data-confirm-text="Fetch new reviews from Tokopedia and Shopee now? Takes about a minute.">${svg('refresh')}<span>Fetch new reviews</span></button>
           </form>` : ''}
           ${klaviyoButtons({ baseQuery, klaviyo })}
         </span>
       </div>`,
     body: `
       <section class="rv__top">
-        <div class="rv__dist" aria-label="Sebaran bintang">${distRows}</div>
+        <div class="rv__dist" aria-label="Star distribution">${distRows}</div>
         <div class="rv__about">
-          <p>Tokopedia dibaca dari halaman toko ${tokopediaLink}: hanya ulasan yang <b>ditulis</b> yang muncul sebagai kartu, penilaian bintang tanpa teks hanya masuk hitungan${channels.tokopedia?.summary?.aggregatedWithTikTok ? ' (gabungan dengan TikTok Shop)' : ''}.
+          <p>Tokopedia is read from the shop page ${tokopediaLink}: only <b>written</b> reviews appear as cards, star ratings without text only count towards the totals${channels.tokopedia?.summary?.aggregatedWithTikTok ? ' (combined with TikTok Shop)' : ''}.
           ${shopeeNote}
-          Foto disimpan di server sendiri, jadi tetap terbuka walau tautan marketplace kedaluwarsa. Tanggal dengan <b>~</b> adalah perkiraan.</p>
+          Photos are stored on our own server, so they stay available even if the marketplace link expires. A date with <b>~</b> is an estimate.</p>
         </div>
       </section>
-      <form class="rv__filters" method="get" role="search" aria-label="Saring ulasan">
+      <form class="rv__filters" method="get" role="search" aria-label="Filter reviews">
         <input type="hidden" name="view" value="reviews">
-        <label class="rv__field"><span>Kanal</span><select name="channel">${options(REVIEW_CHANNEL_OPTIONS, filter.channel)}</select></label>
-        <label class="rv__field"><span>Bintang</span><select name="rating">${options(REVIEW_RATING_OPTIONS, filter.rating)}</select></label>
-        <label class="rv__field"><span>Rentang</span><select name="days">${options(REVIEW_DAYS_OPTIONS, filter.days)}</select></label>
-        <label class="rv__field"><span>SKU</span><select name="sku"><option value="">Semua SKU</option>${skuOptions}</select></label>
-        <label class="rv__check"><input type="checkbox" name="text" value="1" ${filter.text ? 'checked' : ''}> hanya yang ada teks</label>
-        <button type="submit" class="rv__btn">${rvSvg('search')}Saring</button>
-        <span class="rv__count">${idNumber(reviews.length)} ulasan${withPhotos ? ` · ${idNumber(withPhotos)} berfoto` : ''}</span>
+        <label class="rv__field"><span>Channel</span><select name="channel">${options(REVIEW_CHANNEL_OPTIONS, filter.channel)}</select></label>
+        <label class="rv__field"><span>Stars</span><select name="rating">${options(REVIEW_RATING_OPTIONS, filter.rating)}</select></label>
+        <label class="rv__field"><span>Range</span><select name="days">${options(REVIEW_DAYS_OPTIONS, filter.days)}</select></label>
+        <label class="rv__field"><span>SKU</span><select name="sku"><option value="">All SKUs</option>${skuOptions}</select></label>
+        <label class="rv__check"><input type="checkbox" name="text" value="1" ${filter.text ? 'checked' : ''}> only with text</label>
+        <button type="submit" class="rv__btn">${rvSvg('search')}Filter</button>
+        <span class="rv__count">${idNumber(reviews.length)} reviews${withPhotos ? ` · ${idNumber(withPhotos)} with photos` : ''}</span>
       </form>
-      ${cards ? `${reviewPager(true)}<div class="rv__list">${cards}</div>${reviewPager(false)}` : '<p class="empty">Tidak ada ulasan yang cocok dengan saringan.</p>'}
-      <div class="fc__note"><b>Per SKU</b> &mdash; seluruh ulasan tersimpan, bukan hanya yang disaring. Klik SKU untuk menyaring.</div>
+      ${cards ? `${reviewPager(true)}<div class="rv__list">${cards}</div>${reviewPager(false)}` : '<p class="empty">No reviews match the filter.</p>'}
+      <div class="fc__note"><b>Per SKU</b> &mdash; all stored reviews, not only the filtered ones. Click an SKU to filter.</div>
       <div class="scroll"><table class="dense">
-        <thead><tr><th>SKU</th><th class="num">Ulasan</th><th class="num">Rata-rata</th><th class="num">≤ 3★</th></tr></thead>
+        <thead><tr><th>SKU</th><th class="num">Reviews</th><th class="num">Average</th><th class="num">≤ 3★</th></tr></thead>
         <tbody>${skuRows}</tbody>
       </table></div>
-      <div class="foot"><span>${stats.written.count} ulasan tersimpan${
+      <div class="foot"><span>${stats.written.count} reviews stored${
         Object.entries(stats.byChannel ?? {}).map(([id, b]) => ` &middot; ${escape(REVIEW_CHANNELS[id]?.label ?? id)} ${b.count}`).join('')
-      } &middot; ekspor: <span class="mono">npm run reviews:export</span></span></div>
+      } &middot; export: <span class="mono">npm run reviews:export</span></span></div>
       ${lightbox}`,
   });
 }
@@ -4874,7 +4876,7 @@ function stockData(shelf, o, assigned) {
   if (!shelf) return '';
   const need = needsFor(shelf, o);
   if (!Object.keys(need).length) return '';
-  const goods = boardGoods(goodsLinesOf(o)).map((g) => ({ n: `${g.gift ? 'Hadiah: ' : ''}${[g.name, g.variant].filter(Boolean).join(' ')}`, q: g.qty }));
+  const goods = boardGoods(goodsLinesOf(o)).map((g) => ({ n: `${g.gift ? 'Gift: ' : ''}${[g.name, g.variant].filter(Boolean).join(' ')}`, q: g.qty }));
   return ` data-need="${escape(JSON.stringify(need))}" data-goods="${escape(JSON.stringify(goods))}" data-buyer="${escape(o.buyer ?? '')}"${assigned ? ' data-assigned="1"' : ''}`;
 }
 
@@ -4889,25 +4891,25 @@ function labelRowHtml({ order: o, readiness, entry = null, assigned = null }, { 
   // Nothing on the shelf to pack (src/shelf-gate.js): not printed, not handed out.
   const isShort = short.length > 0;
   if (held || isShort) on = false;
-  const why = [extra || (readiness.unavailable ? 'label tidak bisa dicetak ulang setelah pickup' : ''), held ? `dicetak oleh ${heldBy} - lepas tugasnya dulu untuk mencetak sendiri` : ''].filter(Boolean).join(' · ');
+  const why = [extra || (readiness.unavailable ? 'label cannot be reprinted after pickup' : ''), held ? `printed by ${heldBy} - release their task first to print it yourself` : ''].filter(Boolean).join(' · ');
   return `<tr data-id="${escape(String(o.id).toLowerCase())}" data-ch="${escape(channelLabel(o))}" data-carrier="${escape(carrierOf(o))}" data-products="${escape(soleProductOf(o))}"${batchKey ? ` data-batch="${escape(batchKey)}"` : ''}${out ? ' data-out="1" hidden' : ''}>
       <td>${gone ? '' : `<input class="pick" type="checkbox" name="order" value="${escape(o.channel)}:${escape(o.id)}"${on ? ' checked' : ''}${held ? ` data-held="${escape(heldBy)}"` : ''}${isShort ? ' data-short="1"' : ''}${stock}
-        ${batchKey ? `data-batch="${escape(batchKey)}"` : ''}${out ? ' disabled' : ''} aria-label="Cetak label ${escape(o.id)}">`}</td>
+        ${batchKey ? `data-batch="${escape(batchKey)}"` : ''}${out ? ' disabled' : ''} aria-label="Print label ${escape(o.id)}">`}</td>
       <td>${channelTag(o)}</td>
       <td>
         <span class="mono nowrap">${escape(o.id)}</span>
-        <span class="pick__s">${escape(dateTime(o.createdAt, o.channel))} &middot; ${escape(o.carrier) || 'kurir belum ada'}</span>
+        <span class="pick__s">${escape(dateTime(o.createdAt, o.channel))} &middot; ${escape(o.carrier) || 'no courier yet'}</span>
       </td>
       <td class="nowrap">${escape(o.buyer) || '<span class="dim">&mdash;</span>'}</td>
       <td class="nowrap">${
         // Its own column: handed out or not, and to whom, read down the page at a glance.
-        assigned ? `<span class="lb-to" title="Ditugaskan ke ${escape(assigned.name || assigned.to)}"><span class="lb-to__a" aria-hidden="true">${escape(String(assigned.name || assigned.to).trim().charAt(0).toUpperCase())}</span>${escape(assigned.name || assigned.to)}${
+        assigned ? `<span class="lb-to" title="Assigned to ${escape(assigned.name || assigned.to)}"><span class="lb-to__a" aria-hidden="true">${escape(String(assigned.name || assigned.to).trim().charAt(0).toUpperCase())}</span>${escape(assigned.name || assigned.to)}${
           // Taken back from this one row, without ticking anything: handing the wrong
           // parcel out is fixed where it is seen.
-          viewer && viewer.role !== 'packer' && can(viewer, 'assign') ? `<button class="lb-free" type="submit" formaction="/api/dashboard" formtarget="_self" formnovalidate name="unassign" value="${escape(o.channel)}:${escape(o.id)}" data-ask="${escape(o.id)} dari ${escape(assigned.name || assigned.to)}" title="Lepas dari ${escape(assigned.name || assigned.to)}" aria-label="Lepas ${escape(o.id)} dari ${escape(assigned.name || assigned.to)}">${svg('close')}</button>` : ''}</span>` : '<span class="lb-none">Belum</span>'}</td>
+          viewer && viewer.role !== 'packer' && can(viewer, 'assign') ? `<button class="lb-free" type="submit" formaction="/api/dashboard" formtarget="_self" formnovalidate name="unassign" value="${escape(o.channel)}:${escape(o.id)}" data-ask="${escape(o.id)} from ${escape(assigned.name || assigned.to)}" title="Release from ${escape(assigned.name || assigned.to)}" aria-label="Release ${escape(o.id)} from ${escape(assigned.name || assigned.to)}">${svg('close')}</button>` : ''}</span>` : '<span class="lb-none">Not yet</span>'}</td>
       <td class="nowrap"><span class="${readiness.changed ? 'stop' : (READY_TONE[readiness.state] ?? 'dim')}">${escape(readiness.note)}</span>${
         // What moved is a hover away, so the row stays one short line.
-        readiness.what?.length ? ` <span class="lb-tip" tabindex="0" role="img" aria-label="${escape(`Yang berubah: ${readiness.what.join(', ')}`)}" data-tip="${escape(`Yang berubah: ${readiness.what.join(', ')}`)}">${svg('info')}</span>` : ''}${
+        readiness.what?.length ? ` <span class="lb-tip" tabindex="0" role="img" aria-label="${escape(`Changed: ${readiness.what.join(', ')}`)}" data-tip="${escape(`Changed: ${readiness.what.join(', ')}`)}">${svg('info')}</span>` : ''}${
         times > 1 ? ` <span class="dim">&middot; ${times}&times;</span>` : ''}${
         why ? `<br><span class="dim">${escape(why)}</span>` : ''}${
         isShort ? `<br><span class="stop lb-short">${svg('warn')}${escape(shortageText(short))}</span>` : ''}</td>
@@ -4936,7 +4938,7 @@ function labelRowHtml({ order: o, readiness, entry = null, assigned = null }, { 
  */
 export function renderOrderPicks({ orders }) {
   if (orders.length === 0) {
-    return '<p class="pick0__none" role="status">Tidak ada pesanan dengan order ID itu.</p>';
+    return '<p class="pick0__none" role="status">No order with that order ID.</p>';
   }
   return orders.map((order, index) => {
     const lines = order.finance?.lines?.length ? order.finance.lines : (order.lines ?? []);
@@ -4948,8 +4950,8 @@ export function renderOrderPicks({ orders }) {
         <span class="pick0__id mono">${escape(order.id)}</span>
         <span class="pick0__when">${escape(dateTime(order.createdAt, order.channel))}</span>
       </span>
-      <span class="pick0__who">${escape(order.buyer) || '<span class="dim">tanpa nama</span>'}</span>
-      <span class="pick0__what">${escape(what) || '<span class="dim">tanpa rincian</span>'}</span>
+      <span class="pick0__who">${escape(order.buyer) || '<span class="dim">no name</span>'}</span>
+      <span class="pick0__what">${escape(what) || '<span class="dim">no details</span>'}</span>
       <!-- A template, not a hidden span: its contents are inert and invisible to any
            querySelector on the document, so the card's buttons exist exactly once - the
            copy that was chosen. It still travels with the row, so choosing costs no
@@ -4986,8 +4988,8 @@ function orderPreview(order) {
     <span class="prev__top">
       <!-- The fieldset above already names this card; repeating it here would be the
            same words twice in two inches. What is worth saying is that it is settled. -->
-      <span class="prev__eyebrow">Terpilih</span>
-      <button class="prev__swap" type="button" data-swap>Ganti</button>
+      <span class="prev__eyebrow">Selected</span>
+      <button class="prev__swap" type="button" data-swap>Replace</button>
     </span>
     <span class="prev__h">
       ${channelTag(order)}
@@ -4996,32 +4998,32 @@ function orderPreview(order) {
       <span class="prev__t mono">${orderWorth(order)}</span>
     </span>
     <dl class="prev__g">
-      ${field('Pembeli', order.buyer)}
-      ${field('Telepon', order.buyerPhone)}
-      ${field('Kurir', order.carrier)}
-      ${field('Resi', order.tracking)}
+      ${field('Buyer', order.buyer)}
+      ${field('Phone', order.buyerPhone)}
+      ${field('Courier', order.carrier)}
+      ${field('Tracking', order.tracking)}
     </dl>
     ${order.shipTo ? `<p class="prev__a">${escape(order.shipTo)}</p>` : ''}
-    <span class="prev__lh">Yang dipesan <span class="dim">&mdash; ini yang seharusnya diterima</span></span>
+    <span class="prev__lh">Ordered <span class="dim">&mdash; this is what should have arrived</span></span>
     <ul class="prev__l">${lines.map((l) => `<li>
       <span>${escape(l.name || l.sku)}</span>
       <span class="prev__sku mono">${escape(l.sku ?? '')}</span>
       <b class="mono">${escape(String(l.qty ?? 0))}</b>
     </li>`).join('')}</ul>
-    ${fill ? '<button class="prev__use" type="button" data-use>Pakai isi pesanan ini sebagai barang pengganti</button>' : ''}
+    ${fill ? '<button class="prev__use" type="button" data-use>Use this order\'s contents as the replacement goods</button>' : ''}
   </span>`;
 }
 
 export function renderLabelLookup({ orders, printed = {}, arranged = {}, people = {}, assignments = null, user = null, shelf = null, shelfTurn = null }) {
-  const personName = (email) => people[email] || String(email || '').split('@')[0] || 'tidak diketahui';
+  const personName = (email) => people[email] || String(email || '').split('@')[0] || 'unknown';
   return orders.map((o) => {
     const readiness = labelReadiness(o, printed, arranged);
     const entry = printedEntry(printed, o);
     const gone = !FETCHABLE.has(readiness.state) || Boolean(readiness.unavailable);
     const when = entry?.at
-      ? `dicetak ${dateTime(entry.at, BENCH_CHANNEL)} ${printZoneLabel()}${entry.by ? ` oleh ${personName(entry.by)}` : ''}`
+      ? `printed ${dateTime(entry.at, BENCH_CHANNEL)} ${printZoneLabel()}${entry.by ? ` by ${personName(entry.by)}` : ''}`
       : '';
-    const why = [gone && readiness.unavailable ? 'label tidak bisa dicetak ulang setelah pickup' : '', when]
+    const why = [gone && readiness.unavailable ? 'label cannot be reprinted after pickup' : '', when]
       .filter(Boolean).join(' · ');
     return labelRowHtml({ order: o, readiness, entry, assigned: assignmentFor(assignments, o) }, { on: !gone, gone, extra: why, viewer: user, short: gone ? [] : shortOnShelf(shelf, shelfTurn, o), stock: gone ? '' : stockData(shelf, o, assignmentFor(assignments, o)) });
   }).join('');
@@ -5052,12 +5054,12 @@ function packGoods(o, images, shelf) {
 
 const clockOf = (at) => new Date((at + offsetSeconds()) * 1000).toISOString().slice(11, 16);
 function dayHeading(day, today) {
-  if (day === today) return 'Hari ini';
+  if (day === today) return 'Today';
   const [y, m, d] = today.split('-').map(Number);
   const yesterday = new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
-  if (day === yesterday) return 'Kemarin';
+  if (day === yesterday) return 'Yesterday';
   const [yy, mm, dd] = day.split('-').map(Number);
-  return `${dd} ${['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'][mm - 1]} ${yy}`;
+  return `${dd} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][mm - 1]} ${yy}`;
 }
 
 /**
@@ -5077,11 +5079,11 @@ function packerDoneList(done, images, today, shelf = null) {
     <ul class="pq__list">${items.map(({ order: o, entry }) => {
       const { units, goods, json } = packGoods(o, images, shelf);
       return `<li class="pq__row pq__row--done" data-state="done" data-key="${escape(`${o.channel}:${o.id}`)}">
-        <button class="pq__open" type="button" data-view aria-label="Lihat isi paket ${escape(o.id)}">
+        <button class="pq__open" type="button" data-view aria-label="View parcel contents ${escape(o.id)}">
           <span class="pq__main">
             <span class="pq__top">${channelTag(o)}<span class="mono pq__id">${escape(o.id)}</span></span>
             <span class="pq__buyer">${escape(o.buyer) || '<span class="dim">&mdash;</span>'}</span>
-            <span class="pq__sum">${units} barang &middot; ${goods.length} produk${entry.times > 1 ? ` &middot; dicetak ${entry.times}&times;` : ''}</span>
+            <span class="pq__sum">${units} items &middot; ${goods.length} products${entry.times > 1 ? ` &middot; printed ${entry.times}&times;` : ''}</span>
           </span>
           <span class="pq__stamp"><span class="pq__tick" aria-hidden="true">${svg('check')}</span><span class="mono">${clockOf(entry.at)}</span></span>
         </button>
@@ -5092,7 +5094,7 @@ function packerDoneList(done, images, today, shelf = null) {
 
 function packerBody({ rows, done = [], bench, csrf, size, images, shelf = null, shelfTurn = null, printed = {}, today = businessToday() }) {
   const online = Boolean(bench?.online);
-  const printerName = bench?.agent?.name || 'printer gudang';
+  const printerName = bench?.agent?.name || 'warehouse printer';
   const list = rows.map(({ order: o, readiness }) => {
     const { units, goods, json: goodsJson } = packGoods(o, images, shelf);
     const key = `${o.channel}:${o.id}`;
@@ -5113,11 +5115,11 @@ function packerBody({ rows, done = [], bench, csrf, size, images, shelf = null, 
       <div class="pq__main">
         <div class="pq__top">${channelTag(o)}<span class="mono pq__id">${escape(o.id)}</span></div>
         <div class="pq__buyer">${escape(o.buyer) || '<span class="dim">&mdash;</span>'}</div>
-        <div class="pq__sum">${units} barang &middot; ${goods.length} produk${readiness.changed ? ` &middot; <span class="stop">data berubah${what ? `: ${escape(what)}` : ''}</span>` : ''}</div>
+        <div class="pq__sum">${units} items &middot; ${goods.length} products${readiness.changed ? ` &middot; <span class="stop">data changed${what ? `: ${escape(what)}` : ''}</span>` : ''}</div>
         <div class="pq__short" role="note"${short.length ? '' : ' hidden'}>${svg('warn')}<span>${escape(shortageText(short))}</span></div>
       </div>
-      <button class="cta pq__go" type="button" data-print="${escape(key)}"${gone ? ' disabled' : ''} aria-label="Cetak label ${escape(o.id)}">
-        ${svg('printer')}<span class="pq__go-t">${short.length ? 'Stok kosong' : 'Cetak'}</span>
+      <button class="cta pq__go" type="button" data-print="${escape(key)}"${gone ? ' disabled' : ''} aria-label="Print label ${escape(o.id)}">
+        ${svg('printer')}<span class="pq__go-t">${short.length ? 'No stock' : 'Print'}</span>
       </button>
       <script type="application/json" class="pq__goods">${goodsJson}</script>
     </li>`;
@@ -5125,27 +5127,27 @@ function packerBody({ rows, done = [], bench, csrf, size, images, shelf = null, 
 
   return `<div class="pq" id="pq" data-today="${escape(today)}" data-online="${online ? 1 : 0}" data-printer="${escape(printerName)}" data-csrf="${escape(csrf)}" data-size="${escape(size)}">
     <div class="pq__bar">
-      <span class="pq__status"><i class="pq__dot ${online ? 'is-on' : ''}" id="pq-dot" aria-hidden="true"></i><span id="pq-state">${escape(online ? `${printerName} siap` : 'Memeriksa printer…')}</span></span>
-      <button class="pq__link" type="button" id="pq-pair" hidden>${svg('printer')}<span>Pilih printer</span></button>
+      <span class="pq__status"><i class="pq__dot ${online ? 'is-on' : ''}" id="pq-dot" aria-hidden="true"></i><span id="pq-state">${escape(online ? `${printerName} ready` : 'Checking printer…')}</span></span>
+      <button class="pq__link" type="button" id="pq-pair" hidden>${svg('printer')}<span>Choose printer</span></button>
     </div>
     <div class="pq__find" role="search">
       ${svg('search')}
-      <input type="search" id="pq-q" placeholder="Cari order ID" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Cari order ID">
-      <button class="pq__find-x" type="button" id="pq-q-x" aria-label="Hapus pencarian" hidden>${svg('close')}</button>
+      <input type="search" id="pq-q" placeholder="Search order ID" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="Search order ID">
+      <button class="pq__find-x" type="button" id="pq-q-x" aria-label="Clear search" hidden>${svg('close')}</button>
     </div>
     <p class="pq__none" id="pq-none" role="status" hidden></p>
-    <div class="pq__tabs" role="tablist" aria-label="Status cetak">
-      <button class="pq__tab" type="button" role="tab" id="pq-t-todo" aria-controls="pq-p-todo" aria-selected="true" data-tab="todo">Belum dicetak<span class="pq__badge mono" id="pq-n-todo">${rows.length}</span></button>
-      <button class="pq__tab" type="button" role="tab" id="pq-t-done" aria-controls="pq-p-done" aria-selected="false" tabindex="-1" data-tab="done">Sudah dicetak<span class="pq__badge mono" id="pq-n-done">${done.length}</span></button>
+    <div class="pq__tabs" role="tablist" aria-label="Print status">
+      <button class="pq__tab" type="button" role="tab" id="pq-t-todo" aria-controls="pq-p-todo" aria-selected="true" data-tab="todo">Not printed<span class="pq__badge mono" id="pq-n-todo">${rows.length}</span></button>
+      <button class="pq__tab" type="button" role="tab" id="pq-t-done" aria-controls="pq-p-done" aria-selected="false" tabindex="-1" data-tab="done">Printed<span class="pq__badge mono" id="pq-n-done">${done.length}</span></button>
       <span class="pq__ink" aria-hidden="true"></span>
     </div>
     <section class="pq__panel" role="tabpanel" id="pq-p-todo" aria-labelledby="pq-t-todo">
       <ul class="pq__list" id="pq-todo">${list}</ul>
-      <p class="pq__empty" id="pq-e-todo"${rows.length ? ' hidden' : ''}>${done.length ? `${svg('check')}<span>Semua paketmu sudah dicetak.</span>` : '<span>Belum ada paket yang ditugaskan kepadamu.</span>'}</p>
+      <p class="pq__empty" id="pq-e-todo"${rows.length ? ' hidden' : ''}>${done.length ? `${svg('check')}<span>All your parcels are printed.</span>` : '<span>No parcels assigned to you yet.</span>'}</p>
     </section>
     <section class="pq__panel" role="tabpanel" id="pq-p-done" aria-labelledby="pq-t-done" hidden>
       <ul class="pq__days" id="pq-done">${packerDoneList(done, images, today, shelf)}</ul>
-      <p class="pq__empty" id="pq-e-done"${done.length ? ' hidden' : ''}><span>Belum ada label yang tercetak.</span></p>
+      <p class="pq__empty" id="pq-e-done"${done.length ? ' hidden' : ''}><span>No labels printed yet.</span></p>
     </section>
   </div>
   ${['cube', 'bowl', 'crate', 'pouch'].map((name) => `<template data-pq-icon="${name}">${svg(name)}</template>`).join('')}
@@ -5153,23 +5155,23 @@ function packerBody({ rows, done = [], bench, csrf, size, images, shelf = null, 
   <dialog class="pq__sheet" id="pq-sheet" aria-labelledby="pq-title">
     <div class="pq__sheet-in">
       <div class="pq__grab" aria-hidden="true"></div>
-      <div class="pq__head"><h2 class="pq__title" id="pq-title" tabindex="-1" autofocus>Isi paket</h2>
-        <button class="pq__x" type="button" id="pq-x" aria-label="Tutup">${svg('close')}</button></div>
+      <div class="pq__head"><h2 class="pq__title" id="pq-title" tabindex="-1" autofocus>Parcel contents</h2>
+        <button class="pq__x" type="button" id="pq-x" aria-label="Close">${svg('close')}</button></div>
       <p class="pq__sub mono" id="pq-order"></p>
       <p class="pq__total" id="pq-total"></p>
       <ul class="pq__goods-list" id="pq-goods"></ul>
       <div class="pq__steps" role="status" aria-live="polite">
-        <span class="pq__step" data-step="1"><i></i>Menyiapkan label</span>
-        <span class="pq__step" data-step="2"><i></i><span id="pq-wait">Menunggu printer mencetak</span></span>
-        <span class="pq__step" data-step="3"><i></i>Sudah dicetak</span>
+        <span class="pq__step" data-step="1"><i></i>Preparing label</span>
+        <span class="pq__step" data-step="2"><i></i><span id="pq-wait">Waiting for the printer to print</span></span>
+        <span class="pq__step" data-step="3"><i></i>Printed</span>
       </div>
       <p class="pq__err stop" id="pq-err" role="alert" hidden></p>
       <div class="pq__acts">
-        <button class="pq__close" type="button" id="pq-close">Tutup</button>
-        <button class="cta pq__retry" type="button" id="pq-retry" hidden>Coba lagi</button>
-        <button class="pq__shut" type="button" id="pq-shut" aria-label="Tutup" title="Tutup" hidden>${svg('close')}</button>
+        <button class="pq__close" type="button" id="pq-close">Close</button>
+        <button class="cta pq__retry" type="button" id="pq-retry" hidden>Try again</button>
+        <button class="pq__shut" type="button" id="pq-shut" aria-label="Close" title="Close" hidden>${svg('close')}</button>
         <button class="cta pq__next" type="button" id="pq-next" hidden>
-          <span class="pq__next-t"><b>Pesanan berikutnya</b><small id="pq-next-who"></small></span>${svg('arrow')}
+          <span class="pq__next-t"><b>Next order</b><small id="pq-next-who"></small></span>${svg('arrow')}
         </button>
       </div>
     </div>
@@ -5177,16 +5179,16 @@ function packerBody({ rows, done = [], bench, csrf, size, images, shelf = null, 
   <dialog class="pq__again" id="pq-again" aria-labelledby="pq-again-h" aria-describedby="pq-again-p">
     <div class="pq__again-in">
       <span class="pq__again-ico" aria-hidden="true">${svg('warn')}</span>
-      <h2 class="pq__again-h" id="pq-again-h">Pesanan ini sudah pernah dicetak</h2>
+      <h2 class="pq__again-h" id="pq-again-h">This order has been printed before</h2>
       <p class="pq__again-id"><b class="mono" id="pq-again-id"></b><span id="pq-again-who"></span></p>
       <dl class="pq__again-facts">
-        <div><dt>Dicetak</dt><dd id="pq-again-at"></dd></div>
-        <div><dt>Yang berubah</dt><dd id="pq-again-what"></dd></div>
+        <div><dt>Printed</dt><dd id="pq-again-at"></dd></div>
+        <div><dt>What changed</dt><dd id="pq-again-what"></dd></div>
       </dl>
-      <p class="pq__again-p" id="pq-again-p">Data pesanan berubah setelah labelnya dicetak, jadi label lama di paket sudah tidak benar. Cetak label baru, tempel di paket, lalu <b>buang label lama</b>.</p>
+      <p class="pq__again-p" id="pq-again-p">The order data changed after its label was printed, so the old label on the parcel is no longer correct. Print a new label, stick it on the parcel, then <b>throw away the old label</b>.</p>
       <div class="pq__again-acts">
-        <button class="pq__close" type="button" id="pq-again-no">Batal</button>
-        <button class="cta pq__again-go" type="button" id="pq-again-go">${svg('printer')}<span>Lanjut cetak</span></button>
+        <button class="pq__close" type="button" id="pq-again-no">Cancel</button>
+        <button class="cta pq__again-go" type="button" id="pq-again-go">${svg('printer')}<span>Print anyway</span></button>
       </div>
     </div>
   </dialog>
@@ -5248,7 +5250,7 @@ const PACKER_SCRIPT = `
     var open = tabs.getAttribute('data-on') || 'todo', other = open === 'todo' ? 'done' : 'todo';
     if (q && !hits[open] && hits[other]) { selectTab(other); open = other; }
     noneEl.hidden = !q || hits.todo + hits.done > 0;
-    if (q && !hits.todo && !hits.done) noneEl.textContent = 'Tidak ada pesanan dengan order ID itu di daftarmu.';
+    if (q && !hits.todo && !hits.done) noneEl.textContent = 'No order with that order ID in your list.';
   }
   qEl.addEventListener('input', find);
   qEl.addEventListener('keydown', function (e) { if (e.key === 'Escape') { qEl.value = ''; find(); } });
@@ -5260,7 +5262,7 @@ const PACKER_SCRIPT = `
     document.getElementById('pq-n-done').textContent = nDone;
     var eTodo = document.getElementById('pq-e-todo');
     eTodo.hidden = nTodo > 0;
-    if (!nTodo && nDone) eTodo.innerHTML = (tickTpl ? tickTpl.innerHTML : '') + '<span>Semua paketmu sudah dicetak.</span>';
+    if (!nTodo && nDone) eTodo.innerHTML = (tickTpl ? tickTpl.innerHTML : '') + '<span>All your parcels are printed.</span>';
     document.getElementById('pq-e-done').hidden = nDone > 0;
     doneList.querySelectorAll('.pq__day').forEach(function (d) { d.querySelector('.pq__dayh .mono').textContent = d.querySelectorAll('.pq__row').length; });
   }
@@ -5270,7 +5272,7 @@ const PACKER_SCRIPT = `
     var hh = ('0' + now.getHours()).slice(-2) + ':' + ('0' + now.getMinutes()).slice(-2);
     var li = document.createElement('li');
     li.className = 'pq__row pq__row--done is-new'; li.setAttribute('data-state', 'done'); li.setAttribute('data-key', key);
-    li.innerHTML = '<button class="pq__open" type="button" data-view aria-label="Lihat isi paket ' + esc(row.querySelector('.pq__id').textContent) + '">'
+    li.innerHTML = '<button class="pq__open" type="button" data-view aria-label="View parcel contents ' + esc(row.querySelector('.pq__id').textContent) + '">'
       + '<span class="pq__main"><span class="pq__top">' + row.querySelector('.pq__top').innerHTML + '</span>'
       + '<span class="pq__buyer">' + row.querySelector('.pq__buyer').innerHTML + '</span>'
       + '<span class="pq__sum">' + row.querySelector('.pq__sum').innerHTML + '</span></span>'
@@ -5279,7 +5281,7 @@ const PACKER_SCRIPT = `
     var day = doneList.querySelector('.pq__day[data-day="' + today + '"]');
     if (!day) {
       day = document.createElement('li'); day.className = 'pq__day'; day.setAttribute('data-day', today);
-      day.innerHTML = '<h3 class="pq__dayh">Hari ini<span class="mono">0</span></h3><ul class="pq__list"></ul>';
+      day.innerHTML = '<h3 class="pq__dayh">Today<span class="mono">0</span></h3><ul class="pq__list"></ul>';
       doneList.insertBefore(day, doneList.firstChild);
     }
     day.querySelector('.pq__list').insertBefore(li, day.querySelector('.pq__list').firstChild);
@@ -5306,11 +5308,11 @@ const PACKER_SCRIPT = `
       if (row === busyRow) return;
       var btn = row.querySelector('.pq__go'); if (!btn) return;
       var st = row.getAttribute('data-state');
-      if (st === 'short') { btn.removeAttribute('data-mode'); btn.disabled = true; btn.querySelector('.pq__go-t').textContent = 'Stok kosong'; return; }
+      if (st === 'short') { btn.removeAttribute('data-mode'); btn.disabled = true; btn.querySelector('.pq__go-t').textContent = 'No stock'; return; }
       if (row.getAttribute('data-blocked') === '1') { btn.disabled = true; return; }
       btn.disabled = false;
-      if (ok) { btn.removeAttribute('data-mode'); btn.querySelector('.pq__go-t').textContent = 'Cetak'; }
-      else { btn.setAttribute('data-mode', 'pair'); btn.querySelector('.pq__go-t').textContent = 'Pilih printer'; }
+      if (ok) { btn.removeAttribute('data-mode'); btn.querySelector('.pq__go-t').textContent = 'Print'; }
+      else { btn.setAttribute('data-mode', 'pair'); btn.querySelector('.pq__go-t').textContent = 'Choose printer'; }
     });
     pairBtn.hidden = ok || !navigator.bluetooth;
   }
@@ -5326,7 +5328,7 @@ const PACKER_SCRIPT = `
       var m = e.data;
       if (m.type === 'dp:state') {
         hostReady = !!m.connected; hostLive = !!m.live; hostName = m.name || 'printer';
-        if (!busy) setState(hostLive ? hostName + ' siap' : (m.text && hostReady ? m.text : 'Printer belum tersambung · pilih printer dulu'), hostLive ? 'is-on' : (hostReady ? 'is-busy' : 'is-off'));
+        if (!busy) setState(hostLive ? hostName + ' ready' : (m.text && hostReady ? m.text : 'Printer not connected · choose a printer first'), hostLive ? 'is-on' : (hostReady ? 'is-busy' : 'is-off'));
         paintButtons();
       } else if (m.type === 'dp:done' && pending) {
         var p = pending; pending = null;
@@ -5335,7 +5337,7 @@ const PACKER_SCRIPT = `
           // Nothing came out: said so, logged as a failure, and the parcel stays to print.
           confirmPrint(p, false, m.error);
           retry = function () { press(p.row); };
-          fail(p.row, m.error + '. Label belum tercetak, pesanan tetap di Belum dicetak.');
+          fail(p.row, m.error + '. The label was not printed, the order stays in Not printed.');
           return;
         }
         p.verified = !!m.verified;
@@ -5344,11 +5346,11 @@ const PACKER_SCRIPT = `
     });
     host.postMessage({ type: 'dp:hello' }, location.origin);
   } else if (bench) {
-    setState(benchName + ' siap', 'is-on');
+    setState(benchName + ' ready', 'is-on');
   } else if (navigator.bluetooth) {
-    setState('Printer belum tersambung · pilih printer dulu', 'is-off');
+    setState('Printer not connected · choose a printer first', 'is-off');
   } else {
-    setState('Label dibuka sebagai PDF', '');
+    setState('Label opened as a PDF', '');
   }
   pairBtn.addEventListener('click', choosePrinter);
   paintButtons();
@@ -5365,7 +5367,7 @@ const PACKER_SCRIPT = `
     var out = [];
     Object.keys(need).forEach(function (code) {
       var it = items[code]; if (!it) return;
-      if (it.q < need[code]) out.push(it.n + ' (perlu ' + need[code] + ', ada ' + Math.max(0, it.q) + ')');
+      if (it.q < need[code]) out.push(it.n + ' (need ' + need[code] + ', have ' + Math.max(0, it.q) + ')');
     });
     return out;
   }
@@ -5383,7 +5385,7 @@ const PACKER_SCRIPT = `
       if (row.getAttribute('data-state') === 'done' || row === busyRow) return;
       var text = '';
       if (turn) text = turn[row.getAttribute('data-key')] || '';
-      else { var short = shortOf(row, items); if (short.length) text = 'Stok di rak kurang: ' + short.join(', '); }
+      else { var short = shortOf(row, items); if (short.length) text = 'Not enough stock on the shelf: ' + short.join(', '); }
       var note = row.querySelector('.pq__short');
       row.classList.toggle('is-short', !!text);
       row.setAttribute('data-state', text ? 'short' : 'todo');
@@ -5441,15 +5443,15 @@ const PACKER_SCRIPT = `
       // under it, so that is where the big photos, the sizes and the quantities are.
       return '<li class="pq__good pq__bundle">'
         + '<div class="pq__bhead">' + pic(g.img, 'cube')
-        + '<span class="pq__gname">' + (g.gift ? '<span class="pq__btag pq__btag--gift">Hadiah</span>' : '') + '<span class="pq__btag">' + (parts.length > 1 ? 'Bundle' : 'Isi ' + parts[0].each) + '</span><b>' + esc(g.name) + '</b>' + (g.variant ? '<small>' + esc(g.variant) + '</small>' : '') + '</span>'
-        + '<span class="pq__bqty">' + (g.qty > 1 ? '<b class="mono">' + g.qty + '</b> set' : 'dipesan <b class="mono">1</b>') + '</span></div>'
-        + '<div class="pq__inside"><p class="pq__ihead">Ambil ' + inside + ' item ini</p>'
-        + '<ul class="pq__parts" aria-label="Isi ' + esc(g.name) + '">' + parts.map(function (p) {
+        + '<span class="pq__gname">' + (g.gift ? '<span class="pq__btag pq__btag--gift">Gift</span>' : '') + '<span class="pq__btag">' + (parts.length > 1 ? 'Bundle' : 'Contains ' + parts[0].each) + '</span><b>' + esc(g.name) + '</b>' + (g.variant ? '<small>' + esc(g.variant) + '</small>' : '') + '</span>'
+        + '<span class="pq__bqty">' + (g.qty > 1 ? '<b class="mono">' + g.qty + '</b> sets' : 'ordered <b class="mono">1</b>') + '</span></div>'
+        + '<div class="pq__inside"><p class="pq__ihead">Take ' + inside + ' of these items</p>'
+        + '<ul class="pq__parts" aria-label="Contents of ' + esc(g.name) + '">' + parts.map(function (p) {
             return '<li class="pq__part pq__take">' + pic(p.img, p.icon) + named(p) + qty(p.qty, g.qty > 1 ? g.qty + ' set × ' + p.each : '') + '</li>';
           }).join('') + '</ul></div></li>';
-    }).join('') || '<li class="dim">Isi paket tidak tercatat.</li>';
+    }).join('') || '<li class="dim">The parcel contents are not recorded.</li>';
     totalEl.hidden = !goods.length;
-    totalEl.innerHTML = '<span>Total masuk ke box</span><b><span class="mono">' + total + '</span> item</b>';
+    totalEl.innerHTML = '<span>Total going in the box</span><b><span class="mono">' + total + '</span> items</b>';
     goodsEl.scrollTop = 0; goodsEl.parentNode.scrollTop = 0;
     requestAnimationFrame(more);
   }
@@ -5463,7 +5465,7 @@ const PACKER_SCRIPT = `
   // The size is what tells two look-alike jars apart, so it is not small grey print.
   function named(g) {
     // A gift added on the dashboard says so: it is not on the buyer's order slip.
-    return '<span class="pq__gname">' + (g.gift ? '<span class="pq__btag pq__btag--gift">Hadiah</span>' : '') + '<b>' + esc(g.name) + '</b>' + (g.variant ? '<span class="pq__size">' + esc(g.variant) + '</span>' : '') + '</span>';
+    return '<span class="pq__gname">' + (g.gift ? '<span class="pq__btag pq__btag--gift">Gift</span>' : '') + '<b>' + esc(g.name) + '</b>' + (g.variant ? '<span class="pq__size">' + esc(g.variant) + '</span>' : '') + '</span>';
   }
   function qty(n, why) {
     return '<span class="pq__qty' + (n > 1 ? ' is-many' : '') + '"><b class="mono">×' + n + '</b>' + (why ? '<small>' + esc(why) + '</small>' : '') + '</span>';
@@ -5506,7 +5508,7 @@ const PACKER_SCRIPT = `
     fillGoods(row);
     // retry was just set by the press that called this; it is what Coba lagi repeats.
     stepsEl.hidden = false; errEl.hidden = true;
-    waitEl.textContent = 'Menunggu ' + who + ' mencetak';
+    waitEl.textContent = 'Waiting for ' + who + ' to print';
     go(1); footer('busy');
     open(); requestAnimationFrame(more);
   }
@@ -5514,7 +5516,7 @@ const PACKER_SCRIPT = `
   function view(row) {
     fillGoods(row);
     var t = row.querySelector('.pq__stamp .mono');
-    orderEl.textContent += t ? ' · dicetak ' + t.textContent : '';
+    orderEl.textContent += t ? ' · printed ' + t.textContent : '';
     stepsEl.hidden = true; errEl.hidden = true; retry = null; footer('view');
     open(); requestAnimationFrame(more);
   }
@@ -5526,7 +5528,7 @@ const PACKER_SCRIPT = `
   }
   function fail(row, message) {
     busy = false; busyRow = null; step(current, true);
-    errEl.textContent = 'Gagal: ' + message; errEl.hidden = false;
+    errEl.textContent = 'Failed: ' + message; errEl.hidden = false;
     goodsEl.parentNode.scrollTop = 0;
     paintButtons();
     footer('fail');
@@ -5554,14 +5556,14 @@ const PACKER_SCRIPT = `
       } catch (e) {}
       await new Promise(function (res) { setTimeout(res, 800 * (t + 1)); });
     }
-    return 'server tidak menjawab';
+    return 'the server did not answer';
   }
   async function record(p) {
     var err = await confirmPrint(p, true);
     if (!err) return done(p.row);
     // The label is on paper but not on record: try the record again, never the print.
     retry = function () { busy = true; busyRow = p.row; errEl.hidden = true; go(2); footer('busy'); record(p); };
-    fail(p.row, 'label sudah keluar dari printer, tapi belum tercatat (' + err + '). Ketuk Coba lagi untuk mencatat.');
+    fail(p.row, 'the label came out of the printer, but is not recorded yet (' + err + '). Tap Try again to record it.');
   }
   async function snapshot() {
     var r = await fetch(location.pathname + '?view=labels&bench=1', { credentials: 'same-origin', cache: 'no-store' });
@@ -5580,9 +5582,9 @@ const PACKER_SCRIPT = `
     document.getElementById('pq-again-who').textContent = row.querySelector('.pq__buyer').textContent;
     var at = Number(row.getAttribute('data-printed')) || 0;
     document.getElementById('pq-again-at').textContent = at
-      ? new Date(at * 1000).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' · ' + new Date(at * 1000).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
-      : 'sebelumnya';
-    document.getElementById('pq-again-what').textContent = row.getAttribute('data-what') || 'data pesanan';
+      ? new Date(at * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + ' · ' + new Date(at * 1000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+      : 'earlier';
+    document.getElementById('pq-again-what').textContent = row.getAttribute('data-what') || 'order data';
     if (typeof againDlg.showModal === 'function') againDlg.showModal(); else againDlg.setAttribute('open', '');
     document.getElementById('pq-again-go').focus();
   }
@@ -5604,7 +5606,7 @@ const PACKER_SCRIPT = `
       // Printed already, elsewhere: not again. The row moves to Sudah dicetak.
       if (printedSince(row)) {
         busy = false; busyRow = null; moveToDone(row, printedSince(row));
-        setState('Label ' + row.querySelector('.pq__id').textContent + ' sudah dicetak - tidak dicetak dua kali', 'is-busy');
+        setState('Label ' + row.querySelector('.pq__id').textContent + ' is already printed - not printed twice', 'is-busy');
         if (sheet.open) { var nd = nextRow(); if (nd) { press(nd); } else sheet.close(); }
         paintButtons();
         return;
@@ -5616,10 +5618,10 @@ const PACKER_SCRIPT = `
       }
       if (host) {
         show(row, hostName || 'printer');
-        if (!hostReady) throw new Error('printer belum tersambung. Ketuk Sambungkan di bilah atas, lalu Coba lagi');
+        if (!hostReady) throw new Error('the printer is not connected. Tap Connect in the top bar, then Try again');
         // The phone's printer: the server sends the label ready-made, the host sends it on.
         var out = await fetchLabel(key, 'tspl');
-        if (!out.pages || !out.pages.length) throw new Error((out.failures && out.failures[0] && out.failures[0].reason) || 'label tidak tersedia');
+        if (!out.pages || !out.pages.length) throw new Error((out.failures && out.failures[0] && out.failures[0].reason) || 'label not available');
         go(2); pending = { row: row, key: key, ticket: out.ticket || '' };
         host.postMessage({ type: 'dp:print', tspl: out.pages }, location.origin);
         return;
@@ -5627,7 +5629,7 @@ const PACKER_SCRIPT = `
       if (bench) {
         show(row, benchName);
         var q = await fetchLabel(key, 'queue');
-        if (!q.pages) throw new Error((q.failures && q.failures[0] && q.failures[0].reason) || 'label tidak tersedia');
+        if (!q.pages) throw new Error((q.failures && q.failures[0] && q.failures[0].reason) || 'label not available');
         go(2);
         var started = Date.now();
         while (Date.now() - started < 180000) {
@@ -5635,16 +5637,16 @@ const PACKER_SCRIPT = `
           var b = await snapshot().catch(function () { return null; }); if (!b) continue;
           var job = (b.recent || []).filter(function (j) { return j.id === q.jobId; })[0]; if (!job) continue;
           if (job.status === 'done') return done(row);
-          if (job.status === 'failed') throw new Error(job.error || 'printer gagal mencetak');
+          if (job.status === 'failed') throw new Error(job.error || 'the printer failed to print');
         }
-        throw new Error('belum ada kabar dari ' + benchName);
+        throw new Error('no word yet from ' + benchName);
       }
       show(row, 'printer');
-      if (navigator.bluetooth) throw new Error('printer belum tersambung. Ketuk Sambungkan printer di atas, lalu cetak lagi');
+      if (navigator.bluetooth) throw new Error('the printer is not connected. Tap Connect printer above, then print again');
       // No Web Bluetooth in this browser. A PDF opened in a tab says nothing about whether
       // a label came out, so nothing is opened and nothing is recorded: the parcel stays
       // in Belum dicetak until a printer here confirms it.
-      throw new Error('browser ini tidak bisa menyambung ke printer Bluetooth. Buka dashboard di Google Chrome (Android) atau Bluefy (iPhone), lalu cetak lagi');
+      throw new Error('this browser cannot connect to a Bluetooth printer. Open the dashboard in Google Chrome (Android) or Bluefy (iPhone), then print again');
     } catch (err) { pending = null; fail(row, err.message); }
   }
 
@@ -5679,13 +5681,13 @@ const PACKER_SCRIPT = `
  */
 export function labelBoard({ packers = [] } = {}) {
   const chips = `<div class="lbw__bar">
-        ${packers.length > 1 ? `<div class="lbw__chips" role="group" aria-label="Saring per packer">
-          <button class="chip is-on" type="button" data-pk="" aria-pressed="true">Semua</button>
+        ${packers.length > 1 ? `<div class="lbw__chips" role="group" aria-label="Filter by packer">
+          <button class="chip is-on" type="button" data-pk="" aria-pressed="true">All</button>
           ${packers.map((pk) => `<button class="chip" type="button" data-pk="${escape(pk.email)}" aria-pressed="false">${escape(pk.name)}</button>`).join('')}
         </div>` : '<span></span>'}
         <fieldset class="lbw__days">
-          <legend class="vh">Tampilkan hari</legend>
-          ${['Hari ini', 'Kemarin', 'Kemarin lusa'].map((word, n) => `<label class="lbw__day">
+          <legend class="vh">Show days</legend>
+          ${['Today', 'Yesterday', 'Two days ago'].map((word, n) => `<label class="lbw__day">
             <input type="checkbox" value="${n}"${n === 0 ? ' checked' : ''}>
             <span class="lbw__box" aria-hidden="true">${svg('check')}</span>
             <span class="lbw__dw">${word}<small></small></span>
@@ -5693,39 +5695,39 @@ export function labelBoard({ packers = [] } = {}) {
         </fieldset>
       </div>`;
   const button = `<button class="chip lbw-open" type="button" id="lbw-open" aria-haspopup="dialog">
-          <span class="lbw-open__dot" aria-hidden="true"></span>Papan penugasan</button>`;
+          <span class="lbw-open__dot" aria-hidden="true"></span>Assignment board</button>`;
   const dialog = `
     <dialog class="lbw" id="lbw" aria-labelledby="lbw-title">
       <div class="lbw__fly" aria-hidden="true"></div>
       <header class="lbw__head">
         <div class="lbw__ttl">
-          <h2 class="lbw__h" id="lbw-title">Papan penugasan</h2>
-          <p class="lbw__sub"><span class="lbw__live" data-state="wait" aria-hidden="true"></span><span id="lbw-status">Menyambung&hellip;</span></p>
+          <h2 class="lbw__h" id="lbw-title">Assignment board</h2>
+          <p class="lbw__sub"><span class="lbw__live" data-state="wait" aria-hidden="true"></span><span id="lbw-status">Connecting&hellip;</span></p>
         </div>
-        <button class="lbw__x" type="button" id="lbw-x" aria-label="Tutup papan penugasan">${svg('x')}</button>
+        <button class="lbw__x" type="button" id="lbw-x" aria-label="Close the assignment board">${svg('x')}</button>
       </header>
       ${chips}
-      <div class="lbw__seg" role="tablist" aria-label="Status label">
-        <button class="lbw__tab is-on" type="button" role="tab" aria-selected="true" data-tab="todo">Belum dicetak <b class="lbw__n" data-n="todo">0</b></button>
-        <button class="lbw__tab" type="button" role="tab" aria-selected="false" data-tab="done">Sudah dicetak <b class="lbw__n" data-n="done">0</b></button>
+      <div class="lbw__seg" role="tablist" aria-label="Label status">
+        <button class="lbw__tab is-on" type="button" role="tab" aria-selected="true" data-tab="todo">Not printed <b class="lbw__n" data-n="todo">0</b></button>
+        <button class="lbw__tab" type="button" role="tab" aria-selected="false" data-tab="done">Printed <b class="lbw__n" data-n="done">0</b></button>
       </div>
       <div class="lbw__cols" data-tab="todo">
         <section class="lbw__col lbw__col--todo" aria-labelledby="lbw-todo-h">
           <div class="lbw__ch">
-            <h3 class="lbw__cht" id="lbw-todo-h"><span class="lbw__pip" aria-hidden="true"></span>Belum dicetak <b class="lbw__n" id="lbw-todo-n">0</b></h3>
-            <span class="lbw__chs">Paling lama ditugaskan di atas</span>
+            <h3 class="lbw__cht" id="lbw-todo-h"><span class="lbw__pip" aria-hidden="true"></span>Not printed <b class="lbw__n" id="lbw-todo-n">0</b></h3>
+            <span class="lbw__chs">Longest-assigned on top</span>
           </div>
           <ol class="lbw__list" id="lbw-todo"></ol>
-          <p class="lbw__empty" id="lbw-todo-e" hidden>${svg('check2')}<span data-empty>Tidak ada tugas yang menunggu dicetak.</span></p>
+          <p class="lbw__empty" id="lbw-todo-e" hidden>${svg('check2')}<span data-empty>No tasks waiting to be printed.</span></p>
           <button class="lbw__more" type="button" id="lbw-more" hidden></button>
         </section>
         <section class="lbw__col lbw__col--done" aria-labelledby="lbw-done-h">
           <div class="lbw__ch">
-            <h3 class="lbw__cht" id="lbw-done-h"><span class="lbw__pip" aria-hidden="true"></span>Sudah dicetak <b class="lbw__n" id="lbw-done-n">0</b></h3>
-            <span class="lbw__chs">Terbaru di atas</span>
+            <h3 class="lbw__cht" id="lbw-done-h"><span class="lbw__pip" aria-hidden="true"></span>Printed <b class="lbw__n" id="lbw-done-n">0</b></h3>
+            <span class="lbw__chs">Newest on top</span>
           </div>
           <ol class="lbw__list" id="lbw-done"></ol>
-          <p class="lbw__empty" id="lbw-done-e" hidden>${svg('printer')}<span data-empty>Belum ada label tugas yang dicetak.</span></p>
+          <p class="lbw__empty" id="lbw-done-e" hidden>${svg('printer')}<span data-empty>No task labels printed yet.</span></p>
         </section>
       </div>
       <p class="vh" id="lbw-say" aria-live="polite"></p>
@@ -5911,7 +5913,7 @@ export function labelBoard({ packers = [] } = {}) {
   var side = {};       // key -> 'todo' | 'done', as last drawn
   var filter = '';
   var days = [0];      // ticked: 0 today, 1 yesterday, 2 the day before - in the house clock
-  var DAY_WORDS = ['hari ini', 'kemarin', 'kemarin lusa'];
+  var DAY_WORDS = ['today', 'yesterday', 'two days ago'];
   var more = document.getElementById('lbw-more');
   var last = null;     // the last snapshot, so a filter change redraws without waiting
   var lastSig = '';    // that snapshot as the server sent it, less its clock
@@ -5930,9 +5932,9 @@ export function labelBoard({ packers = [] } = {}) {
   // One formatter each, built once. toLocale*String with options builds a fresh
   // Intl.DateTimeFormat on every call, and the board made thousands per poll.
   var fmtDay = new Intl.DateTimeFormat('en-CA', { timeZone: ZONE });
-  var fmtShort = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: ZONE });
-  var fmtClock = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: ZONE });
-  var fmtSec = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: ZONE });
+  var fmtShort = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: ZONE });
+  var fmtClock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: ZONE });
+  var fmtSec = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: ZONE });
   var dayMemo = new Map();
   // A calendar day in the house clock, as YYYY-MM-DD. Zone offsets move in quarter
   // hours, so every second of one quarter hour is on the same day.
@@ -5950,10 +5952,10 @@ export function labelBoard({ packers = [] } = {}) {
   function clock(sec) { return fmtClock.format(new Date(sec * 1000)); }
   function ago(sec, now) {
     var d = Math.max(0, now - sec);
-    if (d < 60) return 'baru saja';
-    if (d < 3600) return Math.floor(d / 60) + ' mnt';
-    if (d < 86400) return Math.floor(d / 3600) + ' j ' + Math.floor((d % 3600) / 60) + ' mnt';
-    return Math.floor(d / 86400) + ' hr';
+    if (d < 60) return 'just now';
+    if (d < 3600) return Math.floor(d / 60) + ' min';
+    if (d < 86400) return Math.floor(d / 3600) + ' h ' + Math.floor((d % 3600) / 60) + ' min';
+    return Math.floor(d / 86400) + ' d';
   }
 
   function make() {
@@ -5983,16 +5985,16 @@ export function labelBoard({ packers = [] } = {}) {
     var tag = li.querySelector('.tag');
     tag.textContent = item.tag.label;
     tag.style.setProperty('--accent', item.tag.accent);
-    li.querySelector('.lbw__buyer').textContent = item.buyer || 'tanpa nama';
+    li.querySelector('.lbw__buyer').textContent = item.buyer || 'no name';
     li.querySelector('.lbw__who').textContent = item.packer || '-';
     fillGoods(li, item);
     var when = li.querySelector('.lbw__when');
     if (where === 'done') {
       when.innerHTML = CHECK;
-      when.appendChild(document.createTextNode((item.marked ? 'ditandai ' : 'dicetak ') + clock(item.printedAt)));
+      when.appendChild(document.createTextNode((item.marked ? 'marked ' : 'printed ') + clock(item.printedAt)));
       when.removeAttribute('data-age');
-      li.title = (item.marked ? 'Ditandai sudah dicetak' : 'Dicetak') + (item.printedBy ? ' oleh ' + item.printedBy : '')
-        + ' · ditugaskan ' + clock(item.assignedAt) + (item.by ? ' oleh ' + item.by : '');
+      li.title = (item.marked ? 'Marked as printed' : 'Printed') + (item.printedBy ? ' by ' + item.printedBy : '')
+        + ' · assigned ' + clock(item.assignedAt) + (item.by ? ' by ' + item.by : '');
     } else {
       var waited = now - item.assignedAt;
       when.textContent = '';
@@ -6000,11 +6002,11 @@ export function labelBoard({ packers = [] } = {}) {
       clk.className = 'lbw__clk';
       clk.textContent = clock(item.assignedAt) + ' · ';
       when.appendChild(clk);
-      when.appendChild(document.createTextNode(ago(item.assignedAt, now) + (item.by ? ' · oleh ' + item.by : '')));
+      when.appendChild(document.createTextNode(ago(item.assignedAt, now) + (item.by ? ' · by ' + item.by : '')));
       if (waited >= 7200) when.setAttribute('data-age', 'bad');
       else if (waited >= 1800) when.setAttribute('data-age', 'warn');
       else when.removeAttribute('data-age');
-      li.title = 'Ditugaskan ke ' + (item.packer || '-') + ' pukul ' + clock(item.assignedAt) + (item.by ? ' oleh ' + item.by : '');
+      li.title = 'Assigned to ' + (item.packer || '-') + ' at ' + clock(item.assignedAt) + (item.by ? ' by ' + item.by : '');
     }
   }
 
@@ -6026,10 +6028,10 @@ export function labelBoard({ packers = [] } = {}) {
     var panel = li.querySelector('.lbw__goods');
     var units = goods.reduce(function (n, g) { return n + (Number(g.qty) || 0); }, 0);
     btn.hidden = !goods.length;
-    li.querySelector('.lbw__sum-t').textContent = goods.length + ' produk · ' + units + ' barang';
+    li.querySelector('.lbw__sum-t').textContent = goods.length + ' products · ' + units + ' items';
     panel.id = 'lbw-g-' + item.key;
     btn.setAttribute('aria-controls', panel.id);
-    btn.setAttribute('aria-label', (opened[item.key] ? 'Sembunyikan' : 'Lihat') + ' isi paket ' + item.id + ': ' + goods.length + ' produk, ' + units + ' barang');
+    btn.setAttribute('aria-label', (opened[item.key] ? 'Hide' : 'View') + ' parcel contents ' + item.id + ': ' + goods.length + ' products, ' + units + ' items');
     var sig = JSON.stringify(goods);
     if (li._goods !== sig) {
       li._goods = sig;
@@ -6044,7 +6046,7 @@ export function labelBoard({ packers = [] } = {}) {
         } else row.appendChild(el('span', 'lbw__gimg'));
         var name = el('span', 'lbw__gn');
         name.appendChild(el('b', '', g.name));
-        if (g.variant || g.gift) name.appendChild(el('small', '', (g.gift ? 'Hadiah' : '') + (g.gift && g.variant ? ' · ' : '') + (g.variant || '')));
+        if (g.variant || g.gift) name.appendChild(el('small', '', (g.gift ? 'Gift' : '') + (g.gift && g.variant ? ' · ' : '') + (g.variant || '')));
         row.appendChild(name);
         row.appendChild(el('span', 'lbw__gq', '×' + g.qty));
         if (g.parts && g.parts.length) {
@@ -6176,11 +6178,11 @@ export function labelBoard({ packers = [] } = {}) {
     });
     var nextDay = [0, 1, 2].filter(function (n) { return days.indexOf(n) < 0; })[0];
     more.hidden = elsewhere.length === 0;
-    more.textContent = elsewhere.length + ' tugas dari hari lain belum dicetak'
-      + (nextDay !== undefined ? ' · centang ' + DAY_WORDS[nextDay] : '');
+    more.textContent = elsewhere.length + ' tasks from other days not printed yet'
+      + (nextDay !== undefined ? ' · tick ' + DAY_WORDS[nextDay] : '');
     var words = days.slice().sort().map(function (n) { return DAY_WORDS[n]; }).join(' & ');
-    empties.todo.querySelector('[data-empty]').textContent = 'Tidak ada tugas ' + words + ' yang menunggu dicetak.';
-    empties.done.querySelector('[data-empty]').textContent = 'Belum ada label tugas yang dicetak ' + words + '.';
+    empties.todo.querySelector('[data-empty]').textContent = 'No tasks ' + words + ' waiting to be printed.';
+    empties.done.querySelector('[data-empty]').textContent = 'No task labels printed ' + words + ' yet.';
     var still = !reduced();
     var animate = still && !fresh;
 
@@ -6265,7 +6267,7 @@ export function labelBoard({ packers = [] } = {}) {
       else if (still) { var li = nodes[it.key]; li.classList.add('is-landed'); setTimeout(function () { li.classList.remove('is-landed'); }, 1500); }
     });
     if (moving.length && !fresh) {
-      say.textContent = moving.map(function (it) { return it.id + ' dicetak oleh ' + (it.packer || 'packer'); }).join('. ');
+      say.textContent = moving.map(function (it) { return it.id + ' printed by ' + (it.packer || 'packer'); }).join('. ');
     }
     side = next;
     fresh = false;
@@ -6274,8 +6276,8 @@ export function labelBoard({ packers = [] } = {}) {
   function status(ok, at) {
     live.setAttribute('data-state', ok ? 'on' : 'off');
     statusText.textContent = ok
-      ? 'Langsung · diperbarui ' + fmtSec.format(new Date(at * 1000))
-      : 'Koneksi terputus · mencoba lagi';
+      ? 'Live · updated ' + fmtSec.format(new Date(at * 1000))
+      : 'Connection lost · retrying';
   }
 
   function tick() {
@@ -6316,7 +6318,7 @@ export function labelBoard({ packers = [] } = {}) {
     if (opened[key]) delete opened[key]; else opened[key] = true;
     showGoods(li, !!opened[key], true);
     var label = btn.getAttribute('aria-label') || '';
-    btn.setAttribute('aria-label', label.replace(/^(Lihat|Sembunyikan)/, opened[key] ? 'Sembunyikan' : 'Lihat'));
+    btn.setAttribute('aria-label', label.replace(/^(View|Hide)/, opened[key] ? 'Hide' : 'View'));
   });
   dialog.addEventListener('close', function () { clearTimeout(timer); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden && dialog.open) tick(); });
@@ -6380,16 +6382,16 @@ export function stockCheckKit() {
   const dialog = `<dialog class="stk" id="stk" aria-labelledby="stk-h" aria-describedby="stk-sub">
     <div class="stk__head">
       <span class="stk__ico" aria-hidden="true">${svg('warn')}</span>
-      <div class="stk__ht"><h2 id="stk-h">Stok di rak tidak cukup</h2><p id="stk-sub"></p></div>
-      <button class="stk__x" type="button" id="stk-x" aria-label="Batalkan">${svg('x')}</button>
+      <div class="stk__ht"><h2 id="stk-h">Not enough stock on the shelf</h2><p id="stk-sub"></p></div>
+      <button class="stk__x" type="button" id="stk-x" aria-label="Cancel">${svg('x')}</button>
     </div>
     <div class="stk__items" id="stk-items"></div>
-    <div class="stk__lh"><span>Pesanan</span><button class="stk__all" type="button" id="stk-none">Kosongkan</button></div>
+    <div class="stk__lh"><span>Orders</span><button class="stk__all" type="button" id="stk-none">Clear</button></div>
     <ul class="stk__list" id="stk-list"></ul>
     <p class="stk__rest" id="stk-rest" hidden></p>
     <div class="stk__foot">
       <span class="stk__hint" id="stk-hint" role="status"></span>
-      <button class="chip" type="button" id="stk-no">Batal</button>
+      <button class="chip" type="button" id="stk-no">Cancel</button>
       <button class="cta" type="button" id="stk-go"></button>
     </div>
   </dialog>`;
@@ -6507,8 +6509,8 @@ export function stockCheckKit() {
     var affected = needing.filter(function (p) { return over.some(function (c) { return p._need[c]; }); });
     var rest = picks.length - affected.length;
     var nameOf = function (c) { return names[c] || (s.items[c] && s.items[c].n) || c; };
-    subEl.textContent = 'Pilih yang lanjut ' + (mode === 'assign' ? 'ditugaskan ke ' + (who || 'packer') : 'dicetak')
-      + '. Yang tidak dicentang tetap di daftar.';
+    subEl.textContent = 'Choose which ones go ahead ' + (mode === 'assign' ? 'to be assigned to ' + (who || 'packer') : 'to print')
+      + '. Unticked ones stay in the list.';
 
     // The first ones down the page that fit, as a starting point the person can change.
     var left = {};
@@ -6525,7 +6527,7 @@ export function stockCheckKit() {
       var name = node('div', 'stk__itn');
       name.appendChild(node('b', '', nameOf(c)));
       var others = held ? Math.max(0, (held[c] || 0) - (mine[c] || 0)) : 0;
-      name.appendChild(node('span', '', 'Di rak ' + Math.max(0, s.items[c].q) + (others ? ' · ' + others + ' sudah untuk tugas lain' : '')));
+      name.appendChild(node('span', '', 'On the shelf ' + Math.max(0, s.items[c].q) + (others ? ' · ' + others + ' already taken by other tasks' : '')));
       it.appendChild(name);
       var val = node('div', 'stk__itv');
       var pick = node('b', '', '0');
@@ -6569,14 +6571,14 @@ export function stockCheckKit() {
         goods.appendChild(node('em', '', nameOf(c) + ' ×' + p._need[c]));
       });
       label.appendChild(goods);
-      box.setAttribute('aria-label', id + ' lanjut');
+      box.setAttribute('aria-label', id + ' go ahead');
       li.appendChild(label);
       listEl.appendChild(li);
       box.addEventListener('change', recount);
       return { pick: p, box: box, li: li };
     });
     restEl.hidden = !rest;
-    restEl.textContent = '+ ' + rest + ' pesanan lain stoknya cukup, tetap lanjut.';
+    restEl.textContent = '+ ' + rest + ' other orders have enough stock and go ahead.';
 
     function recount() {
       var sum = {};
@@ -6591,13 +6593,13 @@ export function stockCheckKit() {
         var ok = n <= cap;
         m.el.classList.toggle('is-ok', ok);
         m.fill.style.width = (cap ? Math.min(100, n / cap * 100) : (n ? 100 : 0)) + '%';
-        if (!ok) bad.push(nameOf(m.code) + ' lebih ' + (n - cap));
+        if (!ok) bad.push(nameOf(m.code) + ' over by ' + (n - cap));
       });
       var count = rest + boxes.filter(function (b) { return b.box.checked; }).length;
-      goBtn.textContent = mode === 'assign' ? 'Tugaskan ' + count + ' pesanan ke ' + (who || 'packer') : 'Cetak ' + count + ' label';
+      goBtn.textContent = mode === 'assign' ? 'Assign ' + count + ' orders to ' + (who || 'packer') : 'Print ' + count + ' labels';
       goBtn.disabled = bad.length > 0 || count === 0;
       hint.classList.toggle('is-ok', !bad.length && count > 0);
-      hint.textContent = bad.length ? 'Kurangi: ' + bad.join(', ') : (count ? 'Stok cukup' : 'Belum ada yang dipilih');
+      hint.textContent = bad.length ? 'Reduce: ' + bad.join(', ') : (count ? 'Enough stock' : 'Nothing selected yet');
     }
     recount();
     goBtn.onclick = function () {
@@ -6708,7 +6710,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
    *
    * The daily list is not grouped, because nothing there has been printed yet.
    */
-  const personName = (email) => people[email] || String(email || '').split('@')[0] || 'tidak diketahui';
+  const personName = (email) => people[email] || String(email || '').split('@')[0] || 'unknown';
 
   /*
    * The filters stack on the grouping rather than replacing it.
@@ -6751,19 +6753,19 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
   const rows = showReprints
     ? allBatches.map((batch) => {
         const out = !shownKeys.has(batch.key);
-        const when = batch.at ? `${dateTime(batch.at, BENCH_CHANNEL)} ${printZone}` : 'waktu tidak tercatat';
-        const who = batch.by ? escape(personName(batch.by)) : 'pencetak tidak tercatat';
+        const when = batch.at ? `${dateTime(batch.at, BENCH_CHANNEL)} ${printZone}` : 'time not recorded';
+        const who = batch.by ? escape(personName(batch.by)) : 'printer not recorded';
         // A checkbox on the heading, because reprinting one whole run is the reason this
         // list is open: "the batch Vanya printed at eleven, print it again".
         return `<tr class="grp" data-grp="${escape(batch.key)}"${out ? ' data-out="1" hidden' : ''}><td colspan="6">
           <label class="grp__sel">
             <input type="checkbox" class="grp__pick" data-batch="${escape(batch.key)}" checked
-              aria-label="Pilih batch ${escape(when)} oleh ${who}">
+              aria-label="Select batch ${escape(when)} by ${who}">
             <span class="grp__t">${escape(when)}</span>
           </label>
           <span class="grp__by">${who}</span>
-          <span class="grp__n grp__n--batch">${batch.rows.length} label</span>${
-            out ? ' <span class="dim">&middot; di luar filter</span>' : ''}
+          <span class="grp__n grp__n--batch">${plural(batch.rows.length, 'label')}</span>${
+            out ? ' <span class="dim">&middot; outside the filter</span>' : ''}
         </td></tr>${batch.rows.map((r) => labelRow(r, batch.key, out)).join('')}`;
       }).join('')
     // Wrapped: map's index and array would land in batchKey and out.
@@ -6777,11 +6779,11 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
    */
   const assignTools = !isPacker && can(user, 'assign') && packers.length ? `
             <label class="lb-assign">
-              <span class="dr__lbl">Tugaskan ke</span>
+              <span class="dr__lbl">Assign to</span>
               <select class="dr__in" name="packer" id="lb-packer">${packers.map((pk) => `<option value="${escape(pk.email)}">${escape(pk.name)}</option>`).join('')}</select>
             </label>
-            <button class="chip" type="submit" formaction="/api/dashboard" formtarget="_self" name="action" value="label_assign">Tugaskan</button>
-            <button class="chip" type="submit" formaction="/api/dashboard" formtarget="_self" name="action" value="label_unassign">Lepas</button>` : '';
+            <button class="chip" type="submit" formaction="/api/dashboard" formtarget="_self" name="action" value="label_assign">Assign</button>
+            <button class="chip" type="submit" formaction="/api/dashboard" formtarget="_self" name="action" value="label_unassign">Release</button>` : '';
   const board = !isPacker && packers.length ? labelBoard({ packers }) : null;
   // Before a bulk hand-out or print: enough on the shelf for what is ticked?
   const stock = !isPacker && !showReprints && shelf ? stockCheckKit() : null;
@@ -6795,8 +6797,8 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     by: waiting.reduce((m, r) => (r.assigned ? { ...m, [r.assigned.to]: (m[r.assigned.to] ?? 0) + 1 } : m), {}),
   };
   const packerChips = !isPacker && packers.length ? `<div class="filters lb-packers">
-          <a class="chip${packerFilter ? '' : ' is-on'}" href="?view=labels">Semua &middot; ${tally.all}</a>
-          <a class="chip${packerFilter === 'none' ? ' is-on' : ''}" href="?view=labels&amp;packer=none">Belum ditugaskan &middot; ${tally.none}</a>
+          <a class="chip${packerFilter ? '' : ' is-on'}" href="?view=labels">All &middot; ${tally.all}</a>
+          <a class="chip${packerFilter === 'none' ? ' is-on' : ''}" href="?view=labels&amp;packer=none">Not assigned &middot; ${tally.none}</a>
           ${packers.map((pk) => `<a class="chip${packerFilter === pk.email ? ' is-on' : ''}" href="?view=labels&amp;packer=${escape(encodeURIComponent(pk.email))}">${escape(pk.name)} &middot; ${tally.by[pk.email] ?? 0}</a>`).join('')}
           <span class="grow"></span>${board.button}
         </div>` : '';
@@ -6807,7 +6809,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
   // Its own GET form, above the print form rather than inside it: a form cannot be nested
   // in another, and filtering must never be one slip away from sending a print job.
   const dayHint = printDays.length > 0
-    ? `${printDays[printDays.length - 1].day} s/d ${printDays[0].day}` : 'belum ada cetakan';
+    ? `${printDays[printDays.length - 1].day} to ${printDays[0].day}` : 'no prints yet';
   /*
    * One click for the two days anybody actually asks for.
    *
@@ -6834,29 +6836,29 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
         // dates and clearing the filter are the same act, and offering it twice makes
         // the operator wonder what the difference is.
         filter.by && (filter.from || filter.to)
-          ? `<a class="chip" href="?view=labels&reprint=1&pby=${escape(encodeURIComponent(filter.by))}">Semua tanggal</a>`
+          ? `<a class="chip" href="?view=labels&reprint=1&pby=${escape(encodeURIComponent(filter.by))}">All dates</a>`
           : ''}</span>
-      <label class="dr__lbl" for="pfrom">Tanggal cetak</label>
+      <label class="dr__lbl" for="pfrom">Print date</label>
       <input class="dr__in" type="date" id="pfrom" name="pfrom" value="${escape(filter.from)}"
         min="${escape(printDays.length ? printDays[printDays.length - 1].day : '')}"
-        max="${escape(printDays.length ? printDays[0].day : '')}" aria-label="Dicetak sejak tanggal">
+        max="${escape(printDays.length ? printDays[0].day : '')}" aria-label="Printed from date">
       <span class="rpf__to">&ndash;</span>
       <input class="dr__in" type="date" id="pto" name="pto" value="${escape(filter.to)}"
         min="${escape(printDays.length ? printDays[printDays.length - 1].day : '')}"
-        max="${escape(printDays.length ? printDays[0].day : '')}" aria-label="Dicetak sampai tanggal">
-      <label class="dr__lbl" for="pby">Pencetak</label>
+        max="${escape(printDays.length ? printDays[0].day : '')}" aria-label="Printed up to date">
+      <label class="dr__lbl" for="pby">Printed by</label>
       <select class="dr__in" id="pby" name="pby">
-        <option value="">Semua (${printers.reduce((n, p2) => n + p2.labels, 0)} label)</option>
+        <option value="">All (${printers.reduce((n, p2) => n + p2.labels, 0)} labels)</option>
         ${printers.map((p2) => `<option value="${escape(p2.email)}"${p2.email === filter.by ? ' selected' : ''}>${
           escape(personName(p2.email))} (${p2.labels})</option>`).join('')}
       </select>
-      <button class="chip" type="submit">Terapkan</button>
-      ${filtering ? '<a class="chip" href="?view=labels&reprint=1">Hapus filter</a>' : ''}
+      <button class="chip" type="submit">Apply</button>
+      ${filtering ? '<a class="chip" href="?view=labels&reprint=1">Clear filters</a>' : ''}
       <span class="grow"></span>
-      <span class="rpf__n">${shownBatches.length} batch &middot; ${shownLabels} label${
-        filtering ? ` <span class="dim">dari ${allBatches.length} batch</span>` : ''}</span>
+      <span class="rpf__n">${shownBatches.length} batch${shownBatches.length === 1 ? '' : 'es'} &middot; ${shownLabels} label${shownLabels === 1 ? '' : 's'}${
+        filtering ? ` <span class="dim">of ${allBatches.length} batches</span>` : ''}</span>
     </form>
-    <p class="rpf__hint">Cetakan tercatat ${escape(dayHint)} (jam ${escape(printZone)}). Filter tanggal dan pencetak menumpuk di atas pengelompokan per batch.</p>`;
+    <p class="rpf__hint">Prints are recorded ${escape(dayHint)} (${escape(printZone)} time). The date and printer filters stack on top of the grouping by batch.</p>`;
 
   /*
    * Finding one parcel in a hundred, without a round trip.
@@ -6871,10 +6873,10 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
   // Always there, even over an empty list: the order being looked for is usually not one
   // the list holds.
   const search = `<div class="filters lbs">
-        <label class="dr__lbl" for="lbq">Cari order ID</label>
+        <label class="dr__lbl" for="lbq">Search order ID</label>
         <input class="dr__in lbs__in" type="search" id="lbq" autocomplete="off" spellcheck="false"
-               placeholder="mis. 11143 atau 2609..." aria-label="Saring daftar berdasarkan order ID">
-        <button class="chip" type="button" id="lbq-clear" hidden>Hapus pencarian</button>
+               placeholder="e.g. 11143 or 2609..." aria-label="Filter the list by order ID">
+        <button class="chip" type="button" id="lbq-clear" hidden>Clear search</button>
         <span class="grow"></span>
         <span class="rpf__n" id="lbq-n" hidden></span>
       </div>`;
@@ -6883,7 +6885,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
 
   if (isPacker) {
     return shell({ user, csrf, title: 'Label', range, errors, shopeeShop, generatedAt, view: 'labels',
-      hideRangeControls: true, scope: 'tugasmu', readAt, settleFailed, flash, hideHead: true, kpis: '',
+      hideRangeControls: true, scope: 'your tasks', readAt, settleFailed, flash, hideHead: true, kpis: '',
       body: packerBody({ rows: candidates, done: packerDone, bench, csrf, size: defaultSize, images, shelf, shelfTurn, printed }),
       script: PACKER_SCRIPT });
   }
@@ -6893,64 +6895,64 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     : null;
   return shell({ user,
     csrf,
-    title: 'Cetak Label',
+    title: 'Print Labels',
     actions: logKit ? logKit.button : '',
     style: `${logKit ? logKit.style : ''}${board ? board.style : ''}${stock ? stock.style : ''}`,
     range, errors, shopeeShop, generatedAt,
     view: 'labels',
-    hideRangeControls: true, scope: 'semua yang perlu dicetak',
+    hideRangeControls: true, scope: 'everything that needs printing',
     readAt, settleFailed,
     flash,
     kpis: `
       <div class="strip">
-        ${counts.changed > 0 ? stat('Perlu cetak ulang', String(counts.changed), 'stop') : ''}
-        ${stat('Perlu dicetak', String(counts.needsPrint), counts.needsPrint > 0 ? 'ok' : '')}
-        ${stat('Menunggu kurir', String(counts.waiting), counts.waiting > 0 ? 'flag' : '')}
-        ${stat('Atur pengiriman', String(counts.arrange), counts.arrange > 0 ? 'flag' : '')}
-        ${stat('Sudah jalan', String(counts.reprint))}
+        ${counts.changed > 0 ? stat('Needs reprint', String(counts.changed), 'stop') : ''}
+        ${stat('Needs printing', String(counts.needsPrint), counts.needsPrint > 0 ? 'ok' : '')}
+        ${stat('Waiting for courier', String(counts.waiting), counts.waiting > 0 ? 'flag' : '')}
+        ${stat('Arrange shipping', String(counts.arrange), counts.arrange > 0 ? 'flag' : '')}
+        ${stat('Already underway', String(counts.reprint))}
       </div>`,
     body: `${reprintFilters}
         ${printPanel}
         ${!showReprints && (counts.changed > 0 || onlyChanged) ? `<div class="filters lb-changed">
-          <a class="chip${onlyChanged ? '' : ' is-on'}" href="?view=labels">Semua</a>
-          <a class="chip${onlyChanged ? ' is-on' : ''}" href="?view=labels&amp;changed=1">Data berubah &middot; ${counts.changed}</a>
+          <a class="chip${onlyChanged ? '' : ' is-on'}" href="?view=labels">All</a>
+          <a class="chip${onlyChanged ? ' is-on' : ''}" href="?view=labels&amp;changed=1">Data changed &middot; ${counts.changed}</a>
         </div>` : ''}
         ${packerChips}
         ${searchBox}
         ${empty ? `<div id="lb-empty"><p class="empty">${!showReprints
-          ? (onlyChanged ? 'Tidak ada label yang perlu dicetak ulang.' : packerFilter ? 'Tidak ada label di tumpukan ini.' : 'Semua label sudah dicetak.')
+          ? (onlyChanged ? 'No labels need reprinting.' : packerFilter ? 'No labels in this pile.' : 'All labels are printed.')
           : filtering
-            ? 'Tidak ada batch cetak yang cocok dengan filter ini.'
-            : 'Tidak ada label yang bisa dicetak.'}</p>
+            ? 'No print batches match this filter.'
+            : 'No labels can be printed.'}</p>
          ${`<div class="apply">${filtering
-           ? '<a class="chip" href="?view=labels&reprint=1">Hapus filter</a>'
+           ? '<a class="chip" href="?view=labels&reprint=1">Clear filters</a>'
            : `<a class="chip" href="?view=labels&reprint=${showReprints ? '0' : '1'}">${
-              showReprints ? 'Kembali ke daftar harian' : 'Tampilkan cetak ulang'}</a>`}</div>`}</div>` : ''}
+              showReprints ? 'Back to the daily list' : 'Show reprints'}</a>`}</div>`}</div>` : ''}
         <form method="post" action="/api/labels" target="_blank" id="lbform"${empty ? ' data-empty hidden' : ''}>
           <input type="hidden" name="csrf" value="${escape(csrf)}">
           ${`<div class="filters">
             <input type="hidden" name="size" value="${escape(defaultSize)}">${assignTools}
             <span class="grow"></span>
             <a class="chip" href="?view=labels&reprint=${showReprints ? '0' : '1'}">${
-              showReprints ? 'Daftar harian' : 'Cetak ulang'}</a>
-            <button class="chip" type="button" id="pickall" aria-pressed="true">Kosongkan semua</button>
+              showReprints ? 'Daily list' : 'Reprint'}</a>
+            <button class="chip" type="button" id="pickall" aria-pressed="true">Clear all</button>
           </div>
           <div class="scroll"><table class="dense">
             <thead><tr>
-              <th><input type="checkbox" id="head" checked aria-label="Pilih semua"></th>
-              ${showReprints ? '<th>Kanal</th><th>Pesanan</th>' : `<th>${multiFilter('ch')}</th>
-              <th><span class="lbf__row">Pesanan ${multiFilter('carrier')}${multiFilter('products')}</span></th>`}<th>Pembeli</th><th>Ditugaskan</th><th>Label</th>
+              <th><input type="checkbox" id="head" checked aria-label="Select all"></th>
+              ${showReprints ? '<th>Channel</th><th>Order</th>' : `<th>${multiFilter('ch')}</th>
+              <th><span class="lbf__row">Order ${multiFilter('carrier')}${multiFilter('products')}</span></th>`}<th>Buyer</th><th>Assigned</th><th>Label</th>
             </tr></thead>
             <tbody id="lb-rows">${rows}</tbody>
             <tbody id="lbq-more"></tbody>
           </table></div>`}
           <div class="apply">
-            <button type="submit" id="go">Cetak <span id="n">${ticked}</span> label</button>
-            <span class="dim" id="over" hidden>Maksimal ${MAX_PRESELECT} label sekali cetak &mdash; bagi jadi beberapa batch.</span>
+            <button type="submit" id="go">Print <span id="n">${ticked}</span> labels</button>
+            <span class="dim" id="over" hidden>Up to ${MAX_PRESELECT} labels per print &mdash; split into several batches.</span>
             ${candidates.length > 0 && !showReprints
               ? `<button class="chip" type="submit" formaction="/api/dashboard" formtarget="_self"
                    name="action" value="label_printed"
-                   data-confirm-text="Tandai label yang tercentang sebagai sudah dicetak, tanpa mencetak?">Tandai sudah dicetak</button>`
+                   data-confirm-text="Mark the ticked labels as printed, without printing?">Mark as printed</button>`
               : ''}
           </div>
           <input type="hidden" name="view" value="labels">
@@ -6990,13 +6992,13 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
   var assignAsked = false;
   function askFor(b) {
     var action = b.getAttribute('value');
-    if (b.name === 'unassign') return 'Lepas ' + (b.getAttribute('data-ask') || 'pesanan ini') + '?';
+    if (b.name === 'unassign') return 'Release ' + (b.getAttribute('data-ask') || 'this order') + '?';
     if (action === 'label_unassign') {
       var on = picks.filter(function (p) { return p.checked && !p.disabled; });
       if (!on.length) return '';
       var names = [];
       on.forEach(function (p) { var w = p.getAttribute('data-held'); if (w && names.indexOf(w) === -1) names.push(w); });
-      return 'Lepas ' + on.length + ' pesanan dari ' + (names.length === 1 ? names[0] : 'packernya') + '?';
+      return 'Release ' + on.length + ' orders from ' + (names.length === 1 ? names[0] : 'their packer') + '?';
     }
     if (action !== 'label_assign') return '';
     var n = picks.filter(function (p) { return p.checked && !p.disabled; }).length;
@@ -7004,7 +7006,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     if (!n) return '';
     var sel = document.getElementById('lb-packer');
     var who = sel && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex].text : 'packer';
-    return 'Tugaskan ' + n + ' pesanan ke ' + who + '?';
+    return 'Assign ' + n + ' orders to ' + who + '?';
   }
   /*
    * Enough on the shelf? Asked before Tugaskan and Cetak, first of everything: the stock
@@ -7031,7 +7033,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     var plain = !b.children.length, label = b.textContent;
     b.setAttribute('data-checking', '1'); b.setAttribute('aria-busy', 'true');
     b.style.opacity = '.6'; b.style.cursor = 'progress';
-    if (plain) b.textContent = 'Memeriksa stok\u2026';
+    if (plain) b.textContent = 'Checking stock\u2026';
     function restore() {
       b.removeAttribute('data-checking'); b.removeAttribute('aria-busy');
       b.style.opacity = ''; b.style.cursor = '';
@@ -7059,7 +7061,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     }, function (err) {
       // The check broke, not the shelf: the server refuses what the shelf cannot fill, so
       // the action goes on rather than dying silently in the page.
-      if (window.console) console.warn('cek stok gagal, diteruskan ke server:', err);
+      if (window.console) console.warn('stock check failed, passed on to the server:', err);
       setTimeout(function () { restore(); go(false); }, 0);
     });
   }, true);
@@ -7104,7 +7106,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     head.indeterminate = on > 0 && on < all.length;
     // One control, and it says what pressing it will do rather than what is true now.
     var allOn = on > 0 && on === all.length;
-    toggle.textContent = allOn ? 'Kosongkan semua' : 'Pilih semua';
+    toggle.textContent = allOn ? 'Clear all' : 'Select all';
     toggle.setAttribute('aria-pressed', allOn ? 'true' : 'false');
   }
   function setAll(value) { tickable().forEach(function (p) { p.checked = value; }); syncBatches(); sync(); }
@@ -7169,11 +7171,11 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     function report(needle) {
       clear.hidden = !needle;
       tally.hidden = !needle;
-      var text = local.shown + ' dari ' + local.inFilter + ' label'
-        + (local.outside ? ' · ' + local.outside + ' di luar filter' : '');
-      if (remote.state === 'busy') text += ' · mencari di semua pesanan…';
-      else if (remote.state === 'done') text += ' · ' + remote.count + ' lagi di semua pesanan';
-      else if (remote.state === 'failed') text += ' · pencarian ke semua pesanan gagal';
+      var text = local.shown + ' of ' + local.inFilter + ' labels'
+        + (local.outside ? ' · ' + local.outside + ' outside the filter' : '');
+      if (remote.state === 'busy') text += ' · searching all orders…';
+      else if (remote.state === 'done') text += ' · ' + remote.count + ' more in all orders';
+      else if (remote.state === 'failed') text += ' · search across all orders failed';
       tally.textContent = text;
       // A page with nothing to print keeps its table hidden until a search fills it.
       if (form.hasAttribute('data-empty')) {
@@ -7202,8 +7204,8 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
           if (found.length) {
             var title = document.createElement('tr');
             title.className = 'grp';
-            title.innerHTML = '<td colspan="6"><span class="grp__t">Di semua pesanan</span>'
-              + '<span class="grp__n grp__n--batch">' + found.length + ' pesanan</span></td>';
+            title.innerHTML = '<td colspan="6"><span class="grp__t">In all orders</span>'
+              + '<span class="grp__n grp__n--batch">' + found.length + ' orders</span></td>';
             more.appendChild(title);
             found.forEach(function (row) { more.appendChild(row); });
           }
@@ -7244,7 +7246,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
         if (count) {
           if (!count.dataset.full) count.dataset.full = count.textContent;
           count.textContent = (needle || filtering()) && left !== mine.length
-            ? left + ' dari ' + count.dataset.full
+            ? left + ' of ' + count.dataset.full
             : count.dataset.full;
         }
       });
@@ -7361,7 +7363,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
         var on = [];
         for (var k in x.boxes) if (x.boxes[k].input.checked) on.push(x.boxes[k].name);
         m.classList.toggle('is-on', on.length > 0);
-        head.setAttribute('data-pick', on.length === 1 ? on[0] : on.length ? on.length + ' pilihan' : '');
+        head.setAttribute('data-pick', on.length === 1 ? on[0] : on.length ? on.length + ' selected' : '');
         apply();
       }
       m.addEventListener('toggle', function () {
@@ -7443,8 +7445,8 @@ function channelChip(key, qty, { failed = false, off = false, header = false } =
   // As a column heading it is the channel itself being named, not one SKU's number.
   const value = header ? '' : failed ? '<b class="stop">?</b>' : qty === null ? '<b class="dim">&mdash;</b>' : `<b>${qty}</b>`;
   const title = mark.readOnly
-    ? `${mark.label} - hanya dibaca, tidak ikut disinkronkan`
-    : `${mark.label} - ikut disinkronkan`;
+    ? `${mark.label} - read-only, not synced`
+    : `${mark.label} - synced`;
 
   const lock = mark.readOnly
     ? '<svg class="cm__l" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75A2.25 2.25 0 0 0 4.5 12.75v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/></svg>'
@@ -7557,17 +7559,17 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
       // all three from the same value is what keeps the chips honest.
       let state;
       let note;
-      if (blind) { state = 'blind'; note = '<span class="stop">sebagian kanal tidak terbaca</span>'; }
-      else if (!row) { state = 'new'; note = '<span class="flag">belum dikelola</span>'; }
-      else if (row.alias_of) { state = 'alias'; note = `<span class="dim">ikut ${escape(row.alias_of)}</span>`; }
+      if (blind) { state = 'blind'; note = '<span class="stop">some channels could not be read</span>'; }
+      else if (!row) { state = 'new'; note = '<span class="flag">not managed yet</span>'; }
+      else if (row.alias_of) { state = 'alias'; note = `<span class="dim">follows ${escape(row.alias_of)}</span>`; }
       else if (mine.some((c) => c.reason)) {
         state = 'held';
         note = `<span class="flag">${escape(mine.find((c) => c.reason).reason)}</span>`;
       } else if (mine.length > 0) {
         state = 'ready';
-        note = `<span class="ok">siap ditulis ke ${mine.length} listing</span>`;
-      } else if (spread) { state = 'drift'; note = '<span class="flag">kanal belum seragam</span>'; }
-      else { state = 'ok'; note = '<span class="ok">sinkron</span>'; }
+        note = `<span class="ok">ready to write to ${mine.length} listings</span>`;
+      } else if (spread) { state = 'drift'; note = '<span class="flag">channels not uniform yet</span>'; }
+      else { state = 'ok'; note = '<span class="ok">in sync</span>'; }
 
       if (state === 'new' || state === 'held' || state === 'drift') needsAttention += 1;
       counts[state] = (counts[state] ?? 0) + 1;
@@ -7577,7 +7579,7 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
       const title = grouped && product?.variant ? product.variant : (product?.name ?? entry.title);
 
       const cell = ([key, qty, failed]) => {
-        if (failed) return `<td class="stt__q stt__q--bad" title="${escape(key)} tidak terbaca">?</td>`;
+        if (failed) return `<td class="stt__q stt__q--bad" title="${escape(key)} could not be read">?</td>`;
         if (qty === null) return '<td class="stt__q dim">&mdash;</td>';
         const off = master !== null && qty !== master;
         return `<td class="stt__q${off ? ' stt__q--off' : ''}">${qty}</td>`;
@@ -7595,21 +7597,21 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
         ${channels.map(cell).join('')}
         <td class="stt__edit">
           <div class="st__edit">
-            <button class="st__b" type="button" data-step="-1" aria-label="Kurangi ${escape(entry.sku)}">&minus;</button>
+            <button class="st__b" type="button" data-step="-1" aria-label="Decrease ${escape(entry.sku)}">&minus;</button>
             <input class="st__in mono" type="number" min="0" step="1" inputmode="numeric"
               name="qty:${escape(entry.sku)}" value="${master ?? ''}" placeholder="&mdash;"
-              data-original="${master ?? ''}" aria-label="Stok ${escape(entry.sku)}">
-            <button class="st__b" type="button" data-step="1" aria-label="Tambah ${escape(entry.sku)}">+</button>
+              data-original="${master ?? ''}" aria-label="Stock ${escape(entry.sku)}">
+            <button class="st__b" type="button" data-step="1" aria-label="Add ${escape(entry.sku)}">+</button>
           </div>
           ${suggestion !== null
-            ? `<button class="st__fix" type="button" data-set="${suggestion}" title="Pakai angka terendah antar kanal">= ${suggestion}</button>`
+            ? `<button class="st__fix" type="button" data-set="${suggestion}" title="Use the lowest figure across channels">= ${suggestion}</button>`
             : ''}
         </td>
         <td class="stt__note">
           ${note}
           ${heldBySeed ? `<label class="st__vouch">
             <input type="checkbox" name="vouch:${escape(entry.sku)}" value="1">
-            <span>konfirmasi ${master}</span>
+            <span>confirm ${master}</span>
           </label>` : ''}
         </td>
       </tr>`;
@@ -7619,11 +7621,11 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
   // the search hide a heading whose whole group went away.
   const cards = `<table class="stt">
     <thead><tr>
-      <th class="stt__pic"><span class="vh">Gambar</span></th>
-      <th>Produk</th>
+      <th class="stt__pic"><span class="vh">Image</span></th>
+      <th>Product</th>
       ${['tiktok', 'shopee', 'shopify']
         .map((key) => `<th class="stt__q">${channelChip(key, null, { header: true })}</th>`).join('')}
-      <th class="stt__edit">Stok induk</th>
+      <th class="stt__edit">Master stock</th>
       <th>Status</th>
     </tr></thead>
     <tbody>${ordered.map((group) => {
@@ -7631,7 +7633,7 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
       // A heading over a single row would only repeat that row's own name, which the
       // row already carries in full when it is not part of a group.
       const heading = many
-        ? `<tr class="grp"><td colspan="7"><span class="grp__t">${escape(group.name)}</span><span class="grp__n">${group.items.length} varian</span></td></tr>`
+        ? `<tr class="grp"><td colspan="7"><span class="grp__t">${escape(group.name)}</span><span class="grp__n">${group.items.length} variants</span></td></tr>`
         : '';
       return heading + group.items.map((entry) => rowFor(entry, { grouped: many })).join('');
     }).join('')}</tbody>
@@ -7644,13 +7646,13 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
   // counts so the shape of the work is visible before anything is clicked, and the
   // choice lives in the URL so a filtered view survives a reload and can be shared.
   const FILTERS = [
-    { id: 'all', label: 'Semua', n: listed.length },
-    { id: 'attention', label: 'Perlu perhatian', n: needsAttention, tone: 'flag' },
-    { id: 'new', label: 'Belum dikelola', n: counts.new ?? 0 },
-    { id: 'drift', label: 'Kanal beda', n: counts.drift ?? 0 },
-    { id: 'held', label: 'Ditahan', n: counts.held ?? 0 },
-    { id: 'ready', label: 'Siap ditulis', n: counts.ready ?? 0, tone: 'ok' },
-    { id: 'ok', label: 'Sinkron', n: counts.ok ?? 0 },
+    { id: 'all', label: 'All', n: listed.length },
+    { id: 'attention', label: 'Needs attention', n: needsAttention, tone: 'flag' },
+    { id: 'new', label: 'Not managed yet', n: counts.new ?? 0 },
+    { id: 'drift', label: 'Channels differ', n: counts.drift ?? 0 },
+    { id: 'held', label: 'On hold', n: counts.held ?? 0 },
+    { id: 'ready', label: 'Ready to write', n: counts.ready ?? 0, tone: 'ok' },
+    { id: 'ok', label: 'In sync', n: counts.ok ?? 0 },
   ].filter((f) => f.n > 0 || f.id === 'all');
 
   const active = FILTERS.some((f) => f.id === filter) ? filter : 'all';
@@ -7661,7 +7663,7 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
 
   return shell({ user,
     csrf,
-    title: 'Atur Stok',
+    title: 'Manage Stock',
     range, errors, shopeeShop, generatedAt,
     view: 'stock',
     hideRangeControls: true,
@@ -7669,38 +7671,38 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
     stale: Boolean(catalog.stale),
     staleSince: catalog.savedAt ? wibStamp(catalog.savedAt) : null,
     kpis: `<div class="strip">
-      ${stat('SKU tayang', String(listed.length))}
-      ${stat('Dikelola', String(managed))}
-      ${stat('Perlu perhatian', String(needsAttention), needsAttention > 0 ? 'flag' : 'ok')}
-      ${stat('Siap ditulis', String(ready), ready > 0 ? 'ok' : '')}
+      ${stat('Live SKUs', String(listed.length))}
+      ${stat('Managed', String(managed))}
+      ${stat('Needs attention', String(needsAttention), needsAttention > 0 ? 'flag' : 'ok')}
+      ${stat('Ready to write', String(ready), ready > 0 ? 'ok' : '')}
       <span class="strip__grow"></span>
-      <input class="search" id="q" type="search" aria-label="Cari SKU atau produk" placeholder="Cari produk atau SKU...">
+      <input class="search" id="q" type="search" aria-label="Search SKU or product" placeholder="Search product or SKU...">
     </div>
-    <div class="filters filters--stock" role="group" aria-label="Saring stok">
+    <div class="filters filters--stock" role="group" aria-label="Filter stock">
       ${chips}
       <span class="grow"></span>
       ${(counts.drift ?? 0) > 0
-        ? `<button class="chip" type="button" id="fixall">Samakan ${counts.drift} ke terendah</button>`
+        ? `<button class="chip" type="button" id="fixall">Match ${counts.drift} to the lowest</button>`
         : ''}
       ${(counts.held ?? 0) > 0
-        ? `<button class="chip" type="button" id="vouchall">Konfirmasi ${counts.held} yang ditahan</button>`
+        ? `<button class="chip" type="button" id="vouchall">Confirm ${counts.held} on hold</button>`
         : ''}
     </div>`,
-    body: `<form method="post" id="stockform" data-confirm="Simpan {n} perubahan stok ke ledger?">
+    body: `<form method="post" id="stockform" data-confirm="Save {n} stock changes to the ledger?">
         ${hidden}
         <input type="hidden" name="action" value="ledger_batch">
         <div class="scroll stt__wrap" id="rows">${cards}</div>
         <p class="empty" id="empty" hidden></p>
         <div class="wl__go st__bar">
-          <button class="wo__go" type="submit" id="save" disabled>Simpan <span id="n">0</span> perubahan</button>
+          <button class="wo__go" type="submit" id="save" disabled>Save <span id="n">0</span> changes</button>
           ${plan ? `<span class="st__apply">
             <button class="chip" type="submit" form="applyform" ${ready === 0 ? 'disabled' : ''}
-              >Terapkan ${ready} ke marketplace</button>
-            ${held > 0 ? `<span class="note flag">${held} ditahan</span>` : ''}
+              >Apply ${ready} to the marketplace</button>
+            ${held > 0 ? `<span class="note flag">${held} on hold</span>` : ''}
           </span>` : ''}
         </div>
       </form>
-      ${plan ? `<form method="post" id="applyform" data-confirm="Tulis ${ready} perubahan stok ke marketplace?">
+      ${plan ? `<form method="post" id="applyform" data-confirm="Write ${ready} stock changes to the marketplace?">
         ${hidden}<input type="hidden" name="action" value="apply">
       </form>` : ''}`,
     script: `
@@ -7718,13 +7720,13 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
   var state = { filter: ${JSON.stringify(active)}, q: '' };
 
   var EMPTY = {
-    attention: 'Tidak ada yang perlu perhatian. Semua stok sudah beres.',
-    'new': 'Semua SKU sudah dikelola di ledger.',
-    drift: 'Semua kanal sudah seragam.',
-    held: 'Tidak ada yang ditahan.',
-    ready: 'Tidak ada perubahan yang siap ditulis.',
-    ok: 'Belum ada SKU yang sepenuhnya sinkron.',
-    all: 'Tidak ada SKU yang cocok dengan pencarian.'
+    attention: 'Nothing needs attention. All stock is in order.',
+    'new': 'All SKUs are managed in the ledger.',
+    drift: 'All channels are uniform.',
+    held: 'Nothing is on hold.',
+    ready: 'No changes are ready to write.',
+    ok: 'No SKU is fully in sync yet.',
+    all: 'No SKU matches the search.'
   };
 
   function matches(card) {
@@ -7762,7 +7764,7 @@ export function renderStock({ catalog, ledger, plan, errors, range, shopeeShop, 
     vouches.forEach(function (v) { if (v.checked) v.closest('.st').classList.add('st--dirty'); });
     counter.textContent = n;
     save.disabled = n === 0;
-    form.dataset.confirm = 'Simpan ' + n + ' perubahan stok ke ledger?';
+    form.dataset.confirm = 'Save ' + n + ' stock changes to the ledger?';
   }
 
   inputs.forEach(function (i) { i.addEventListener('input', sync); });
@@ -7849,7 +7851,7 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
   const syncBar = '';
 
   if (creating) {
-    return shell({ user, csrf, title: 'Tambah produk', range, errors, shopeeShop, generatedAt, view: 'products',
+    return shell({ user, csrf, title: 'Add product', range, errors, shopeeShop, generatedAt, view: 'products',
       hideRangeControls: true, flash, body: productForm({ catalog, csrf, duplicateOf }), style: PF_STYLE, script: PF_SCRIPT });
   }
 
@@ -7934,7 +7936,7 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
         const size = items.filter((p) => familyOf(p) === family).length;
         const first = index === 0 || familyOf(items[index - 1]) !== family;
         const heading = size > 1 && size < items.length && first
-          ? `<h4 class="grp grp--fam">${escape(family)}<span class="grp__n">${size} varian</span></h4>`
+          ? `<h4 class="grp grp--fam">${escape(family)}<span class="grp__n">${size} variants</span></h4>`
           : '';
         return [heading, cardFor(product)];
       }),
@@ -7958,11 +7960,11 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
     const states = { tiktok: st('tiktok'), shopee: st('shopee'), shopify: st('shopify') };
     const href = `?view=products&sku=${encodeURIComponent(product.sku)}`;
     return `<div class="card" data-sku="${escape(product.sku)}" data-st="${Object.entries(states).map(([k, v]) => `${k}:${v}`).join(' ')}">
-      <label class="card__pick"><input type="checkbox" data-pick value="${escape(product.sku)}" aria-label="Pilih ${escape(product.name)}${product.variant ? ` ${escape(product.variant)}` : ''}"></label>
+      <label class="card__pick"><input type="checkbox" data-pick value="${escape(product.sku)}" aria-label="Select ${escape(product.name)}${product.variant ? ` ${escape(product.variant)}` : ''}"></label>
       <a class="card__link" href="${href}">
       ${picture?.thumb
         ? `<img class="card__img" src="${escape(picture.thumb)}" alt="${escape(picture.alt || product.name)}" loading="lazy" width="240" height="180" decoding="async">`
-        : '<span class="card__img card__img--none" aria-hidden="true">tanpa gambar</span>'}
+        : '<span class="card__img card__img--none" aria-hidden="true">no image</span>'}
       <span class="card__top">
         <span class="card__name">${escape(product.name)}${product.variant ? ` <span class="note">${escape(product.variant)}</span>` : ''}</span>
         ${isBundle(product) ? '<span class="badge badge--b">bundle</span>' : ''}
@@ -7976,8 +7978,8 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
       </span>
       <span class="card__foot">
         <span class="mono">${price === null ? '<span class="dim">&mdash;</span>' : escape(rupiah(price))}</span>
-        <span class="card__dots" aria-label="Status kanal">${[['tiktok', 'Tokopedia + TikTok'], ['shopee', 'Shopee'], ['shopify', 'Shopify']].map(([k, label]) =>
-          `<i class="dot dot--${states[k]}" title="${label}: ${states[k] === 'live' ? 'tayang' : states[k] === 'off' ? 'nonaktif' : 'belum ada'}"></i>`).join('')}</span>
+        <span class="card__dots" aria-label="Channel status">${[['tiktok', 'Tokopedia + TikTok'], ['shopee', 'Shopee'], ['shopify', 'Shopify']].map(([k, label]) =>
+          `<i class="dot dot--${states[k]}" title="${label}: ${states[k] === 'live' ? 'live' : states[k] === 'off' ? 'off' : 'none yet'}"></i>`).join('')}</span>
       </span>
       </a>
     </div>`;
@@ -7987,14 +7989,14 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
    * Filters by where a product stands, the questions an omnichannel list answers first:
    * what is not on Shopee yet, what is switched off somewhere.
    */
-  const FILTERS = [['all', 'Semua'], ['everywhere', 'Tayang di semua'], ['no-tiktok', 'Belum di Tokopedia/TikTok'],
-    ['no-shopee', 'Belum di Shopee'], ['no-shopify', 'Belum di Shopify'], ['off', 'Ada yang nonaktif']];
+  const FILTERS = [['all', 'All'], ['everywhere', 'Live everywhere'], ['no-tiktok', 'Not on Tokopedia/TikTok'],
+    ['no-shopee', 'Not on Shopee'], ['no-shopify', 'Not on Shopify'], ['off', 'Some switched off']];
   const toolbar = `<div class="pl__bar">
-      <div class="pl__filters" role="group" aria-label="Saring status kanal">${FILTERS.map(([k, label], i) =>
+      <div class="pl__filters" role="group" aria-label="Filter channel status">${FILTERS.map(([k, label], i) =>
         `<button class="chip${i === 0 ? ' is-on' : ''}" type="button" data-filter="${k}" aria-pressed="${i === 0}">${label}</button>`).join('')}</div>
-      <div class="pl__view" role="group" aria-label="Tampilan">
+      <div class="pl__view" role="group" aria-label="View">
         <button class="pl__vbtn is-on" type="button" data-view="grid" aria-pressed="true" title="Grid">${svg('grid')}<span class="visually-hidden">Grid</span></button>
-        <button class="pl__vbtn" type="button" data-view="table" aria-pressed="false" title="Tabel">${svg('list')}<span class="visually-hidden">Tabel</span></button>
+        <button class="pl__vbtn" type="button" data-view="table" aria-pressed="false" title="Table">${svg('list')}<span class="visually-hidden">Table</span></button>
       </div>
     </div>`;
 
@@ -8004,37 +8006,37 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
    */
   // Shopify is edited in Shopify, so no bulk action offers it.
   const CH = [['tiktok', 'Tokopedia + TikTok'], ['shopee', 'Shopee']];
-  const chSelect = (name) => `<select name="${name}" aria-label="Kanal">${CH.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>`;
+  const chSelect = (name) => `<select name="${name}" aria-label="Channel">${CH.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select>`;
   const chBoxes = () => `<span class="bk__chs">${CH.map(([k, l]) => `<label><input type="checkbox" name="channel" value="${k}" checked><span>${l}</span></label>`).join('')}</span>`;
   const bulkForm = (action, label, inner, confirmText) => `<form class="bk__f" method="post" data-bulk="${action}" data-confirm="${escape(confirmText)}" hidden>
       <input type="hidden" name="csrf" value="${escape(csrf)}"><input type="hidden" name="action" value="${action}">${inner}
-      <button class="pf__primary" type="submit">${label}</button><button class="pf__ghost" type="button" data-bulk-close>Batal</button></form>`;
-  const bulkBar = `<div class="bk" data-bk hidden role="region" aria-label="Aksi untuk produk terpilih">
+      <button class="pf__primary" type="submit">${label}</button><button class="pf__ghost" type="button" data-bulk-close>Cancel</button></form>`;
+  const bulkBar = `<div class="bk" data-bk hidden role="region" aria-label="Actions for the selected products">
       <div class="bk__row">
-        <span class="bk__n" aria-live="polite"><b data-bk-n>0</b> dipilih</span>
-        <button class="bk__btn" type="button" data-bulk-open="bulk_price">Ubah harga</button>
-        <button class="bk__btn" type="button" data-bulk-open="bulk_stock">Set stok induk</button>
-        <button class="bk__btn" type="button" data-bulk-open="bulk_active_off">Nonaktifkan</button>
-        <button class="bk__btn" type="button" data-bulk-open="bulk_active_on">Aktifkan</button>
-        <button class="bk__btn" type="button" data-bulk-open="bulk_publish">Publikasikan</button>
-        <button class="bk__btn bk__btn--bad" type="button" data-bulk-open="bulk_remove">Hapus dari daftar</button>
+        <span class="bk__n" aria-live="polite"><b data-bk-n>0</b> selected</span>
+        <button class="bk__btn" type="button" data-bulk-open="bulk_price">Change price</button>
+        <button class="bk__btn" type="button" data-bulk-open="bulk_stock">Set master stock</button>
+        <button class="bk__btn" type="button" data-bulk-open="bulk_active_off">Deactivate</button>
+        <button class="bk__btn" type="button" data-bulk-open="bulk_active_on">Activate</button>
+        <button class="bk__btn" type="button" data-bulk-open="bulk_publish">Publish</button>
+        <button class="bk__btn bk__btn--bad" type="button" data-bulk-open="bulk_remove">Remove from list</button>
         <span class="pe__grow"></span>
-        <button class="bk__btn" type="button" data-bk-clear>Batal pilih</button>
+        <button class="bk__btn" type="button" data-bk-clear>Clear selection</button>
       </div>
-      ${bulkForm('bulk_price', 'Setel harga', `<label class="bk__in"><span>Harga (Rp)</span><input name="price" type="number" min="100" step="1" inputmode="numeric" required class="mono"></label>${chBoxes()}`, 'Setel harga Rp{price} untuk {n} produk di kanal terpilih?')}
-      ${bulkForm('bulk_stock', 'Setel stok', `<label class="bk__in"><span>Stok induk</span><input name="qty" type="number" min="0" step="1" inputmode="numeric" required class="mono"></label>`, 'Setel stok induk {n} produk menjadi {qty}? Semua kanal akan mengikutinya.')}
-      ${bulkForm('bulk_active', 'Nonaktifkan', `<input type="hidden" name="active" value="0"><label class="bk__in"><span>Di kanal</span>${chSelect('channel')}</label>`, 'Nonaktifkan {n} produk di kanal terpilih? Bisa diaktifkan lagi.').replace('data-bulk="bulk_active"', 'data-bulk="bulk_active_off"')}
-      ${bulkForm('bulk_active', 'Aktifkan', `<input type="hidden" name="active" value="1"><label class="bk__in"><span>Di kanal</span>${chSelect('channel')}</label>`, 'Aktifkan lagi {n} produk di kanal terpilih?').replace('data-bulk="bulk_active"', 'data-bulk="bulk_active_on"')}
-      ${bulkForm('bulk_publish', 'Publikasikan', `<label class="bk__in"><span>Ke kanal</span>${chSelect('channel')}</label><label class="bk__chk"><input type="checkbox" name="mode" value="draft"><span>Sebagai draft</span></label>`, 'Publikasikan {n} produk ke kanal terpilih memakai konten & foto listing yang sudah ada?')}
-      ${bulkForm('bulk_remove', 'Hapus dari daftar', '<span class="bk__note">Listing di marketplace tidak disentuh; bisa dikembalikan.</span>', 'Hapus {n} produk dari daftar? Bisa dikembalikan.')}
+      ${bulkForm('bulk_price', 'Set price', `<label class="bk__in"><span>Price (Rp)</span><input name="price" type="number" min="100" step="1" inputmode="numeric" required class="mono"></label>${chBoxes()}`, 'Set the price to Rp{price} for {n} products on the selected channels?')}
+      ${bulkForm('bulk_stock', 'Set stock', `<label class="bk__in"><span>Master stock</span><input name="qty" type="number" min="0" step="1" inputmode="numeric" required class="mono"></label>`, 'Set the master stock of {n} products to {qty}? All channels will follow it.')}
+      ${bulkForm('bulk_active', 'Deactivate', `<input type="hidden" name="active" value="0"><label class="bk__in"><span>On channel</span>${chSelect('channel')}</label>`, 'Deactivate {n} products on the selected channels? They can be reactivated.').replace('data-bulk="bulk_active"', 'data-bulk="bulk_active_off"')}
+      ${bulkForm('bulk_active', 'Activate', `<input type="hidden" name="active" value="1"><label class="bk__in"><span>On channel</span>${chSelect('channel')}</label>`, 'Reactivate {n} products on the selected channels?').replace('data-bulk="bulk_active"', 'data-bulk="bulk_active_on"')}
+      ${bulkForm('bulk_publish', 'Publish', `<label class="bk__in"><span>To channel</span>${chSelect('channel')}</label><label class="bk__chk"><input type="checkbox" name="mode" value="draft"><span>As draft</span></label>`, 'Publish {n} products to the selected channels using the existing listing content & photos?')}
+      ${bulkForm('bulk_remove', 'Remove from list', '<span class="bk__note">Marketplace listings are not touched; can be restored.</span>', 'Remove {n} products from the list? They can be restored.')}
     </div>`;
 
   const groups = `${toolbar}<div class="cards" id="rows">${cards}</div>${bulkBar}`;
 
   const driftNote = drift.length > 0
-    ? `<p class="sec">Tayang tapi belum ada di data master</p>
+    ? `<p class="sec">Live but not in the master data</p>
        <div class="scroll"><table>
-         <thead><tr><th>SKU</th><th>Judul listing</th><th class="num">Tokped</th><th class="num">Shopee</th><th class="num">Shopify</th></tr></thead>
+         <thead><tr><th>SKU</th><th>Listing title</th><th class="num">Tokped</th><th class="num">Shopee</th><th class="num">Shopify</th></tr></thead>
          <tbody>${drift.map((e) => `<tr>
            <td class="mono nowrap">${escape(e.sku)}</td>
            <td>${escape(e.title)}</td>
@@ -8048,7 +8050,7 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
   return shell({ user,
     style: PF_STYLE,
     csrf,
-    title: 'Produk',
+    title: 'Products',
     range, errors, shopeeShop, generatedAt,
     view: 'products',
     hideRangeControls: true,
@@ -8056,18 +8058,18 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
     stale: Boolean(catalog.stale),
     staleSince: catalog.savedAt ? wibStamp(catalog.savedAt) : null,
     kpis: `<div class="strip">
-      ${stat('Produk master', String(PRODUCTS.length))}
-      ${stat('Sudah tayang', partial ? '?' : String(listedCount))}
-      ${stat('Belum tayang', partial ? '?' : String(missing.length), missing.length > 0 && !partial ? 'flag' : '')}
-      ${stat('Di luar master', partial ? '?' : String(drift.length))}
+      ${stat('Master products', String(PRODUCTS.length))}
+      ${stat('Already live', partial ? '?' : String(listedCount))}
+      ${stat('Not live yet', partial ? '?' : String(missing.length), missing.length > 0 && !partial ? 'flag' : '')}
+      ${stat('Outside master', partial ? '?' : String(drift.length))}
       <span class="strip__grow"></span>
-      <input class="search" id="q" type="search" aria-label="Cari produk atau SKU" placeholder="Cari produk atau SKU...">
-      <a class="cta" href="?view=products&amp;new=1">${svg('plus')}<span>Tambah produk</span></a>
+      <input class="search" id="q" type="search" aria-label="Search product or SKU" placeholder="Search product or SKU...">
+      <a class="cta" href="?view=products&amp;new=1">${svg('plus')}<span>Add product</span></a>
     </div>`,
     body: `${syncBar}${groups}${removedNote(csrf)}${driftNote}
       <div class="foot">
         <span id="shown"></span>
-        <span>Klik kartu untuk melihat dan mengubah data di tiap kanal.</span>
+        <span>Click a card to view and edit the data on each channel.</span>
       </div>`,
     script: `
 (function () {
@@ -8116,7 +8118,7 @@ export function renderProducts({ catalog, ledger, plan, errors, range, shopeeSho
       }
       grp.hidden = !any;
     });
-    shown.textContent = n + ' produk';
+    shown.textContent = n + ' products';
   }
 
   search.addEventListener('input', function (e) {
@@ -8223,36 +8225,36 @@ function masterFields(product = null, { idPrefix = 'm', fresh = false } = {}) {
   const locked = Boolean(product?.sku) && !fresh;
   const parts = product?.components?.length ? product.components : [];
   const partRow = (part = { sku: '', qty: 1 }) => `<div class="pf__part" data-part>
-      <label class="visually-hidden" for="${idPrefix}-ps-${part.sku || 'new'}">Produk</label>
-      <select name="part_sku" id="${idPrefix}-ps-${part.sku || 'new'}"><option value="">Pilih produk…</option>${partOptions(part.sku, product?.sku)}</select>
-      <label class="visually-hidden" for="${idPrefix}-pq-${part.sku || 'new'}">Jumlah</label>
+      <label class="visually-hidden" for="${idPrefix}-ps-${part.sku || 'new'}">Product</label>
+      <select name="part_sku" id="${idPrefix}-ps-${part.sku || 'new'}"><option value="">Choose a product…</option>${partOptions(part.sku, product?.sku)}</select>
+      <label class="visually-hidden" for="${idPrefix}-pq-${part.sku || 'new'}">Quantity</label>
       <input name="part_qty" id="${idPrefix}-pq-${part.sku || 'new'}" type="number" min="1" max="99" step="1" value="${part.qty}" inputmode="numeric">
-      <button class="pf__x" type="button" data-part-remove aria-label="Hapus baris isi bundle">${svg('x')}</button>
+      <button class="pf__x" type="button" data-part-remove aria-label="Remove bundle content row">${svg('x')}</button>
     </div>`;
   return `<div class="pf__grid">
       <label class="pf__f"><span>SKU <i aria-hidden="true">*</i></span>
         <input name="sku" required pattern="[A-Za-z0-9][A-Za-z0-9+&amp;._\\-]{1,49}" maxlength="50" autocomplete="off" spellcheck="false"
-          value="${escape(product?.sku ?? '')}" ${locked ? 'readonly aria-readonly="true"' : 'autofocus'} class="mono" placeholder="mis. OMC-360-001">
-        <small>${locked ? 'SKU tidak bisa diubah: ini yang menyambungkan pesanan, stok dan faktur.' : 'Dipakai sebagai SKU penjual di semua kanal.'}</small></label>
-      <label class="pf__f"><span>Kategori <i aria-hidden="true">*</i></span>
+          value="${escape(product?.sku ?? '')}" ${locked ? 'readonly aria-readonly="true"' : 'autofocus'} class="mono" placeholder="e.g. OMC-360-001">
+        <small>${locked ? 'The SKU cannot be changed: it ties together orders, stock and invoices.' : 'Used as the seller SKU on all channels.'}</small></label>
+      <label class="pf__f"><span>Category <i aria-hidden="true">*</i></span>
         <select name="category" required data-category>${CATEGORY_OPTIONS(product?.category ?? 'capsules')}</select></label>
-      <label class="pf__f"><span>Nama produk <i aria-hidden="true">*</i></span>
-        <input name="name" required maxlength="120" value="${escape(product?.name ?? '')}" placeholder="mis. Moringa Capsules"></label>
-      <label class="pf__f"><span>Varian</span>
-        <input name="variant" maxlength="80" value="${escape(product?.variant ?? '')}" placeholder="mis. 360 caps"></label>
-      <label class="pf__f"><span>Keluarga</span>
-        <input name="family" list="${idPrefix}-families" maxlength="120" value="${escape(product?.family ?? '')}" placeholder="kosong = sama dengan nama">
+      <label class="pf__f"><span>Product name <i aria-hidden="true">*</i></span>
+        <input name="name" required maxlength="120" value="${escape(product?.name ?? '')}" placeholder="e.g. Moringa Capsules"></label>
+      <label class="pf__f"><span>Variant</span>
+        <input name="variant" maxlength="80" value="${escape(product?.variant ?? '')}" placeholder="e.g. 360 caps"></label>
+      <label class="pf__f"><span>Family</span>
+        <input name="family" list="${idPrefix}-families" maxlength="120" value="${escape(product?.family ?? '')}" placeholder="empty = same as the name">
         <datalist id="${idPrefix}-families">${familyList()}</datalist>
-        <small>Produk dengan keluarga sama dikelompokkan di daftar.</small></label>
-      <label class="pf__f"><span>Alias SKU</span>
+        <small>Products in the same family are grouped in the list.</small></label>
+      <label class="pf__f"><span>SKU aliases</span>
         <input name="aliases" maxlength="400" value="${escape((product?.aliases ?? []).join(', '))}" class="mono" placeholder="OMC360, 1731…">
-        <small>Ejaan lain untuk produk yang sama di kanal lain, pisahkan dengan koma.</small></label>
-      <div class="pf__f pf__f--wide"><span>Isi bundle</span>
+        <small>Other spellings for the same product on other channels, separated by commas.</small></label>
+      <div class="pf__f pf__f--wide"><span>Bundle contents</span>
         <div class="pf__parts" data-parts>${parts.map(partRow).join('')}</div>
         <template data-part-template>${partRow()}</template>
-        <button class="pf__add" type="button" data-part-add>${svg('plus')}<span>Tambah isi</span></button>
-        <small>Kosongkan untuk produk tunggal.</small></div>
-      <label class="pf__check"><input type="checkbox" name="gift" value="1" ${product?.gift ? 'checked' : ''}><span>Hadiah gratis, tidak dijual terpisah</span></label>
+        <button class="pf__add" type="button" data-part-add>${svg('plus')}<span>Add content</span></button>
+        <small>Leave empty for a single product.</small></div>
+      <label class="pf__check"><input type="checkbox" name="gift" value="1" ${product?.gift ? 'checked' : ''}><span>Free gift, not sold separately</span></label>
     </div>`;
 }
 
@@ -8260,17 +8262,17 @@ function masterFields(product = null, { idPrefix = 'm', fresh = false } = {}) {
 function masterEditor(product, csrf) {
   const hidden = `<input type="hidden" name="csrf" value="${escape(csrf)}">`;
   return `<p class="sec">Data master</p>
-    <form class="pf pf--inline" method="post" data-confirm="Simpan data master ${escape(product.sku)}?">
+    <form class="pf pf--inline" method="post" data-confirm="Save master data ${escape(product.sku)}?">
       ${hidden}
       <input type="hidden" name="action" value="product_master">
       <input type="hidden" name="back" value="?view=products&amp;sku=${encodeURIComponent(product.sku)}">
       ${masterFields(product, { idPrefix: 'me' })}
       <div class="pf__go">
-        <button class="pf__ghost" type="submit" form="pf-remove">${svg('trash')}<span>Hapus dari daftar</span></button>
-        <button class="pf__primary" type="submit">Simpan data master</button>
+        <button class="pf__ghost" type="submit" form="pf-remove">${svg('trash')}<span>Remove from list</span></button>
+        <button class="pf__primary" type="submit">Save master data</button>
       </div>
     </form>
-    <form id="pf-remove" method="post" hidden data-confirm="Hapus ${escape(product.sku)} dari daftar produk? Listing di marketplace tidak disentuh, pesanan lama tetap terbaca, dan produk bisa dikembalikan.">
+    <form id="pf-remove" method="post" hidden data-confirm="Remove ${escape(product.sku)} from the product list? Marketplace listings are not touched, old orders stay readable, and the product can be restored.">
       ${hidden}
       <input type="hidden" name="action" value="product_remove">
       <input type="hidden" name="sku" value="${escape(product.sku)}">
@@ -8283,11 +8285,11 @@ function removedNote(csrf) {
   const gone = allProducts().filter((p) => isRemoved(p.sku));
   if (gone.length === 0) return '';
   return `<details class="pf-gone">
-      <summary>${gone.length} produk dihapus dari daftar</summary>
+      <summary>${gone.length} products removed from the list</summary>
       <ul>${gone.map((p) => `<li><span>${escape(p.name)}${p.variant ? ` <span class="note">${escape(p.variant)}</span>` : ''} <span class="mono dim">${escape(p.sku)}</span></span>
         <form method="post"><input type="hidden" name="csrf" value="${escape(csrf)}"><input type="hidden" name="action" value="product_remove">
           <input type="hidden" name="sku" value="${escape(p.sku)}"><input type="hidden" name="removed" value="0">
-          <button class="pf__ghost" type="submit">${svg('check2')}<span>Kembalikan</span></button></form></li>`).join('')}</ul>
+          <button class="pf__ghost" type="submit">${svg('check2')}<span>Restore</span></button></form></li>`).join('')}</ul>
     </details>`;
 }
 
@@ -8332,72 +8334,72 @@ function productForm({ catalog, csrf, duplicateOf = null }) {
       <label class="pf__chhead"><input type="checkbox" name="channel" value="${key}" ${usable ? 'checked' : 'disabled'} data-ch-toggle>
         <span class="pf__chname">${label}</span></label>
       <p class="pf__chnote">${note}</p>
-      ${options ? `<label class="pf__f"><span>Salin kategori &amp; atribut dari</span>
+      ${options ? `<label class="pf__f"><span>Copy category &amp; attributes from</span>
         <select name="template_${key}" data-template ${src ? 'data-fixed' : ''}>${list.map((l) => `<option value="${escape(String(l.id))}" data-category="${escape(l.category)}" ${src && l.skus.includes(src.sku) ? 'selected' : ''}>${escape(String(l.title).slice(0, 90))}</option>`).join('')}</select></label>` : ''}
     </div>`;
   };
-  return `<a class="pf-back" href="${src ? `?view=products&amp;sku=${encodeURIComponent(src.sku)}` : '?view=products'}">${svg('chevL')}<span>${src ? escape(src.name) : 'Produk'}</span></a>
-  ${src ? `<p class="pf__dup">Duplikat dari <b>${escape(src.name)}${src.variant ? ` ${escape(src.variant)}` : ''}</b> <span class="mono dim">${escape(src.sku)}</span>. Isi SKU dan varian baru, sisanya sudah disalin.</p>` : ''}
+  return `<a class="pf-back" href="${src ? `?view=products&amp;sku=${encodeURIComponent(src.sku)}` : '?view=products'}">${svg('chevL')}<span>${src ? escape(src.name) : 'Products'}</span></a>
+  ${src ? `<p class="pf__dup">Duplicate of <b>${escape(src.name)}${src.variant ? ` ${escape(src.variant)}` : ''}</b> <span class="mono dim">${escape(src.sku)}</span>. Fill in a new SKU and variant; the rest is already copied.</p>` : ''}
   <form class="pf" method="post" enctype="multipart/form-data" novalidate data-pf
-        data-confirm="Buat produk baru di kanal terpilih?">
+        data-confirm="Create a new product on the selected channels?">
     <input type="hidden" name="csrf" value="${escape(csrf)}">
     <input type="hidden" name="action" value="product_create">
     <input type="hidden" name="back" value="?view=products&amp;new=1">
     <div class="pf__err" role="alert" aria-live="assertive" hidden data-pf-err></div>
 
     <section class="pf__step" aria-labelledby="pf-s1">
-      <header><span class="pf__n" aria-hidden="true">1</span><h2 id="pf-s1">Produk</h2><p>Cara dashboard mengenal produk ini: untuk stok, pesanan, faktur, dan label.</p></header>
+      <header><span class="pf__n" aria-hidden="true">1</span><h2 id="pf-s1">Product</h2><p>How the dashboard knows this product: for stock, orders, invoices and labels.</p></header>
       ${masterFields(seed, { idPrefix: 'pn', fresh: true })}
     </section>
 
     <section class="pf__step" aria-labelledby="pf-s2">
-      <header><span class="pf__n" aria-hidden="true">2</span><h2 id="pf-s2">Listing</h2><p>Yang dilihat pembeli. Sama untuk semua kanal yang dipilih.</p></header>
+      <header><span class="pf__n" aria-hidden="true">2</span><h2 id="pf-s2">Listing</h2><p>What buyers see. The same for all selected channels.</p></header>
       <div class="pf__grid">
-        <label class="pf__f pf__f--wide"><span>Judul listing <i aria-hidden="true">*</i></span>
+        <label class="pf__f pf__f--wide"><span>Listing title <i aria-hidden="true">*</i></span>
           <input name="title" required minlength="5" maxlength="255" data-listing placeholder="TREELOGY - Organic Moringa Capsules | Kapsul Daun Kelor Premium" value="${escape(srcL?.title ?? '')}">
           <small data-count="title">${(srcL?.title ?? '').length} / 255</small></label>
-        <label class="pf__f pf__f--wide"><span>Deskripsi <i aria-hidden="true">*</i></span>
-          <textarea name="description" required minlength="20" rows="8" data-listing placeholder="Manfaat, isi, cara pakai, penyimpanan, sertifikasi…">${escape(srcL?.description ?? '')}</textarea>
-          <small>Paragraf dipisah baris kosong.</small></label>
-        <label class="pf__f"><span>Harga (Rp) <i aria-hidden="true">*</i></span>
+        <label class="pf__f pf__f--wide"><span>Description <i aria-hidden="true">*</i></span>
+          <textarea name="description" required minlength="20" rows="8" data-listing placeholder="Benefits, contents, how to use, storage, certification…">${escape(srcL?.description ?? '')}</textarea>
+          <small>Separate paragraphs with a blank line.</small></label>
+        <label class="pf__f"><span>Price (Rp) <i aria-hidden="true">*</i></span>
           <input name="price" type="number" required min="100" step="1" inputmode="numeric" data-listing class="mono" placeholder="525000" value="${escape(String(srcEntry?.tiktok?.price ?? srcEntry?.shopee?.price ?? srcEntry?.shopify?.price ?? ''))}"></label>
-        <label class="pf__f"><span>Stok awal <i aria-hidden="true">*</i></span>
+        <label class="pf__f"><span>Initial stock <i aria-hidden="true">*</i></span>
           <input name="stock" type="number" required min="1" max="99999" step="1" inputmode="numeric" data-listing class="mono" value="150">
-          <small>Menjadi stok induk; semua kanal mengikutinya.</small></label>
-        <label class="pf__f"><span>Berat paket (gram) <i aria-hidden="true">*</i></span>
+          <small>Becomes the master stock; all channels follow it.</small></label>
+        <label class="pf__f"><span>Parcel weight (grams) <i aria-hidden="true">*</i></span>
           <input name="weightGram" type="number" required min="1" step="1" inputmode="numeric" data-listing class="mono" placeholder="600" value="${srcL?.weightGram ?? ''}"></label>
-        <div class="pf__f"><span>Dimensi paket (cm) <i aria-hidden="true">*</i></span>
+        <div class="pf__f"><span>Parcel dimensions (cm) <i aria-hidden="true">*</i></span>
           <div class="pf__dims">
-            <input name="dimL" type="number" min="1" step="1" inputmode="numeric" aria-label="Panjang (cm)" placeholder="P" data-dim class="mono" value="${srcL?.dims?.l ?? ''}">
-            <input name="dimW" type="number" min="1" step="1" inputmode="numeric" aria-label="Lebar (cm)" placeholder="L" data-dim class="mono" value="${srcL?.dims?.w ?? ''}">
-            <input name="dimH" type="number" min="1" step="1" inputmode="numeric" aria-label="Tinggi (cm)" placeholder="T" data-dim class="mono" value="${srcL?.dims?.h ?? ''}">
+            <input name="dimL" type="number" min="1" step="1" inputmode="numeric" aria-label="Length (cm)" placeholder="L" data-dim class="mono" value="${srcL?.dims?.l ?? ''}">
+            <input name="dimW" type="number" min="1" step="1" inputmode="numeric" aria-label="Width (cm)" placeholder="W" data-dim class="mono" value="${srcL?.dims?.w ?? ''}">
+            <input name="dimH" type="number" min="1" step="1" inputmode="numeric" aria-label="Height (cm)" placeholder="H" data-dim class="mono" value="${srcL?.dims?.h ?? ''}">
           </div>
-          <small>Wajib untuk Tokopedia/TikTok dan Shopee.</small></div>
-        <div class="pf__f pf__f--wide"><span>Foto <i aria-hidden="true">*</i></span>
+          <small>Required for Tokopedia/TikTok and Shopee.</small></div>
+        <div class="pf__f pf__f--wide"><span>Photos <i aria-hidden="true">*</i></span>
           <label class="pf__drop" data-drop>
             <input name="images" type="file" accept="image/jpeg,image/png" multiple data-images>
-            ${svg('image')}<b>Pilih atau tarik foto ke sini</b><small>1-9 foto JPG/PNG, maksimal 10 MB per foto. Foto pertama jadi foto utama.</small>
+            ${svg('image')}<b>Choose or drag photos here</b><small>1-9 JPG/PNG photos, up to 10 MB each. The first photo is the main one.</small>
           </label>
           <div class="pf__thumbs" data-thumbs aria-live="polite"></div>
           ${srcL?.images?.length ? `<label class="pf__check pf__reuse"><input type="checkbox" name="photos_from" value="${escape(src.sku)}" checked data-reuse>
-            <span>Pakai ${Math.min(9, srcL.images.length)} foto ${escape(src.name)} bila tidak ada foto baru</span></label>
-            <div class="pe__pics">${srcL.images.slice(0, 9).map((u, i) => `<figure><img src="${escape(u)}" alt="" width="84" height="84" loading="lazy">${i === 0 ? '<figcaption>Utama</figcaption>' : ''}</figure>`).join('')}</div>` : ''}</div>
+            <span>Use the ${Math.min(9, srcL.images.length)} photos of ${escape(src.name)} if there are no new photos</span></label>
+            <div class="pe__pics">${srcL.images.slice(0, 9).map((u, i) => `<figure><img src="${escape(u)}" alt="" width="84" height="84" loading="lazy">${i === 0 ? '<figcaption>Main</figcaption>' : ''}</figure>`).join('')}</div>` : ''}</div>
       </div>
     </section>
 
     <section class="pf__step" aria-labelledby="pf-s3">
-      <header><span class="pf__n" aria-hidden="true">3</span><h2 id="pf-s3">Kanal</h2><p>Hapus centang kanal yang tidak dipakai. Tanpa kanal, produk hanya masuk ke master. Produk Shopify dibuat langsung di Shopify; begitu SKU-nya sama, dashboard menyambungkannya sendiri.</p></header>
+      <header><span class="pf__n" aria-hidden="true">3</span><h2 id="pf-s3">Channels</h2><p>Untick the channels you do not use. With no channel, the product only goes into the master. Shopify products are created directly in Shopify; once the SKU matches, the dashboard links it by itself.</p></header>
       <div class="pf__chs">
-        ${channelCard('tiktok', 'Tokopedia + TikTok', 'Tayang di Tokopedia dan TikTok Shop sekaligus. Sertifikat BPOM ikut disalin dari listing contoh.', listings('tiktok'))}
-        ${channelCard('shopee', 'Shopee', 'Jasa kirim, brand, dan atribut wajib ikut disalin dari listing contoh.', listings('shopee'))}
+        ${channelCard('tiktok', 'Tokopedia + TikTok', 'Goes live on Tokopedia and TikTok Shop at once. The BPOM certificate is copied from the sample listing.', listings('tiktok'))}
+        ${channelCard('shopee', 'Shopee', 'Shipping service, brand and required attributes are copied from the sample listing.', listings('shopee'))}
       </div>
-      <fieldset class="pf__mode"><legend>Setelah dibuat</legend>
-        <label><input type="radio" name="mode" value="live" checked><span><b>Tayangkan sekarang</b><small>Langsung bisa dibeli (TikTok tetap melewati review).</small></span></label>
-        <label><input type="radio" name="mode" value="draft"><span><b>Simpan sebagai draft</b><small>Tidak terlihat pembeli: draft di TikTok, nonaktif di Shopee.</small></span></label>
+      <fieldset class="pf__mode"><legend>After creating</legend>
+        <label><input type="radio" name="mode" value="live" checked><span><b>Publish now</b><small>Can be bought right away (TikTok still goes through review).</small></span></label>
+        <label><input type="radio" name="mode" value="draft"><span><b>Save as draft</b><small>Not visible to buyers: draft on TikTok, inactive on Shopee.</small></span></label>
       </fieldset>
     </section>
 
-    <div class="pf__bar"><a class="pf__ghost" href="?view=products">Batal</a><button class="pf__primary" type="submit" data-pf-go>Buat produk</button></div>
+    <div class="pf__bar"><a class="pf__ghost" href="?view=products">Cancel</a><button class="pf__primary" type="submit" data-pf-go>Create product</button></div>
   </form>`;
 }
 
@@ -8456,7 +8458,7 @@ const PF_STYLE = `
 .pf__thumbs figure{position:relative; margin:0; width:84px}
 .pf__thumbs img{width:84px; height:84px; object-fit:cover; border-radius:10px; border:1px solid var(--line); display:block}
 .pf__thumbs figcaption{font-size:.66rem; color:var(--dim); margin-top:.2rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.pf__thumbs figure:first-child::after{content:'Utama'; position:absolute; top:6px; left:6px; font-size:.6rem; font-weight:600; letter-spacing:.04em;
+.pf__thumbs figure:first-child::after{content:'Main'; position:absolute; top:6px; left:6px; font-size:.6rem; font-weight:600; letter-spacing:.04em;
   padding:.1rem .35rem; border-radius:5px; background:var(--brand); color:#fff}
 .pf__chs{display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:.8rem}
 .pf__ch{display:flex; flex-direction:column; gap:.6rem; padding:.95rem 1rem; border:1px solid var(--line); border-radius:var(--radius-s); background:var(--panel-2);
@@ -8631,15 +8633,15 @@ const PF_SCRIPT = `
       wrap.appendChild(chips);
     } else if (a.values.length) {
       var sel = el('select', { name: 'attr:' + a.id });
-      sel.appendChild(el('option', { value: '', text: a.required ? 'Pilih…' : '— tidak diisi —' }));
+      sel.appendChild(el('option', { value: '', text: a.required ? 'Choose…' : '— not filled —' }));
       a.values.forEach(function (v) { var o = el('option', { value: v.id, text: v.name }); if (ids.indexOf(v.id) >= 0) o.selected = true; sel.appendChild(o); });
       wrap.appendChild(sel);
     }
     if (!a.values.length || a.custom) {
-      var text = el('input', { type: 'text', name: 'attrtext:' + a.id, maxlength: '200', placeholder: a.values.length ? 'atau ketik sendiri' : (a.numeric ? 'angka' : 'isi') });
+      var text = el('input', { type: 'text', name: 'attrtext:' + a.id, maxlength: '200', placeholder: a.values.length ? 'or type your own' : (a.numeric ? 'number' : 'value') });
       if (pre.text) text.value = pre.text;
       if (a.units && a.units.length) {
-        var unit = el('select', { name: 'attrunit:' + a.id, 'aria-label': 'Satuan ' + a.name });
+        var unit = el('select', { name: 'attrunit:' + a.id, 'aria-label': 'Unit ' + a.name });
         a.units.forEach(function (u) { var o = el('option', { value: u, text: u }); if (u === pre.unit) o.selected = true; unit.appendChild(o); });
         wrap.appendChild(el('span', { 'class': 'ct__pair' }, [text, unit]));
       } else wrap.appendChild(text);
@@ -8658,40 +8660,40 @@ const PF_SCRIPT = `
     function say(text, bad) { attrs.innerHTML = ''; attrs.appendChild(el('p', { 'class': 'ct__msg' + (bad ? ' is-bad' : ''), text: text })); }
     function loadAttrs() {
       if (!cat.value) { attrs.innerHTML = ''; return; }
-      say('Memuat atribut kategori…');
+      say('Loading category attributes…');
       fetch(base + 'attributes&channel=' + channel + '&category=' + encodeURIComponent(cat.value) + '&template=' + encodeURIComponent(template ? template.value : ''), { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
-          if (d.error) return say('Atribut tidak terbaca: ' + d.error, true);
+          if (d.error) return say('Attributes could not be read: ' + d.error, true);
           attrs.innerHTML = '';
           var need = d.attributes.filter(function (a) { return a.required; });
           var rest = d.attributes.filter(function (a) { return !a.required; });
-          if (need.length) { attrs.appendChild(el('p', { 'class': 'ct__ah', text: 'Atribut wajib' })); need.forEach(function (a) { attrs.appendChild(field(a, d.prefill[a.id])); }); }
+          if (need.length) { attrs.appendChild(el('p', { 'class': 'ct__ah', text: 'Required attributes' })); need.forEach(function (a) { attrs.appendChild(field(a, d.prefill[a.id])); }); }
           if (rest.length) {
             var filled = rest.filter(function (a) { return d.prefill[a.id]; }).length;
-            var more = el('details', { 'class': 'ct__opt' }, [el('summary', { text: 'Atribut lainnya (opsional) · ' + rest.length + (filled ? ', ' + filled + ' sudah terisi' : '') })]);
+            var more = el('details', { 'class': 'ct__opt' }, [el('summary', { text: 'More attributes (optional) · ' + rest.length + (filled ? ', ' + filled + ' filled' : '') })]);
             rest.forEach(function (a) { more.appendChild(field(a, d.prefill[a.id])); });
             attrs.appendChild(more);
           }
-          if (!need.length && !rest.length) say('Kategori ini tidak meminta atribut.');
+          if (!need.length && !rest.length) say('This category asks for no attributes.');
         })
-        .catch(function () { say('Atribut tidak terbaca, coba pilih kategori lagi.', true); });
+        .catch(function () { say('Attributes could not be read, try choosing the category again.', true); });
     }
     function loadCats() {
       again.classList.add('is-busy');
-      cat.innerHTML = ''; cat.appendChild(el('option', { value: '', text: 'Memuat saran kategori…' }));
+      cat.innerHTML = ''; cat.appendChild(el('option', { value: '', text: 'Loading category suggestions…' }));
       fetch(base + 'categories&channel=' + channel + '&title=' + encodeURIComponent(title ? title.value : ''), { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           cat.innerHTML = '';
           if (d.error || !d.categories.length) {
-            cat.appendChild(el('option', { value: '', text: d.error ? 'Saran tidak terbaca' : 'Tidak ada saran untuk judul ini' }));
-            return say(d.error ? 'Saran kategori tidak terbaca: ' + d.error : 'Ubah judul agar lebih jelas, lalu tekan tombol cari lagi.', true);
+            cat.appendChild(el('option', { value: '', text: d.error ? 'Suggestions could not be read' : 'No suggestions for this title' }));
+            return say(d.error ? 'Category suggestions could not be read: ' + d.error : 'Make the title clearer, then press the search button again.', true);
           }
           d.categories.forEach(function (c, i) { cat.appendChild(el('option', { value: c.id, text: (i === 0 ? '★ ' : '') + c.path })); });
           loadAttrs();
         })
-        .catch(function () { say('Saran kategori tidak terbaca, tekan tombol cari lagi.', true); })
+        .catch(function () { say('Category suggestions could not be read, press the search button again.', true); })
         .then(function () { again.classList.remove('is-busy'); });
     }
     cat.addEventListener('change', function () { chosen = true; loadAttrs(); });
@@ -8726,7 +8728,7 @@ const PF_SCRIPT = `
       var label = input.closest('.ct__up'), text = label.querySelector('span');
       var n = input.files.length;
       label.classList.toggle('has-files', n > 0);
-      text.textContent = n ? n + ' foto dipilih - menggantikan foto di atas' : 'Ganti dengan foto lain (JPG/PNG, maks. 9)';
+      text.textContent = n ? n + ' photos chosen - replaces the photos above' : 'Replace with other photos (JPG/PNG, max. 9)';
     });
   });
 })();
@@ -8794,7 +8796,7 @@ const PF_SCRIPT = `
         if (!initial.has(el) || initial.get(el) !== v) n += 1;
       });
       initial.forEach(function (_, el) { if (!el.isConnected) n += 1; });
-      counter.innerHTML = n ? '<b>' + n + '</b> perubahan' : 'Belum ada perubahan';
+      counter.innerHTML = n ? '<b>' + n + '</b> changes' : 'No changes yet';
       go.disabled = n === 0;
     };
     pe.addEventListener('input', recount);
@@ -8841,22 +8843,22 @@ const PF_SCRIPT = `
   function check(field) {
     var listingNeeded = channels().length > 0;
     var v = (field.value || '').trim();
-    if (field.name === 'sku') return say(field, /^[A-Za-z0-9][A-Za-z0-9+&._-]{1,49}$/.test(v) ? '' : 'SKU 2-50 karakter: huruf, angka, - _ . + &');
-    if (field.name === 'name') return say(field, v ? '' : 'Nama produk wajib diisi');
+    if (field.name === 'sku') return say(field, /^[A-Za-z0-9][A-Za-z0-9+&._-]{1,49}$/.test(v) ? '' : 'SKU 2-50 characters: letters, digits, - _ . + &');
+    if (field.name === 'name') return say(field, v ? '' : 'Product name is required');
     if (!listingNeeded) return say(field, '');
-    if (field.name === 'title') return say(field, v.length >= 5 ? '' : 'Judul minimal 5 karakter');
-    if (field.name === 'description') return say(field, v.length >= 20 ? '' : 'Deskripsi minimal 20 karakter');
-    if (field.name === 'price') return say(field, Number(v) >= 100 ? '' : 'Harga minimal Rp100');
-    if (field.name === 'stock') return say(field, Number(v) >= 1 && Number(v) <= 99999 ? '' : 'Stok awal 1-99.999');
-    if (field.name === 'weightGram') return say(field, Number(v) >= 1 ? '' : 'Berat wajib diisi');
+    if (field.name === 'title') return say(field, v.length >= 5 ? '' : 'Title needs at least 5 characters');
+    if (field.name === 'description') return say(field, v.length >= 20 ? '' : 'Description needs at least 20 characters');
+    if (field.name === 'price') return say(field, Number(v) >= 100 ? '' : 'Price must be at least Rp100');
+    if (field.name === 'stock') return say(field, Number(v) >= 1 && Number(v) <= 99999 ? '' : 'Initial stock 1-99,999');
+    if (field.name === 'weightGram') return say(field, Number(v) >= 1 ? '' : 'Weight is required');
     if (field.hasAttribute('data-dim')) {
       var marketplace = channels().some(function (c) { return c !== 'shopify'; });
-      return say(field, !marketplace || Number(v) >= 1 ? '' : 'Wajib');
+      return say(field, !marketplace || Number(v) >= 1 ? '' : 'Required');
     }
     if (field === images) {
       var reuse = form.querySelector('[data-reuse]');
       if (reuse && reuse.checked && images.files.length === 0) return say(images, '');
-      return say(images, images.files.length >= 1 && images.files.length <= 9 ? '' : 'Pilih 1-9 foto');
+      return say(images, images.files.length >= 1 && images.files.length <= 9 ? '' : 'Choose 1-9 photos');
     }
     return true;
   }
@@ -8870,7 +8872,7 @@ const PF_SCRIPT = `
       e.preventDefault();
       e.stopImmediatePropagation();
       err.hidden = false;
-      err.textContent = bad.length + ' kolom perlu diperbaiki sebelum produk dibuat.';
+      err.textContent = bad.length + ' fields need fixing before the product is created.';
       bad[0].focus();
       return;
     }
@@ -8903,12 +8905,12 @@ function productDetail({ product, live, ledger, stockOf, csrf, plan, picture = n
         ${hidden}${back}
         <input type="hidden" name="action" value="${action}"><input type="hidden" name="sku" value="${escape(product.sku)}">
         <input type="hidden" name="channel" value="${key}"><input type="hidden" name="active" value="${active ? '1' : '0'}">
-        <button class="ct__btn ${cls}" type="submit">${svg(active ? 'check2' : 'ban')}<span>${active ? 'Aktifkan' : 'Nonaktifkan'}</span></button>
+        <button class="ct__btn ${cls}" type="submit">${svg(active ? 'check2' : 'ban')}<span>${active ? 'Activate' : 'Deactivate'}</span></button>
       </form>`;
     const list = templates[key] ?? [];
     const publish = key === 'shopify' || list.length
-      ? `<details class="ct__pub"><summary class="ct__btn ct__btn--go">${svg('plus')}<span>Publikasikan</span></summary>
-          <form method="post" class="ct__pubf" enctype="multipart/form-data" data-confirm="Publikasikan ${escape(product.sku)} ke ${escape(label)} dengan judul, harga dan isi di form ini?">
+      ? `<details class="ct__pub"><summary class="ct__btn ct__btn--go">${svg('plus')}<span>Publish</span></summary>
+          <form method="post" class="ct__pubf" enctype="multipart/form-data" data-confirm="Publish ${escape(product.sku)} to ${escape(label)} with the title, price and contents in this form?">
             ${hidden}${back}
             <input type="hidden" name="action" value="product_publish"><input type="hidden" name="sku" value="${escape(product.sku)}">
             <input type="hidden" name="channel" value="${key}">
@@ -8921,16 +8923,16 @@ function productDetail({ product, live, ledger, stockOf, csrf, plan, picture = n
               const usable = list.filter((l) => !gift(l)).length ? list.filter((l) => !gift(l)) : list;
               const pick = usable.find((l) => l.category === product.category) ?? usable[0];
               return `<div class="ct__cat" data-cat-box data-channel="${key}">
-                <label class="ct__f"><span>Kategori <em>disarankan ${escape(label)} dari judul di atas</em></span>
-                  <span class="ct__catrow"><select name="category" data-cat required aria-label="Kategori ${escape(label)}"><option value="">Memuat saran kategori…</option></select>
-                  <button type="button" class="ct__again" data-cat-again title="Cari saran lagi dari judul sekarang" aria-label="Cari saran kategori lagi">${svg('refresh')}</button></span></label>
+                <label class="ct__f"><span>Category <em>suggested by ${escape(label)} from the title above</em></span>
+                  <span class="ct__catrow"><select name="category" data-cat required aria-label="Category ${escape(label)}"><option value="">Loading category suggestions…</option></select>
+                  <button type="button" class="ct__again" data-cat-again title="Search for suggestions again from the current title" aria-label="Search for category suggestions again">${svg('refresh')}</button></span></label>
                 <div class="ct__attrs" data-attrs aria-live="polite"></div>
                 ${/* Couriers, the warehouse and certificates are the shop's, not the product's:
                    any live listing lends them alike, so the choice is not asked. One of the
                    same category is taken when there is one, so a certificate it holds can
                    carry over; otherwise the first that is not a gift. */''}
                 <input type="hidden" name="template" value="${escape(String(pick?.id ?? ''))}" data-template>
-                <p class="ct__msg">Jasa kirim &amp; gudang mengikuti listing ${escape(label)} yang sudah ada.</p>
+                <p class="ct__msg">Shipping service &amp; warehouse follow the existing ${escape(label)} listing.</p>
               </div>`;
             })()}
             ${(() => {
@@ -8942,36 +8944,36 @@ function productDetail({ product, live, ledger, stockOf, csrf, plan, picture = n
               const titleMax = 255;
               const field = (name, ph, val, label) => `<label class="ct__f ct__f--s"><span>${label}</span><input name="${name}" type="number" min="1" step="1" inputmode="numeric" required placeholder="${ph}" value="${escape(val ?? '')}" class="mono"></label>`;
               return `<div class="ct__fields">
-                <label class="ct__f"><span>Judul <em data-count-for="t-${key}">${String(L0.title ?? '').length}/${titleMax}</em></span>
+                <label class="ct__f"><span>Title <em data-count-for="t-${key}">${String(L0.title ?? '').length}/${titleMax}</em></span>
                   <input id="t-${key}" name="title" required minlength="3" maxlength="${titleMax}" value="${escape(String(L0.title ?? '').slice(0, titleMax))}" data-count></label>
-                <label class="ct__f"><span>Deskripsi</span>
+                <label class="ct__f"><span>Description</span>
                   <textarea name="description" rows="6" required minlength="20" maxlength="10000">${escape(L0.description ?? '')}</textarea></label>
-                <label class="ct__f"><span>Harga</span>
+                <label class="ct__f"><span>Price</span>
                   <span class="ct__rp"><b>Rp</b><input name="price" type="text" inputmode="numeric" required pattern="[0-9.]{3,12}" value="${escape(srcRow?.price ? Number(srcRow.price).toLocaleString('id-ID') : '')}" class="mono" data-rupiah></span></label>
                 <div class="ct__row">
-                  ${field('weightGram', 'gram', L0.weightGram, 'Berat (g)')}
-                  ${key === 'shopify' ? '' : ['dimL:P:l', 'dimW:L:w', 'dimH:T:h'].map((d) => { const [n, ph, k] = d.split(':'); return field(n, `${ph} cm`, L0.dims?.[k], `${ph === 'P' ? 'Panjang' : ph === 'L' ? 'Lebar' : 'Tinggi'} (cm)`); }).join('')}
+                  ${field('weightGram', 'gram', L0.weightGram, 'Weight (g)')}
+                  ${key === 'shopify' ? '' : ['dimL:L:l', 'dimW:W:w', 'dimH:H:h'].map((d) => { const [n, ph, k] = d.split(':'); return field(n, `${ph} cm`, L0.dims?.[k], `${ph === 'L' ? 'Length' : ph === 'W' ? 'Width' : 'Height'} (cm)`); }).join('')}
                 </div>
-                <div class="ct__f"><span>Foto</span>
+                <div class="ct__f"><span>Photos</span>
                   ${(L0.images ?? []).length ? `<div class="ct__pics">${(L0.images ?? []).slice(0, 9).map((u) => `<img src="${escape(u)}" alt="" loading="lazy" width="52" height="52">`).join('')}</div>` : ''}
-                  <label class="ct__up">${svg('image')}<span>Ganti dengan foto lain (JPG/PNG, maks. 9)</span><input type="file" name="images" accept="image/jpeg,image/png" multiple></label>
-                  <small>Tanpa memilih file, foto di atas yang dipakai.</small>
+                  <label class="ct__up">${svg('image')}<span>Replace with other photos (JPG/PNG, max. 9)</span><input type="file" name="images" accept="image/jpeg,image/png" multiple></label>
+                  <small>If you choose no file, the photos above are used.</small>
                 </div>
-                <p class="ct__stock">Stok mengikuti stok induk: <b class="mono">${escape(String(ledgerRow?.qty ?? row?.qty ?? '-'))}</b></p>
+                <p class="ct__stock">Stock follows the master stock: <b class="mono">${escape(String(ledgerRow?.qty ?? row?.qty ?? '-'))}</b></p>
               </div>`;
             })()}
-            <label class="ct__mode"><input type="checkbox" name="mode" value="draft"><span>Simpan sebagai draft dulu</span></label>
-            <button class="pf__primary" type="submit">Publikasikan</button>
-            <small>Isian di atas diambil dari listing yang sedang tayang - ubah seperlunya sebelum dipublikasikan.</small>
+            <label class="ct__mode"><input type="checkbox" name="mode" value="draft"><span>Save as draft first</span></label>
+            <button class="pf__primary" type="submit">Publish</button>
+            <small>The fields above are taken from the live listing - edit as needed before publishing.</small>
           </form></details>`
-      : '<span class="ct__note">Belum ada listing contoh di kanal ini.</span>';
+      : '<span class="ct__note">No sample listing on this channel yet.</span>';
     return `<div class="ct ct--${st}">
       <div class="ct__top"><span class="ct__dot" aria-hidden="true"></span><b>${label}</b>
-        <span class="ct__st">${st === 'live' ? 'Tayang' : st === 'off' ? (switchedOff(key).some((r) => r.status === 'DRAFT') ? 'Draft' : key === 'shopee' ? 'Draft / nonaktif' : 'Nonaktif') : 'Belum ada'}</span></div>
+        <span class="ct__st">${st === 'live' ? 'Live' : st === 'off' ? (switchedOff(key).some((r) => r.status === 'DRAFT') ? 'Draft' : key === 'shopee' ? 'Draft / inactive' : 'Inactive') : 'None yet'}</span></div>
       ${(() => {
         // A listing not yet live shows what it holds, so a draft is recognisable as one.
         const shown = row ?? (st === 'off' ? switchedOff(key)[0] : null);
-        return shown ? `<dl class="ct__kv"><div><dt>Stok</dt><dd class="mono">${shown.qty}${shown.reserved > 0 ? `<small class="ct__held" title="Disisihkan promo Shopee (mis. live / flash sale): tetap stok kita, tapi hanya terjual lewat promo itu">${shown.reserved} dikunci promo</small>` : ''}</dd></div><div><dt>Harga</dt><dd class="mono">${escape(rupiah(shown.price ?? 0))}</dd></div></dl>
+        return shown ? `<dl class="ct__kv"><div><dt>Stock</dt><dd class="mono">${shown.qty}${shown.reserved > 0 ? `<small class="ct__held" title="Set aside by a Shopee promo (e.g. live / flash sale): still our stock, but only sold through that promo">${shown.reserved} locked by promo</small>` : ''}</dd></div><div><dt>Price</dt><dd class="mono">${escape(rupiah(shown.price ?? 0))}</dd></div></dl>
         <p class="ct__title" title="${escape(shown.title ?? '')}">${escape(shown.title ?? '')}</p>` : '';
       })()}
       <div class="ct__acts">${key === 'shopify'
@@ -8979,12 +8981,12 @@ function productDetail({ product, live, ledger, stockOf, csrf, plan, picture = n
           const gid = row?.productId ?? switchedOff('shopify')[0]?.productId ?? '';
           const id = String(gid).split('/').pop();
           return id && shopifyAdmin
-            ? `<a class="ct__btn" href="${escape(shopifyAdmin + id)}" target="_blank" rel="noopener">${svg('ext')}<span>Kelola di Shopify</span></a>`
-            : '<span class="ct__note">Dikelola langsung di Shopify.</span>';
+            ? `<a class="ct__btn" href="${escape(shopifyAdmin + id)}" target="_blank" rel="noopener">${svg('ext')}<span>Manage in Shopify</span></a>`
+            : '<span class="ct__note">Managed directly in Shopify.</span>';
         })()
         : st === 'live'
-          ? ask('listing_active', false, `Nonaktifkan ${product.sku} di ${label}? Listing disembunyikan dari pembeli dan bisa diaktifkan lagi.`)
-          : st === 'off' ? `${ask('listing_active', true, `Tayangkan ${product.sku} di ${label}? Listing langsung terlihat oleh pembeli.`, 'ct__btn--go').replace('<span>Aktifkan</span>', '<span>Tayangkan</span>')}<a class="ct__btn" href="#konten">${svg('pencil')}<span>Ubah isi</span></a>` : publish}</div>
+          ? ask('listing_active', false, `Deactivate ${product.sku} on ${label}? The listing is hidden from buyers and can be reactivated.`)
+          : st === 'off' ? `${ask('listing_active', true, `Put ${product.sku} live on ${label}? The listing is immediately visible to buyers.`, 'ct__btn--go').replace('<span>Activate</span>', '<span>Go live</span>')}<a class="ct__btn" href="#konten">${svg('pencil')}<span>Edit content</span></a>` : publish}</div>
     </div>`;
   };
 
@@ -8992,7 +8994,7 @@ function productDetail({ product, live, ledger, stockOf, csrf, plan, picture = n
   // What the bundle is made of, beside its picture. Display figures only, nothing judged.
   const composition = bundle
     ? `<section class="bx" aria-labelledby="bx-h">
-        <header class="bx__head"><h2 class="bx__h" id="bx-h">Isi bundle</h2><span class="bx__make">${bundle.parts.length} produk</span></header>
+        <header class="bx__head"><h2 class="bx__h" id="bx-h">Bundle contents</h2><span class="bx__make">${bundle.parts.length} products</span></header>
         <ul class="bx__list">${bundle.parts.map((part) => {
           const component = findProduct(part.sku);
           const pic = images[part.sku];
@@ -9001,7 +9003,7 @@ function productDetail({ product, live, ledger, stockOf, csrf, plan, picture = n
             <span class="bx__id"><span class="bx__name">${escape(component?.name ?? part.sku)}${component?.variant ? ` <span class="bx__var">${escape(component.variant)}</span>` : ''}</span>
               <span class="bx__sku mono">${escape(part.sku)}</span></span>
             <span class="bx__qty mono" aria-label="${part.qty} per bundle">&times;${part.qty}</span>
-            <span class="bx__stock"><b class="mono">${part.available ?? '&mdash;'}</b><span>stok</span></span>
+            <span class="bx__stock"><b class="mono">${part.available ?? '&mdash;'}</b><span>stock</span></span>
           </a></li>`;
         }).join('')}</ul>
       </section>`
@@ -9025,55 +9027,55 @@ function productDetail({ product, live, ledger, stockOf, csrf, plan, picture = n
    * from there to every channel, the price and listing content to the channels ticked.
    */
   const editor = `<form class="pf pe" method="post" enctype="multipart/form-data" data-pe
-      data-confirm="Simpan perubahan ${escape(product.sku)} dan sinkronkan ke kanal terpilih?">
+      data-confirm="Save changes to ${escape(product.sku)} and sync to the selected channels?">
     ${hidden}${back}
     <input type="hidden" name="action" value="product_save">
     <input type="hidden" name="before" value="${escape(JSON.stringify(before))}">
 
-    <section class="pf__step"><header><span class="pf__n" aria-hidden="true">1</span><h2>Informasi produk</h2>
-      <p>Cara dashboard mengenal produk ini. Hanya tersimpan di dashboard, tidak dikirim ke kanal.</p></header>
+    <section class="pf__step"><header><span class="pf__n" aria-hidden="true">1</span><h2>Product information</h2>
+      <p>How the dashboard knows this product. Stored only in the dashboard, not sent to the channels.</p></header>
       ${masterFields(product, { idPrefix: 'pe' })}</section>
 
-    ${liveOn.length ? `<section class="pf__step" id="konten"><header><span class="pf__n" aria-hidden="true">2</span><h2>Konten listing</h2>
-      <p>${L ? `Diisi dari ${escape(LABELS[listing.source])}.` : listing?.error ? `Isi listing tidak terbaca (${escape(listing.error)}).` : ''} Yang diubah dikirim ke kanal yang dicentang di bawah.${L?.variants > 1 ? ` Berlaku untuk seluruh listing (${L.variants} varian).` : ''}</p></header>
+    ${liveOn.length ? `<section class="pf__step" id="konten"><header><span class="pf__n" aria-hidden="true">2</span><h2>Listing content</h2>
+      <p>${L ? `Filled from ${escape(LABELS[listing.source])}.` : listing?.error ? `The listing content could not be read (${escape(listing.error)}).` : ''} Changes are sent to the ticked channels below.${L?.variants > 1 ? ` Applies to the whole listing (${L.variants} variants).` : ''}</p></header>
       <div class="pf__grid">
-        ${field('Judul listing', `<input name="title" maxlength="255" value="${escape(L?.title ?? '')}" autocomplete="off">`, { wide: true })}
-        ${field('Deskripsi', `<textarea name="description" rows="9">${escape(L?.description ?? '')}</textarea>`, { wide: true })}
-        <div class="pf__f pf__f--wide"><span>Foto</span>
-          ${L?.images?.length ? `<div class="pe__pics">${L.images.slice(0, 9).map((u, i) => `<figure><img src="${escape(u)}" alt="" width="84" height="84" loading="lazy">${i === 0 ? '<figcaption>Utama</figcaption>' : ''}</figure>`).join('')}</div>` : ''}
+        ${field('Listing title', `<input name="title" maxlength="255" value="${escape(L?.title ?? '')}" autocomplete="off">`, { wide: true })}
+        ${field('Description', `<textarea name="description" rows="9">${escape(L?.description ?? '')}</textarea>`, { wide: true })}
+        <div class="pf__f pf__f--wide"><span>Photos</span>
+          ${L?.images?.length ? `<div class="pe__pics">${L.images.slice(0, 9).map((u, i) => `<figure><img src="${escape(u)}" alt="" width="84" height="84" loading="lazy">${i === 0 ? '<figcaption>Main</figcaption>' : ''}</figure>`).join('')}</div>` : ''}
           <label class="pf__drop pf__drop--s" data-drop><input name="images" type="file" accept="image/jpeg,image/png" multiple data-images>
-            ${svg('image')}<b>Ganti foto</b><small>Foto baru mengganti semua foto di kanal terpilih. 1-9 JPG/PNG, 10 MB per foto.</small></label>
+            ${svg('image')}<b>Replace photos</b><small>New photos replace all photos on the selected channels. 1-9 JPG/PNG, 10 MB each.</small></label>
           <div class="pf__thumbs" data-thumbs aria-live="polite"></div></div>
       </div></section>` : ''}
 
-    <section class="pf__step"><header><span class="pf__n" aria-hidden="true">${liveOn.length ? 3 : 2}</span><h2>Harga, stok &amp; pengiriman</h2>
-      <p>Stok induk diikuti semua kanal otomatis, Shopify termasuk. Harga dikirim ke kanal yang dicentang; harga Shopify diubah di Shopify.</p></header>
+    <section class="pf__step"><header><span class="pf__n" aria-hidden="true">${liveOn.length ? 3 : 2}</span><h2>Price, stock &amp; shipping</h2>
+      <p>All channels follow the master stock automatically, Shopify included. The price is sent to the ticked channels; Shopify prices are edited in Shopify.</p></header>
       <div class="pf__grid">
-        ${liveOn.length ? field('Harga (Rp)', `<input name="price" type="number" min="100" step="1" inputmode="numeric" class="mono" value="${escape(String(price))}">`) : ''}
-        ${field('Stok induk', `<input name="qty" type="number" min="0" step="1" inputmode="numeric" class="mono" value="${ledgerRow?.qty ?? ''}" placeholder="&mdash;">`, { hint: 'Di bawah 100, otomatis ditambah 100.' })}
-        ${liveOn.length ? field('Berat paket (gram)', `<input name="weightGram" type="number" min="1" step="1" inputmode="numeric" class="mono" value="${L?.weightGram ?? ''}">`) : ''}
-        ${liveOn.length ? `<div class="pf__f"><span>Dimensi paket (cm)</span><div class="pf__dims">
-            <input name="dimL" type="number" min="1" step="1" inputmode="numeric" aria-label="Panjang (cm)" placeholder="P" class="mono" value="${L?.dims?.l ?? ''}">
-            <input name="dimW" type="number" min="1" step="1" inputmode="numeric" aria-label="Lebar (cm)" placeholder="L" class="mono" value="${L?.dims?.w ?? ''}">
-            <input name="dimH" type="number" min="1" step="1" inputmode="numeric" aria-label="Tinggi (cm)" placeholder="T" class="mono" value="${L?.dims?.h ?? ''}">
-          </div><small>Dikirim ke Tokopedia/TikTok dan Shopee. Shopify diubah langsung di Shopify.</small></div>` : ''}
+        ${liveOn.length ? field('Price (Rp)', `<input name="price" type="number" min="100" step="1" inputmode="numeric" class="mono" value="${escape(String(price))}">`) : ''}
+        ${field('Master stock', `<input name="qty" type="number" min="0" step="1" inputmode="numeric" class="mono" value="${ledgerRow?.qty ?? ''}" placeholder="&mdash;">`, { hint: 'Below 100, 100 is added automatically.' })}
+        ${liveOn.length ? field('Parcel weight (grams)', `<input name="weightGram" type="number" min="1" step="1" inputmode="numeric" class="mono" value="${L?.weightGram ?? ''}">`) : ''}
+        ${liveOn.length ? `<div class="pf__f"><span>Parcel dimensions (cm)</span><div class="pf__dims">
+            <input name="dimL" type="number" min="1" step="1" inputmode="numeric" aria-label="Length (cm)" placeholder="L" class="mono" value="${L?.dims?.l ?? ''}">
+            <input name="dimW" type="number" min="1" step="1" inputmode="numeric" aria-label="Width (cm)" placeholder="W" class="mono" value="${L?.dims?.w ?? ''}">
+            <input name="dimH" type="number" min="1" step="1" inputmode="numeric" aria-label="Height (cm)" placeholder="H" class="mono" value="${L?.dims?.h ?? ''}">
+          </div><small>Sent to Tokopedia/TikTok and Shopee. Shopify is edited directly in Shopify.</small></div>` : ''}
       </div></section>
 
     <div class="pf__bar pe__bar">
-      ${liveOn.length ? `<fieldset class="chp"><legend class="pe__to">Kirim ke</legend>${liveOn.map((k) => `<label class="chp__opt"><input type="checkbox" name="channel" value="${k}" checked><span>${LABELS[k]}${state(k) === 'off' ? ' <em class="dim">(draft)</em>' : ''}</span></label>`).join('')}</fieldset>` : '<span class="pe__to">Belum tayang di kanal mana pun</span>'}
+      ${liveOn.length ? `<fieldset class="chp"><legend class="pe__to">Send to</legend>${liveOn.map((k) => `<label class="chp__opt"><input type="checkbox" name="channel" value="${k}" checked><span>${LABELS[k]}${state(k) === 'off' ? ' <em class="dim">(draft)</em>' : ''}</span></label>`).join('')}</fieldset>` : '<span class="pe__to">Not live on any channel yet</span>'}
       <span class="pe__count" data-pe-count aria-live="polite"></span>
-      <button class="pf__primary" type="submit" data-pe-go>Simpan &amp; sinkronkan</button>
+      <button class="pf__primary" type="submit" data-pe-go>Save &amp; sync</button>
     </div>
   </form>`;
 
   return `
     <div class="pe__head">
-      <a class="pf-back" href="?view=products">${svg('chevL')}<span>Produk</span></a>
+      <a class="pf-back" href="?view=products">${svg('chevL')}<span>Products</span></a>
       <span class="pe__grow"></span>
-      <a class="pf__ghost" href="?view=products&amp;new=1&amp;from=${encodeURIComponent(product.sku)}">${svg('plus')}<span>Duplikat</span></a>
-      <form method="post" data-confirm="Hapus ${escape(product.sku)} dari daftar produk? Listing di marketplace tidak disentuh, pesanan lama tetap terbaca, dan produk bisa dikembalikan.">
+      <a class="pf__ghost" href="?view=products&amp;new=1&amp;from=${encodeURIComponent(product.sku)}">${svg('plus')}<span>Duplicate</span></a>
+      <form method="post" data-confirm="Remove ${escape(product.sku)} from the product list? Marketplace listings are not touched, old orders stay readable, and the product can be restored.">
         ${hidden}<input type="hidden" name="action" value="product_remove"><input type="hidden" name="sku" value="${escape(product.sku)}"><input type="hidden" name="removed" value="1">
-        <button class="pf__ghost" type="submit">${svg('trash')}<span>Hapus dari daftar</span></button></form>
+        <button class="pf__ghost" type="submit">${svg('trash')}<span>Remove from list</span></button></form>
     </div>
     <div class="pd__hero${composition ? ' pd__hero--bx' : ''}">
       ${picture?.url ? `<img class="pd__img" src="${escape(picture.thumb || picture.url)}" alt="${escape(picture.alt || product.name)}" width="200" height="200">` : '<span class="pd__img pd__img--none" aria-hidden="true"></span>'}
@@ -9121,16 +9123,16 @@ export function renderLabelReport({
    */
   const ACTIONS = {
     retry: {
-      title: 'Gangguan sesaat di platform',
-      hint: 'Sudah ditunggu dan dicoba ulang otomatis, tapi masih menolak. Hampir selalu berhasil kalau dicoba sekali lagi.',
+      title: 'A momentary platform glitch',
+      hint: 'Already waited and retried automatically, but it still refuses. It almost always works if tried once more.',
     },
     wait: {
-      title: 'Dokumen belum terbit di kurir',
-      hint: 'Tidak ada yang salah - kurir belum menerbitkan resinya. Coba lagi beberapa menit lagi.',
+      title: 'Document not issued by the courier yet',
+      hint: 'Nothing is wrong - the courier has not issued the waybill yet. Try again in a few minutes.',
     },
     check: {
-      title: 'Perlu diperiksa dulu',
-      hint: 'Mencetak ulang tidak akan menolong; pesanannya sendiri yang harus dilihat.',
+      title: 'Needs checking first',
+      hint: 'Printing again will not help; the order itself needs to be looked at.',
     },
   };
   const kindOf = (f) => (ACTIONS[f.kind] ? f.kind : 'check');
@@ -9153,7 +9155,7 @@ export function renderLabelReport({
       <td class="dim">${escape(f.channel)}</td>
       <td>${escape(f.reason)}</td>
       <td class="nowrap">${kindOf(f) === 'check'
-        ? `<a class="tiny" href="/api/dashboard?view=orders&amp;q=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">Lihat pesanan</a>`
+        ? `<a class="tiny" href="/api/dashboard?view=orders&amp;q=${encodeURIComponent(f.id)}" target="_blank" rel="noopener">View order</a>`
         : ''}</td>
     </tr>`)
     .join('');
@@ -9165,7 +9167,7 @@ export function renderLabelReport({
       <p class="fgroup__n">${escape(ACTIONS[kind].hint)}</p>
       <table>
         <colgroup><col class="c1"><col class="c2"><col><col class="c4"></colgroup>
-        <thead><tr><th>Order ID</th><th>Kanal</th><th>Keterangan</th><th></th></tr></thead>
+        <thead><tr><th>Order ID</th><th>Channel</th><th>Details</th><th></th></tr></thead>
         <tbody>${rowsFor(byKind.get(kind))}</tbody>
       </table>
     </div>`)
@@ -9185,7 +9187,7 @@ export function renderLabelReport({
         <input type="hidden" name="size" value="${escape(size)}">
         <input type="hidden" name="retried" value="1">
         ${retryable.map((f) => `<input type="hidden" name="order" value="${escape(`${f.channel}:${f.id}`)}">`).join('')}
-        <button class="btn" type="submit" id="retrygo">Coba cetak lagi ${retryable.length} pesanan</button>
+        <button class="btn" type="submit" id="retrygo">Retry printing ${plural(retryable.length, 'order')}</button>
         <span class="dim" id="countdown" aria-live="polite" hidden></span>
       </form>`
     : '';
@@ -9202,11 +9204,11 @@ export function renderLabelReport({
   const autoRetry = Boolean(retryForm) && !retried && groups.length === 0
     && retryable.length === failures.length && retryable.every((f) => kindOf(f) === 'retry');
 
-  return `<!doctype html><html lang="id"><head>
+  return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Hasil cetak label</title>
+<title>Label print result</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Fira+Code:wght@400&display=swap">
@@ -9259,35 +9261,35 @@ iframe{width:100%;height:38vh;min-height:19rem;border:0;background:#fff;display:
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <div class="wrap">
-  <h1>Hasil cetak label</h1>
+  <h1>Label print result</h1>
   <p class="lead">
-    <span class="count ${pageCount > 0 ? 'ok' : 'warn'}">${pageCount}</span> dari <span class="count">${requested}</span> label berhasil dibuat
-    &middot; ukuran ${escape(size)}
+    <span class="count ${pageCount > 0 ? 'ok' : 'warn'}">${pageCount}</span> of <span class="count">${requested}</span> ${requested === 1 ? 'label' : 'labels'} created
+    &middot; size ${escape(size)}
   </p>
-  ${unrecorded ? `<p class="lead" role="alert" style="color:var(--warn)">Label sudah keluar, tapi catatan cetaknya gagal disimpan (${escape(unrecorded)}). Pesanan ini bisa masih terlihat belum dicetak.</p>` : ''}
+  ${unrecorded ? `<p class="lead" role="alert" style="color:var(--warn)">The label came out, but its print record could not be saved (${escape(unrecorded)}). This order may still show as not printed.</p>` : ''}
 
   <div class="bar">
-    ${groups.length > 0 ? `<button class="btn" id="openall" type="button">Buka ${groups.length} tab cetak</button>` : ''}
-    <a class="btn btn--ghost" href="/api/dashboard?view=labels">Kembali</a>
+    ${groups.length > 0 ? `<button class="btn" id="openall" type="button">Open ${plural(groups.length, 'print tab')}</button>` : ''}
+    <a class="btn btn--ghost" href="/api/dashboard?view=labels">Back</a>
   </div>
 
   ${groups.length > 0 ? `<p class="note" id="blocked" hidden>
-    Tekan <b>Buka ${groups.length} tab cetak</b> di atas untuk mencetak semuanya sekaligus, atau cetak
-    tumpukan satu per satu di bawah. Browser hanya mengizinkan tab dibuka otomatis kalau pop-up
-    untuk situs ini diizinkan.
+    Press <b>Open ${plural(groups.length, 'print tab')}</b> above to print everything at once, or print
+    the piles one by one below. The browser only lets tabs open automatically if pop-ups
+    are allowed for this site.
   </p>` : ''}
 
   ${failures.length > 0 ? `<div class="card">
-    <p class="head"><span class="warn">${failures.length} pesanan belum tercetak</span></p>
+    <p class="head"><span class="warn">${plural(failures.length, 'order')} not printed</span></p>
     ${retryForm}
     ${sections}
   </div>` : ''}
 
   ${groups.map((group) => `<div class="card" data-group="${escape(group.key)}">
-    <p class="head">${escape(group.label)} &middot; ${group.pageCount} label</p>
+    <p class="head">${escape(group.label)} &middot; ${plural(group.pageCount, 'label')}</p>
     <div class="bar bar--in">
-      <button class="btn" type="button" data-print="${escape(group.key)}">Cetak ${group.pageCount} label</button>
-      <a class="btn btn--ghost" data-dl="${escape(group.key)}" download="label-${escape(group.key)}-${escape(size)}.pdf">Unduh PDF</a>
+      <button class="btn" type="button" data-print="${escape(group.key)}">Print ${plural(group.pageCount, 'label')}</button>
+      <a class="btn btn--ghost" data-dl="${escape(group.key)}" download="label-${escape(group.key)}-${escape(size)}.pdf">Download PDF</a>
     </div>
     <iframe data-pdf="${escape(group.key)}" title="Label ${escape(group.label)}"></iframe>
   </div>`).join('')}
@@ -9359,7 +9361,7 @@ iframe{width:100%;height:38vh;min-height:19rem;border:0;background:#fff;display:
     // same documents again while the first is still in flight.
     retryForm.addEventListener('submit', function () {
       var go = document.getElementById('retrygo');
-      window.setTimeout(function () { go.disabled = true; go.textContent = 'Mencoba lagi\u2026'; }, 0);
+      window.setTimeout(function () { go.disabled = true; go.textContent = 'Retrying\u2026'; }, 0);
     });
   }
   if (retryForm && ${autoRetry ? 'true' : 'false'}) {
@@ -9374,7 +9376,7 @@ iframe{width:100%;height:38vh;min-height:19rem;border:0;background:#fff;display:
     };
     label.hidden = false;
     var tick = function () {
-      label.textContent = 'mencoba lagi otomatis dalam ' + left + ' detik \u00b7 klik di mana saja untuk membatalkan';
+      label.textContent = 'retrying automatically in ' + left + ' seconds \u00b7 click anywhere to cancel';
       if (left <= 0) { stop(); button.disabled = true; retryForm.submit(); return; }
       left -= 1;
     };
@@ -9405,11 +9407,11 @@ iframe{width:100%;height:38vh;min-height:19rem;border:0;background:#fff;display:
  */
 export function renderLogin({ failed = false, lockedFor = 0, email = '', redirectTo = '/api/dashboard' } = {}) {
   const minutes = Math.ceil(lockedFor / 60);
-  return `<!doctype html><html lang="id"><head>
+  return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<title>Masuk &mdash; Omnichannel Treelogy</title>
+<title>Sign in &mdash; Omnichannel Treelogy</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="mask-icon" href="/favicon.svg" color="#526547">
 <meta name="theme-color" content="#1E2A27" media="(prefers-color-scheme: dark)">
@@ -9466,19 +9468,19 @@ button:disabled,input:disabled{opacity:.5;cursor:not-allowed}
   <div class="mark">${svg('lock')}</div>
   <h1>Omnichannel Orders</h1>
   ${lockedFor > 0
-    ? `<p class="err" role="alert">Terlalu banyak percobaan gagal. Coba lagi dalam ${minutes} menit.</p>`
+    ? `<p class="err" role="alert">Too many failed attempts. Try again in ${minutes} minutes.</p>`
     : failed
-      ? '<p class="err" role="alert">Email atau password salah.</p>'
+      ? '<p class="err" role="alert">Wrong email or password.</p>'
       : ''}
   <form method="post" action="${escape(redirectTo)}">
     <label for="email">Email</label>
     <input id="email" name="email" type="email" required ${lockedFor > 0 ? 'disabled' : 'autofocus'}
-      autocomplete="username" value="${escape(email)}" placeholder="nama@treelogy.com">
+      autocomplete="username" value="${escape(email)}" placeholder="name@treelogy.com">
     <div class="gap"></div>
     <label for="password">Password</label>
     <input id="password" name="password" type="password" required ${lockedFor > 0 ? 'disabled' : ''}
       autocomplete="current-password" placeholder="Password">
-    <button type="submit" ${lockedFor > 0 ? 'disabled' : ''}>Masuk</button>
+    <button type="submit" ${lockedFor > 0 ? 'disabled' : ''}>Sign in</button>
   </form>
 </main>
 </body></html>`;

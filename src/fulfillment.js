@@ -49,7 +49,7 @@ import { isReadOnly, ReadOnlyError, writeAudit } from './stock-sync.js';
 export const needsSellerCentre = (order) =>
   order?.channel === 'shopee' && order.status === 'RETRY_SHIP' && !order.rearranged;
 export const SELLER_CENTRE_ORDERS = 'https://seller.shopee.co.id/portal/sale/order';
-export const RETRY_REFUSAL = 'status Shopee RETRY_SHIP (gagal jemput), pengiriman ulang harus diatur di Seller Centre';
+export const RETRY_REFUSAL = 'Shopee status RETRY_SHIP (pickup failed), the re-shipment has to be arranged in Seller Centre';
 
 export function nextAction(order, arranged = {}) {
   /*
@@ -67,22 +67,22 @@ export function nextAction(order, arranged = {}) {
     // Arranging it would send the parcel out with what they are replacing.
     if (isHeld(order)) return null;
     return order.stage === 'to_ship' && !arranged[order.id]
-      ? { action: 'arrange_local', label: 'Atur pengiriman', needs: [] }
+      ? { action: 'arrange_local', label: 'Arrange shipping', needs: [] }
       : null;
   }
 
   if (order.channel === 'shopee') {
     // A failed pickup the team already arranged again in Seller Centre (src/shopee/retry.js).
     if (order.status === 'RETRY_SHIP' && order.rearranged) return null;
-    if (needsSellerCentre(order)) return { action: 'seller_centre', label: 'Atur ulang di Seller Centre', needs: [] };
+    if (needsSellerCentre(order)) return { action: 'seller_centre', label: 'Re-arrange in Seller Centre', needs: [] };
     if (order.status === 'READY_TO_SHIP') {
-      return { action: 'shopee_ship', label: 'Atur pengiriman', needs: [] };
+      return { action: 'shopee_ship', label: 'Arrange shipping', needs: [] };
     }
     return null;
   }
 
   if (order.status === 'AWAITING_SHIPMENT') {
-    return { action: 'tiktok_rts', label: 'Atur pengiriman', needs: [] };
+    return { action: 'tiktok_rts', label: 'Arrange shipping', needs: [] };
   }
   return null;
 }
@@ -182,7 +182,7 @@ function guard(what) {
  * silently falling back to "Now" is how a driver ends up at an unpacked bench.
  */
 export async function shopeeShip(orderSn, { pickupTimeId = null } = {}) {
-  guard(`pengiriman Shopee ${orderSn}`);
+  guard(`Shopee shipping ${orderSn}`);
   const { config, auth } = await resolveShopeeSession();
   await shopeeShipUnguarded(config, auth, orderSn, { pickupTimeId });
   return { channel: 'shopee', id: orderSn, action: 'shopee_ship' };
@@ -213,7 +213,7 @@ export async function planArrangement(orders, { read = shippingMethods } = {}) {
  */
 export async function tiktokReadyToShip(order) {
   guard(`RTS ${order.id}`);
-  if (!order.packageId) throw new Error('pesanan belum punya paket');
+  if (!order.packageId) throw new Error('order has no package yet');
   const config = loadConfig();
   // Probed against the live API: the endpoint takes a `packages` array of `{id}`.
   // A bare package_id is rejected with "Packages is a required field".
@@ -269,15 +269,15 @@ const FULFILLABLE = new Set(['OPEN', 'IN_PROGRESS']);
  */
 export async function shopifyFulfill(orderGid, { trackingNumber, company, notifyCustomer = false }) {
   guard(`fulfillment Shopify ${orderGid}`);
-  if (!isShopifyConfigured()) throw new Error('Shopify belum dikonfigurasi');
+  if (!isShopifyConfigured()) throw new Error('Shopify is not configured');
 
   const data = await shopifyGraphql(FULFILLMENT_ORDERS_QUERY, { id: orderGid });
   const open = (data.order?.fulfillmentOrders?.nodes ?? []).filter((fo) => FULFILLABLE.has(fo.status));
-  if (open.length === 0) throw new Error('tidak ada fulfillment order yang bisa dikirim');
+  if (open.length === 0) throw new Error('no fulfillment order can be shipped');
 
   const byLocation = new Map();
   for (const fo of open) {
-    const key = fo.assignedLocation?.location?.id ?? fo.assignedLocation?.name ?? 'tanpa lokasi';
+    const key = fo.assignedLocation?.location?.id ?? fo.assignedLocation?.name ?? 'no location';
     const group = byLocation.get(key);
     if (group) group.push(fo);
     else byLocation.set(key, [fo]);
@@ -321,7 +321,7 @@ export async function runAction({ action, order, trackingNumber, company, refres
     else if (action === 'tiktok_rts') outcome = await tiktokReadyToShip(order);
     else if (action === 'shopify_fulfill') {
       outcome = await shopifyFulfill(order.gid ?? order.id, { trackingNumber, company });
-    } else throw new Error(`aksi tidak dikenal: ${action}`);
+    } else throw new Error(`unknown action: ${action}`);
 
     outcome.status = outcome.status ?? 'ok';
     outcome.ms = Date.now() - started;
@@ -372,7 +372,7 @@ export async function arrangeTikTok(orders, { call = callApi, config = null } = 
   if (orders.length === 0) return [];
   const settings = config ?? loadConfig();
   return mapLimit(orders, SHIP_CONCURRENCY, async (order) => {
-    if (!order.packageId) return failed(order, 'belum punya paket');
+    if (!order.packageId) return failed(order, 'has no package yet');
     try {
       await call({
         config: settings,
@@ -460,7 +460,7 @@ export async function arrangeShopee(orders, { pickupTimes = {}, methods = null, 
 
   const usable = bookable.filter((o) => o.packageNumber);
   for (const order of bookable.filter((o) => !o.packageNumber)) {
-    results.push(failed(order, 'nomor paket tidak diketahui'));
+    results.push(failed(order, 'package number unknown'));
   }
   if (usable.length === 0) return results;
 
@@ -561,12 +561,12 @@ export async function confirmArranged(results, { refresh = refreshOrders, waits 
   const waiting = new Set(open.map(keyOf));
   return results.map((row) => {
     const key = keyOf(row);
-    if (stopped.has(key)) return { ...row, status: 'failed', error: `status platform ${stopped.get(key)}` };
+    if (stopped.has(key)) return { ...row, status: 'failed', error: `platform status ${stopped.get(key)}` };
     if (!waiting.has(key)) return row;
     const state = seen.has(key)
-      ? `statusnya masih ${seen.get(key)}`
-      : `statusnya tidak terbaca${readError ? ` (${readError})` : ''}`;
-    return { ...row, status: 'unconfirmed', error: `platform tidak menolak, tapi ${state}` };
+      ? `its status is still ${seen.get(key)}`
+      : `its status could not be read${readError ? ` (${readError})` : ''}`;
+    return { ...row, status: 'unconfirmed', error: `the platform did not refuse, but ${state}` };
   });
 }
 
@@ -575,11 +575,11 @@ export function arrangeSummary(results) {
   const count = (status) => results.filter((r) => r.status === status).length;
   const issues = results.filter((r) => r.status !== 'ok');
   const done = count('ok');
-  if (issues.length === 0) return { ok: true, message: `${done} pesanan berhasil diatur pengirimannya` };
-  const parts = [`${done} berhasil`];
-  if (count('failed')) parts.push(`${count('failed')} gagal`);
-  if (count('unconfirmed')) parts.push(`${count('unconfirmed')} belum terkonfirmasi`);
-  const more = issues.length > 1 ? ` (dan ${issues.length - 1} lainnya, detail di Aktivitas)` : '';
+  if (issues.length === 0) return { ok: true, message: `${done} ${done === 1 ? 'order' : 'orders'} arranged for shipping` };
+  const parts = [`${done} succeeded`];
+  if (count('failed')) parts.push(`${count('failed')} failed`);
+  if (count('unconfirmed')) parts.push(`${count('unconfirmed')} unconfirmed`);
+  const more = issues.length > 1 ? ` (and ${issues.length - 1} more, details in Activity)` : '';
   return { ok: false, message: `${parts.join(', ')} - ${issues[0].id}: ${issues[0].error}${more}` };
 }
 
@@ -613,7 +613,7 @@ export async function massArrange(orders, {
   // that cannot be exercised without a live shop is a batch nobody exercises.
   shopee: shopeeDeps = {}, tiktok: tiktokDeps = {},
 } = {}) {
-  guard(`pengiriman ${orders.length} pesanan`);
+  guard(`shipping ${orders.length} orders`);
 
   const shopee = orders.filter((o) => o.channel === 'shopee');
   // Booked outside this system and recorded here: Shopify, and the typed-in parcels that
@@ -637,7 +637,7 @@ export async function massArrange(orders, {
         .catch((error) => local.map((o) => failed(o, error.message))),
   ]);
 
-  const heldResults = heldNow.map((o) => failed(o, 'pembeli sedang mengubah pesanan ini - tunggu sampai selesai'));
+  const heldResults = heldNow.map((o) => failed(o, 'the buyer is editing this order - wait until they are done'));
   const results = await confirmArranged([...tiktokResults, ...shopeeResults, ...localResults, ...heldResults], { refresh, waits });
   await writeAudit({ results }, { guards: { action: 'mass_arrange' } }).catch(() => {});
   return {

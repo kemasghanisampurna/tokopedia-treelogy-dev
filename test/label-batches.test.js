@@ -92,7 +92,7 @@ test('the reprint page shows a heading per run, naming the person and the count'
   // The heading's own checkbox: reprinting one whole run is the reason this list exists.
   assert.match(html, /<input type="checkbox" class="grp__pick" data-batch="b1" checked/);
   assert.match(html, /class="pick"[^>]*value="shopee:260918AAA"[^>]*data-batch="b1"/);
-  assert.match(html, /<span class="grp__by">Vanya<\/span>\s*<span class="grp__n grp__n--batch">2 label<\/span>/);
+  assert.match(html, /<span class="grp__by">Vanya<\/span>\s*<span class="grp__n grp__n--batch">2 labels<\/span>/);
   assert.match(html, /<span class="grp__by">Kemas Ghani<\/span>\s*<span class="grp__n grp__n--batch">1 label<\/span>/);
   // Reprinted twice, and the list says so rather than looking identical to a first print.
   assert.match(html, /2&times;/);
@@ -166,7 +166,7 @@ test('the filter bar is its own form, never nested inside the one that prints', 
   assert.match(html, /name="pto"/);
   assert.match(html, /<option value="vanya@treelogy\.com">Vanya \(2\)<\/option>/);
   assert.match(html, /<option value="kemas@treelogy\.com">Kemas Ghani \(1\)<\/option>/);
-  assert.match(html, /2 batch &middot; 3 label/);
+  assert.match(html, /2 batches &middot; 3 labels/);
 });
 
 test('filtering to one day leaves that run grouped and drops the rest', () => {
@@ -175,21 +175,21 @@ test('filtering to one day leaves that run grouped and drops the rest', () => {
   // Vanya's run is still sent, but hidden and unprintable: only a search may bring it back.
   assert.match(html, /<tr class="grp" data-grp="[^"]*" data-out="1" hidden>(?:(?!<\/tr>)[\s\S])*<span class="grp__by">Vanya<\/span>/);
   assert.doesNotMatch(html, /<tr class="grp" data-grp="[^"]*">(?:(?!<\/tr>)[\s\S])*<span class="grp__by">Vanya<\/span>/);
-  assert.match(html, /1 batch &middot; 1 label <span class="dim">dari 2 batch<\/span>/);
+  assert.match(html, /1 batch &middot; 1 label <span class="dim">of 2 batches<\/span>/);
   // Out of the filter means out of the print and out of the count on the button.
   const outside = html.match(/<tr data-id="[^"]*" data-ch="[^"]*" data-carrier="[^"]*" data-products="[^"]*" data-batch="[^"]*" data-out="1" hidden>\s*<td><input class="pick"[^>]*>/g) ?? [];
   assert.equal(outside.length, 2, 'both of Vanya\'s parcels stay reachable by the search');
   for (const pick of outside) assert.match(pick, / disabled/);
   assert.match(html, /<span id="n">1<\/span> label/);
-  assert.match(html, /Hapus filter/);
+  assert.match(html, /Clear filters/);
   // The date it was filtered on comes back in the field, so it can be adjusted not retyped.
   assert.match(html, /id="pfrom" name="pfrom" value="2026-09-25"/);
 });
 
 test('a filter that matches nothing says so, and offers the way back', () => {
   const html = page({ showReprints: true, printed: printedThree, people: staff, reprintFilter: { from: '2020-01-01', to: '2020-01-02' } });
-  assert.match(html, /Tidak ada batch cetak yang cocok dengan filter ini/);
-  assert.match(html, /Hapus filter/);
+  assert.match(html, /No print batches match this filter/);
+  assert.match(html, /Clear filters/);
   // The bar stays on screen: an empty result the operator cannot change is a dead end.
   assert.match(html, /<form class="filters rpf" method="get">/);
 });
@@ -205,10 +205,10 @@ test('today and yesterday are closed ranges on the bench clock', async () => {
   const presets = reprintPresets(1790300000); // 25 Sep 2026, 08.33 WIB
 
   assert.deepEqual(presets.map((p) => p.id), ['today', 'yesterday', '7d']);
-  assert.deepEqual(presets[0], { id: 'today', label: 'Hari ini', from: '2026-09-25', to: '2026-09-25' });
+  assert.deepEqual(presets[0], { id: 'today', label: 'Today', from: '2026-09-25', to: '2026-09-25' });
   // Closed at both ends, so "kemarin" stays kemarin as the day goes on rather than
   // quietly coming to mean "yesterday and everything since".
-  assert.deepEqual(presets[1], { id: 'yesterday', label: 'Kemarin', from: '2026-09-24', to: '2026-09-24' });
+  assert.deepEqual(presets[1], { id: 'yesterday', label: 'Yesterday', from: '2026-09-24', to: '2026-09-24' });
   assert.equal(presets[2].from, '2026-09-19');
 });
 
@@ -236,8 +236,8 @@ test('a heading says which clock its time is on', () => {
     printed: { 'shopee:260918AAA': { at, by: 'vanya@treelogy.com', batch: 'b1', times: 1 } },
     people: staff,
   });
-  assert.match(html, /<span class="grp__t">25 Sep, 00\.30 WITA<\/span>/);
-  assert.match(html, /jam WITA/, 'dan bilah filternya menyebut jam yang sama');
+  assert.match(html, /<span class="grp__t">25 Sept, 00:30 WITA<\/span>/);
+  assert.match(html, /WITA time/, 'dan bilah filternya menyebut jam yang sama');
 });
 
 test('the quick chips are one click and carry the printer through', () => {
@@ -246,8 +246,8 @@ test('the quick chips are one click and carry the printer through', () => {
     reprintFilter: { by: 'vanya@treelogy.com' }, now: 1790300000,
   });
   // Narrowing to today must not quietly widen the list back to everyone.
-  assert.match(html, /href="\?view=labels&amp;reprint=1&amp;pfrom=2026-09-25&amp;pto=2026-09-25&amp;pby=vanya%40treelogy\.com"[^>]*>Hari ini</);
-  assert.match(html, /pfrom=2026-09-24&amp;pto=2026-09-24&amp;pby=vanya%40treelogy\.com"[^>]*>Kemarin</);
+  assert.match(html, /href="\?view=labels&amp;reprint=1&amp;pfrom=2026-09-25&amp;pto=2026-09-25&amp;pby=vanya%40treelogy\.com"[^>]*>Today</);
+  assert.match(html, /pfrom=2026-09-24&amp;pto=2026-09-24&amp;pby=vanya%40treelogy\.com"[^>]*>Yesterday</);
 });
 
 test('the chip for the range in force is the one that looks pressed', () => {
@@ -255,12 +255,12 @@ test('the chip for the range in force is the one that looks pressed', () => {
     showReprints: true, printed: printedThree, people: staff,
     reprintFilter: { from: '2026-09-24', to: '2026-09-24' }, now: 1790300000,
   });
-  assert.match(html, /<a class="chip is-on"[^>]*>Kemarin<\/a>/);
-  assert.match(html, /<a class="chip"[^>]*>Hari ini<\/a>/);
+  assert.match(html, /<a class="chip is-on"[^>]*>Yesterday<\/a>/);
+  assert.match(html, /<a class="chip"[^>]*>Today<\/a>/);
   // With nothing else filtering, "clear the dates" and "clear the filter" are one act,
   // and offering it twice only makes the operator wonder what the difference is.
   assert.doesNotMatch(html, /Semua tanggal/);
-  assert.match(html, /Hapus filter/);
+  assert.match(html, /Clear filters/);
 });
 
 test('dropping just the dates is offered only when a printer would survive it', () => {
@@ -268,14 +268,14 @@ test('dropping just the dates is offered only when a printer would survive it', 
     showReprints: true, printed: printedThree, people: staff,
     reprintFilter: { from: '2026-09-24', to: '2026-09-24', by: 'vanya@treelogy.com' }, now: 1790300000,
   });
-  assert.match(html, /href="\?view=labels&reprint=1&pby=vanya%40treelogy\.com">Semua tanggal<\/a>/);
+  assert.match(html, /href="\?view=labels&reprint=1&pby=vanya%40treelogy\.com">All dates<\/a>/);
 });
 
 test('nothing is pressed when no date is filtered, and no way-out chip is offered', () => {
   const html = page({ showReprints: true, printed: printedThree, people: staff, now: 1790300000 });
   assert.doesNotMatch(html, /chip is-on/);
   assert.doesNotMatch(html, /Semua tanggal/);
-  assert.match(html, />Hari ini</);
+  assert.match(html, />Today</);
 });
 
 test('a search over the print list filters as it is typed, and takes hidden rows out of the print', () => {
@@ -345,7 +345,7 @@ test('a parcel the courier took is still found in its run, with no way to print 
     showReprints: true, printed, people: staff,
   });
   assert.match(html, /<tr data-id="586gone" data-ch="[^"]*" data-carrier="[^"]*" data-products="[^"]*" data-batch="b1">/);
-  assert.match(html, /label tidak bisa dicetak ulang setelah pickup/);
+  assert.match(html, /label cannot be reprinted after pickup/);
   assert.doesNotMatch(html, /value="tokopedia:586GONE"/);
   // Printed outside the dashboard: no run to sit in, so not listed.
   assert.doesNotMatch(html, /586sellercenter/);
@@ -367,18 +367,18 @@ test('a search across every order lists them all, printable or not, and says whi
   // Tokopedia does not: listed, no checkbox, and when it was printed and by whom.
   assert.match(html, /<tr data-id="5863gone" data-ch="[^"]*" data-carrier="[^"]*" data-products="[^"]*">/);
   assert.doesNotMatch(html, /value="tokopedia:5863GONE"/);
-  assert.match(html, /label tidak bisa dicetak ulang setelah pickup · dicetak [^<]* oleh Ika/);
+  assert.match(html, /label cannot be reprinted after pickup · printed [^<]* by Ika/);
   // Not arranged yet: listed with the reason, nothing to print.
   assert.match(html, /<tr data-id="5863wait" data-ch="[^"]*" data-carrier="[^"]*" data-products="[^"]*">/);
   assert.doesNotMatch(html, /value="tokopedia:5863WAIT"/);
-  assert.match(html, /atur pengiriman dulu di Seller Center/);
+  assert.match(html, /arrange shipping in Seller Center first/);
 });
 
 test('an empty list still offers the search, with the table waiting for its results', () => {
   const html = page({ orders: [], showReprints: false, printed: {} });
   assert.match(html, /id="lbq"/);
   assert.match(html, /<form method="post" action="\/api\/labels" target="_blank" id="lbform" data-empty hidden>/);
-  assert.match(html, /Semua label sudah dicetak/);
+  assert.match(html, /All labels are printed/);
 });
 
 test('Tugaskan and Cetak resubmit a task later, never inside the submit being fired (20 Nov)', () => {

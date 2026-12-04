@@ -35,7 +35,7 @@ import { buildShopUrl } from './shopee/sign.js';
  * than fill: cropping a waybill can cut the barcode and make it unscannable.
  */
 export const LABEL_SIZES = {
-  a6: { label: 'A6 (105 × 148 mm) · sesuai kurir', width: 298, height: 420 },
+  a6: { label: 'A6 (105 × 148 mm) · courier standard', width: 298, height: 420 },
   '100x150': { label: '100 × 150 mm', width: 283.46, height: 425.20 },
   '100x100': { label: '100 × 100 mm', width: 283.46, height: 283.46 },
 };
@@ -79,7 +79,7 @@ async function fetchBytes(url, init = {}) {
   try {
     const response = await fetch(url, { ...init, signal: controller.signal });
     if (!response.ok) {
-      const error = new Error(`HTTP ${response.status} saat mengunduh dokumen`);
+      const error = new Error(`HTTP ${response.status} while downloading the document`);
       // Carried, not just printed: a 502 from the document host is the same passing
       // fault as a 502 from the API, and only the status says which it was.
       error.httpStatus = response.status;
@@ -91,7 +91,7 @@ async function fetchBytes(url, init = {}) {
       // the fault code arrives in the body with a 200 over it. Read out, so a caller can
       // tell "ask again" from "this order has no document".
       const text = bytes.length <= 4096 ? Buffer.from(bytes).toString() : '';
-      const error = new Error(`bukan PDF: ${Buffer.from(bytes.slice(0, 120)).toString()}`);
+      const error = new Error(`not a PDF: ${Buffer.from(bytes.slice(0, 120)).toString()}`);
       try {
         error.code = JSON.parse(text).error || undefined;
       } catch { /* not JSON at all, which is its own kind of answer */ }
@@ -160,14 +160,14 @@ async function fetchTikTokLabels(orders, resolvePackages) {
   }
 
   const outcomes = await settleLimit(resolved, FETCH_CONCURRENCY, async (order) => {
-    if (!order.packageId) throw new Error('pesanan belum punya paket');
+    if (!order.packageId) throw new Error('order has no package yet');
     const { data } = await callApi({
       config,
       method: 'GET',
       path: `/fulfillment/202309/packages/${order.packageId}/shipping_documents`,
       query: { document_type: TIKTOK_DOCUMENT_TYPE, document_size: 'A6' },
     });
-    if (!data.doc_url) throw new Error('API tidak mengembalikan doc_url');
+    if (!data.doc_url) throw new Error('the API returned no doc_url');
     return { order, covers: [{ channel: order.channel, id: order.id }], bytes: await fetchBytes(data.doc_url) };
   });
 
@@ -292,7 +292,7 @@ export async function createShopeeDocuments(config, auth, orderList, note, budge
     if (orderList.length === 1 || budget.left <= 0) {
       const transient = isTransientShopeeError(error);
       const reason = transient
-        ? `Shopee menolak dan tetap menolak setelah dicoba ulang (${error.code ?? 'tanpa kode'})`
+        ? `Shopee refused, and kept refusing after retries (${error.code ?? 'no code'})`
         : error.message;
       for (const item of orderList) note(item.order_sn, reason, transient ? 'retry' : 'check');
       return;
@@ -373,7 +373,7 @@ export async function fetchShopeeLabels(orders, documentType = 'THERMAL_AIR_WAYB
   if (unknown.length > 0 && process.env.TREELOGY_READONLY === '1') {
     // Creating a document commits a waybill at the courier, so read-only mode prints
     // only what already exists rather than bringing new documents into being.
-    for (const sn of unknown) note(sn, 'READ-ONLY: dokumen belum dibuat, tidak dibuatkan', 'check');
+    for (const sn of unknown) note(sn, 'READ-ONLY: document not created yet, not creating it', 'check');
   } else if (unknown.length > 0) {
     const byId = new Map(orders.map((order) => [order.id, order]));
     const tracking = await shopeeTracking(config, auth, unknown.map((sn) => byId.get(sn) ?? { id: sn }), { call });
@@ -381,7 +381,7 @@ export async function fetchShopeeLabels(orders, documentType = 'THERMAL_AIR_WAYB
     // An order the courier has not numbered yet cannot have a document, and saying so is
     // more use to the bench than repeating Shopee's line about an invalid number.
     const missing = unknown.filter((sn) => !tracking.get(sn));
-    for (const sn of missing) note(sn, 'nomor resi belum terbit di kurir', 'wait');
+    for (const sn of missing) note(sn, 'the waybill number has not been issued by the courier yet', 'wait');
 
     const askable = unknown.filter((sn) => tracking.get(sn));
     const orderList = askable.map((order_sn) => {
@@ -427,9 +427,9 @@ export async function fetchShopeeLabels(orders, documentType = 'THERMAL_AIR_WAYB
 
   // Not ready is only said when Shopee said it; a refused question is reported as itself.
   for (const sn of pending) {
-    if (unmade.has(sn)) note(sn, 'Shopee belum membuat dokumennya - cetak ulang', 'retry');
-    else if (statusError) note(sn, `status dokumen tidak terbaca - ${statusError.message}`, isTransientShopeeError(statusError) ? 'retry' : 'check');
-    else note(sn, 'dokumen belum siap di kurir setelah menunggu', 'wait');
+    if (unmade.has(sn)) note(sn, 'Shopee has not made the document yet - print again', 'retry');
+    else if (statusError) note(sn, `document status unreadable - ${statusError.message}`, isTransientShopeeError(statusError) ? 'retry' : 'check');
+    else note(sn, 'the document was still not ready at the courier after waiting', 'wait');
   }
   if (ready.size === 0) return { pages: [], failures };
 
@@ -568,7 +568,7 @@ export async function mergeLabels(documents, sizeKey = DEFAULT_SIZE) {
       // Pages without a content stream are therefore rejected up front, where the
       // failure can still be attributed to one document.
       const sourcePages = source.getPages().filter((page) => Boolean(page.node.Contents()));
-      if (sourcePages.length === 0) throw new Error('dokumen tidak punya halaman yang bisa dicetak');
+      if (sourcePages.length === 0) throw new Error('the document has no printable pages');
 
       const embedded = await merged.embedPages(sourcePages);
       for (const page of embedded) {
@@ -586,7 +586,7 @@ export async function mergeLabels(documents, sizeKey = DEFAULT_SIZE) {
         pageCount += 1;
       }
     } catch (error) {
-      failures.push({ id: doc.order.id, channel: doc.order.channel, reason: `PDF tidak terbaca: ${error.message}`, kind: 'retry' });
+      failures.push({ id: doc.order.id, channel: doc.order.channel, reason: `PDF unreadable: ${error.message}`, kind: 'retry' });
     }
   }
 
@@ -609,7 +609,7 @@ export const LABEL_GROUPS = {
   tiktok: { label: 'Tokopedia & TikTok Shop', channels: ['tokopedia', 'tiktok_shop'] },
   shopee: { label: 'Shopee', channels: ['shopee'] },
   shopify: { label: 'Shopify', channels: ['shopify'] },
-  manual: { label: 'Penjualan manual', channels: ['manual'] },
+  manual: { label: 'Manual sales', channels: ['manual'] },
 };
 
 /** Which stack this order's label belongs on. */
@@ -675,7 +675,7 @@ export function labelSignature(order) {
 }
 
 /** What the person at the bench calls each part of the sheet. */
-const LABEL_FIELDS = [['lines', 'produk'], ['buyer', 'nama'], ['phone', 'telepon'], ['shipTo', 'alamat']];
+const LABEL_FIELDS = [['lines', 'products'], ['buyer', 'name'], ['phone', 'phone'], ['shipTo', 'address']];
 
 /**
  * Which parts of a printed Shopify sheet no longer match the order, in plain words.
@@ -781,9 +781,9 @@ export function reprintPresets(now = Math.floor(Date.now() / 1000)) {
   const today = benchDate(now);
   const yesterday = benchDate(now - 86_400);
   return [
-    { id: 'today', label: 'Hari ini', from: today, to: today },
-    { id: 'yesterday', label: 'Kemarin', from: yesterday, to: yesterday },
-    { id: '7d', label: '7 hari', from: benchDate(now - 6 * 86_400), to: today },
+    { id: 'today', label: 'Today', from: today, to: today },
+    { id: 'yesterday', label: 'Yesterday', from: yesterday, to: yesterday },
+    { id: '7d', label: '7 days', from: benchDate(now - 6 * 86_400), to: today },
   ];
 }
 
@@ -846,20 +846,20 @@ export function labelReadiness(order, printed = {}, arranged = {}) {
    * bench works one order the same way whichever channel it came from.
    */
   if (order.channel === 'shopify') {
-    if (wasPrinted(printed, order)) return { state: 'reprint', note: 'sudah dicetak' };
-    if (order.stage !== 'to_ship') return { state: 'none', note: 'sudah selesai, tidak perlu label' };
+    if (wasPrinted(printed, order)) return { state: 'reprint', note: 'already printed' };
+    if (order.stage !== 'to_ship') return { state: 'none', note: 'already completed, no label needed' };
     // Paying for a change right now: a sheet printed now would describe the old order.
-    if (isHeld(order)) return { state: 'waiting', note: 'pembeli sedang mengubah pesanan' };
-    if (!arranged[order.id]) return { state: 'arrange', note: 'atur pengiriman dulu' };
+    if (isHeld(order)) return { state: 'waiting', note: 'the buyer is editing the order' };
+    if (!arranged[order.id]) return { state: 'arrange', note: 'arrange shipping first' };
     // Printed, then edited in Shopify: the sheet on the parcel is wrong. Named, so it is
     // not read as a label nobody has got round to.
     const entry = printedEntry(printed, order);
     if (entry) {
       const what = labelChanges(entry, order);
       // The note stays short; which parts moved rides along for the info icon.
-      return { state: 'needsPrint', changed: true, note: 'diubah setelah dicetak - cetak ulang', ...(what.length ? { what } : {}) };
+      return { state: 'needsPrint', changed: true, note: 'changed after printing - print again', ...(what.length ? { what } : {}) };
     }
-    return { state: 'needsPrint', note: 'siap dicetak' };
+    return { state: 'needsPrint', note: 'ready to print' };
   }
 
   // A sale typed in by hand has no marketplace and no waybill either; its label is the
@@ -872,14 +872,14 @@ export function labelReadiness(order, printed = {}, arranged = {}) {
   // counter holding them.
   if (order.channel === 'manual') {
     if (!sourceShips(order.source)) {
-      const what = PREFIXES[String(order.source ?? '').toUpperCase()]?.label ?? 'Transaksi ini';
-      return { state: 'none', note: `${what} tidak dikirim lewat kurir` };
+      const what = PREFIXES[String(order.source ?? '').toUpperCase()]?.label ?? 'This sale';
+      return { state: 'none', note: `${what} is not shipped by courier` };
     }
-    if (!String(order.shipTo ?? '').trim()) return { state: 'none', note: 'tanpa alamat, tidak perlu label' };
-    if (wasPrinted(printed, order)) return { state: 'reprint', note: 'sudah dicetak' };
+    if (!String(order.shipTo ?? '').trim()) return { state: 'none', note: 'no address, no label needed' };
+    if (wasPrinted(printed, order)) return { state: 'reprint', note: 'already printed' };
     // A sheet that was printed and then invalidated by an edit is worth naming: "siap
     // dicetak" alone would read as a label nobody has got round to.
-    if (printedEntry(printed, order)) return { state: 'needsPrint', changed: true, note: 'diubah setelah dicetak - cetak ulang' };
+    if (printedEntry(printed, order)) return { state: 'needsPrint', changed: true, note: 'changed after printing - print again' };
     /*
      * The house rule, which the typed-in branch was never held to: a label comes after
      * the parcel has been arranged, not before.
@@ -894,9 +894,9 @@ export function labelReadiness(order, printed = {}, arranged = {}) {
      * gating it here would be a label that never came.
      */
     if (order.stage === 'to_ship' && !arranged[order.id]) {
-      return { state: 'arrange', note: 'atur pengiriman dulu' };
+      return { state: 'arrange', note: 'arrange shipping first' };
     }
-    return { state: 'needsPrint', note: 'siap dicetak' };
+    return { state: 'needsPrint', note: 'ready to print' };
   }
 
   // A marketplace waybill is printable long before the courier takes the parcel, so the
@@ -910,11 +910,11 @@ export function labelReadiness(order, printed = {}, arranged = {}) {
   if (order.channel === 'shopee') {
     if (order.status === 'PROCESSED') {
       return wasPrinted(printed, order)
-        ? { state: 'reprint', note: 'sudah dicetak' }
-        : { state: 'needsPrint', note: 'siap dicetak' };
+        ? { state: 'reprint', note: 'already printed' }
+        : { state: 'needsPrint', note: 'ready to print' };
     }
     if (['SHIPPED', 'TO_CONFIRM_RECEIVE', 'COMPLETED'].includes(order.status)) {
-      return { state: 'reprint', note: 'sudah diambil kurir' };
+      return { state: 'reprint', note: 'already picked up by the courier' };
     }
     // Arranged again after a failed pickup (src/shopee/retry.js): Shopee still says
     // RETRY_SHIP, but the new booking has its waybill. A label printed before that moment
@@ -922,27 +922,27 @@ export function labelReadiness(order, printed = {}, arranged = {}) {
     if (order.status === 'RETRY_SHIP' && order.rearranged) {
       const entry = wasPrinted(printed, order);
       return entry && Number(entry.at) >= Number(order.rearranged)
-        ? { state: 'reprint', note: 'sudah dicetak' }
-        : { state: 'needsPrint', note: entry ? 'diatur ulang setelah pickup gagal - cetak label baru' : 'siap dicetak' };
+        ? { state: 'reprint', note: 'already printed' }
+        : { state: 'needsPrint', note: entry ? 're-arranged after a failed pickup - print a new label' : 'ready to print' };
     }
     if (['READY_TO_SHIP', 'RETRY_SHIP'].includes(order.status)) {
-      return { state: 'waiting', note: 'menunggu dokumen terbit di kurir' };
+      return { state: 'waiting', note: 'waiting for the courier to issue the document' };
     }
-    return { state: 'none', note: `status ${order.status} tidak bisa dicetak` };
+    return { state: 'none', note: `status ${order.status} cannot be printed` };
   }
 
   if (order.status === 'AWAITING_COLLECTION') {
     return wasPrinted(printed, order)
-      ? { state: 'reprint', note: 'sudah dicetak' }
-      : { state: 'needsPrint', note: 'siap dicetak' };
+      ? { state: 'reprint', note: 'already printed' }
+      : { state: 'needsPrint', note: 'ready to print' };
   }
   if (order.status === 'AWAITING_SHIPMENT') {
-    return { state: 'arrange', note: 'atur pengiriman dulu di Seller Center' };
+    return { state: 'arrange', note: 'arrange shipping in Seller Center first' };
   }
   if (['IN_TRANSIT', 'DELIVERED', 'COMPLETED'].includes(order.status)) {
-    return { state: 'reprint', note: 'sudah diambil kurir', unavailable: true };
+    return { state: 'reprint', note: 'already picked up by the courier', unavailable: true };
   }
-  return { state: 'none', note: `status ${order.status} tidak bisa dicetak` };
+  return { state: 'none', note: `status ${order.status} cannot be printed` };
 }
 
 /** States whose document can actually be fetched. TikTok stops issuing after pickup. */
@@ -960,7 +960,7 @@ export async function buildLabelSheet({ orders, size = DEFAULT_SIZE, resolvePack
   const printable = orders.filter((o) => !o.stage || PRINTABLE_STAGES.has(o.stage));
   const skipped = orders
     .filter((o) => o.stage && !PRINTABLE_STAGES.has(o.stage))
-    .map((o) => ({ id: o.id, channel: o.channel, reason: `status ${o.status} tidak bisa dicetak`, kind: 'check' }));
+    .map((o) => ({ id: o.id, channel: o.channel, reason: `status ${o.status} cannot be printed`, kind: 'check' }));
 
   const drawn = (o) => o.channel === 'shopify' || o.channel === 'manual';
   const tiktok = printable.filter((o) => o.channel !== 'shopee' && !drawn(o));
@@ -1057,7 +1057,7 @@ export async function buildLabelSheet({ orders, size = DEFAULT_SIZE, resolvePack
 async function drawShopifyLabels(selection, resolveShopify, stock = LABEL_SIZES[DEFAULT_SIZE]) {
   if (selection.length === 0) return { pages: [], printed: [], failures: [] };
   if (!resolveShopify) {
-    return { pages: [], printed: [], failures: selection.map((o) => ({ id: o.id, channel: o.channel, reason: 'data pesanan tidak tersedia', kind: 'check' })) };
+    return { pages: [], printed: [], failures: selection.map((o) => ({ id: o.id, channel: o.channel, reason: 'order data unavailable', kind: 'check' })) };
   }
 
   const full = await resolveShopify(selection);
@@ -1066,7 +1066,7 @@ async function drawShopifyLabels(selection, resolveShopify, stock = LABEL_SIZES[
   const found = selection.filter((o) => byId.has(keyOf(o)));
   const failures = selection
     .filter((o) => !byId.has(keyOf(o)))
-    .map((o) => ({ id: o.id, channel: o.channel, kind: 'check', reason: o.channel === 'manual' ? 'transaksi manual tidak ditemukan' : 'pesanan tidak ditemukan di Shopify' }));
+    .map((o) => ({ id: o.id, channel: o.channel, kind: 'check', reason: o.channel === 'manual' ? 'manual sale not found' : 'order not found in Shopify' }));
 
   // Reserved together so a batch of ten gets ten consecutive numbers, and an abandoned
   // print leaves a gap rather than handing the next print the same number.

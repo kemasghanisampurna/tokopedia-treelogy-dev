@@ -32,18 +32,18 @@ export default async function handler(req, res) {
   };
 
   if (req.method !== 'GET' && req.method !== 'HEAD') {
-    fail(405, 'Metode tidak didukung', 'Ekspor hanya menerima GET.');
+    fail(405, 'Method not supported', 'Export only accepts GET.');
     return;
   }
   if (!isConfigured()) {
-    fail(500, 'Dashboard belum dikonfigurasi', 'Kredensial login belum disetel.');
+    fail(500, 'Dashboard not configured', 'Login credentials are not set.');
     return;
   }
 
   const session = parseCookies(req.headers.cookie)[COOKIE_NAME];
   const user = await authenticate(session);
   if (!user) {
-    fail(401, 'Sesi berakhir', 'Masuk kembali lewat dashboard, lalu ulangi ekspor.');
+    fail(401, 'Session expired', 'Sign in again through the dashboard, then export again.');
     return;
   }
   const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`);
@@ -58,7 +58,7 @@ export default async function handler(req, res) {
 
   // A role held to the stock and forecast menus never sees an order, a buyer or a label.
   if (!can(user, 'orders')) {
-    fail(403, 'Tidak berwenang', 'Peran ini tidak bisa mengekspor pesanan.');
+    fail(403, 'Not authorised', 'This role cannot export orders.');
     return;
   }
 
@@ -88,12 +88,12 @@ export default async function handler(req, res) {
     // building, and the trail should say who took it and what was in it.
     await recordActivity({
       actor: user, ip: callerIp(req), menu: 'orders', action: 'export', verb: 'print',
-      target: `${sheet.rows.length} baris`,
-      summary: `Mengekspor ${DATASETS[sheet.dataset].label} sebagai ${format.toUpperCase()}: ${sheet.rows.length} baris dari ${sheet.orderCount} pesanan, ${range.label}`,
+      target: `${sheet.rows.length} rows`,
+      summary: `Exported ${DATASETS[sheet.dataset].label} as ${format.toUpperCase()}: ${sheet.rows.length} rows from ${sheet.orderCount} orders, ${range.label}`,
       changes: [
-        { field: 'Rentang', to: `${range.from} s/d ${range.to}` },
-        { field: 'Kanal', to: sheet.channels.join(', ') },
-        ...(sheet.products ? [{ field: 'Produk', to: sheet.products.join(', ') }] : []),
+        { field: 'Range', to: `${range.from} to ${range.to}` },
+        { field: 'Channel', to: sheet.channels.join(', ') },
+        ...(sheet.products ? [{ field: 'Products', to: sheet.products.join(', ') }] : []),
       ],
     }).catch(() => {});
 
@@ -105,7 +105,7 @@ export default async function handler(req, res) {
     res.end(req.method === 'HEAD' ? undefined : body);
   } catch (error) {
     console.error(`export: gagal - ${error.message}`);
-    fail(502, 'Ekspor gagal', error.message);
+    fail(502, 'Export failed', error.message);
   }
 }
 
@@ -116,7 +116,7 @@ export default async function handler(req, res) {
  */
 async function inventoryExport({ req, res, url, user, fail }) {
   if (!canView(user, 'stock')) {
-    fail(403, 'Tidak berwenang', 'Peran ini tidak bisa mengekspor stok gudang.');
+    fail(403, 'Not authorised', 'This role cannot export warehouse stock.');
     return;
   }
   const format = url.searchParams.get('format') === 'csv' ? 'csv' : 'xlsx';
@@ -130,8 +130,8 @@ async function inventoryExport({ req, res, url, user, fail }) {
     await recordActivity({
       actor: user, ip: callerIp(req), menu: 'stock', action: 'export', verb: 'print',
       target: filename,
-      summary: `Mengekspor riwayat stok gudang sebagai ${format.toUpperCase()}: ${sheet.rows.length} gerakan, ${from} s/d ${to}`,
-      changes: [{ field: 'Rentang', to: `${from} s/d ${to}` }],
+      summary: `Exported warehouse stock history as ${format.toUpperCase()}: ${sheet.rows.length} movements, ${from} to ${to}`,
+      changes: [{ field: 'Range', to: `${from} to ${to}` }],
     }).catch(() => {});
     res.statusCode = 200;
     res.setHeader('Content-Type', type);
@@ -143,7 +143,7 @@ async function inventoryExport({ req, res, url, user, fail }) {
     res.end(req.method === 'HEAD' ? undefined : body);
   } catch (error) {
     console.error(`export: inventory gagal - ${error.message}`);
-    fail(502, 'Ekspor gagal', error.message);
+    fail(502, 'Export failed', error.message);
   }
 }
 
@@ -153,7 +153,7 @@ async function inventoryExport({ req, res, url, user, fail }) {
  */
 async function labelLogExport({ req, res, url, user, fail }) {
   if (!can(user, 'orders') || user.role === 'packer' || !canView(user, 'labels')) {
-    fail(403, 'Tidak berwenang', 'Peran ini tidak bisa mengekspor log cetak label.');
+    fail(403, 'Not authorised', 'This role cannot export the label print log.');
     return;
   }
   const today = businessToday();
@@ -182,8 +182,8 @@ async function labelLogExport({ req, res, url, user, fail }) {
     console.log(`export: log label ${format}, ${sheet.rows.length} baris, ${from} s/d ${to} (${Date.now() - started}ms)`);
     await recordActivity({
       actor: user, ip: callerIp(req), menu: 'labels', action: 'export', verb: 'print', target: filename,
-      summary: `Mengekspor log cetak label sebagai ${format.toUpperCase()}: ${sheet.rows.length} baris, ${from} s/d ${to}`,
-      changes: [{ field: 'Rentang', to: `${from} s/d ${to}` }],
+      summary: `Exported label print log as ${format.toUpperCase()}: ${sheet.rows.length} rows, ${from} to ${to}`,
+      changes: [{ field: 'Range', to: `${from} to ${to}` }],
     }).catch(() => {});
     res.statusCode = 200;
     res.setHeader('Content-Type', type);
@@ -194,6 +194,6 @@ async function labelLogExport({ req, res, url, user, fail }) {
     res.end(req.method === 'HEAD' ? undefined : body);
   } catch (error) {
     console.error(`export: log label gagal - ${error.message}`);
-    fail(502, 'Ekspor gagal', error.message);
+    fail(502, 'Export failed', error.message);
   }
 }

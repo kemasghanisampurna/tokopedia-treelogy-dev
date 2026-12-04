@@ -42,7 +42,7 @@ test('the order popup shows the code, the percentage and the discount total', ()
   }, 0);
   assert.match(html, /WELCOME10/);
   assert.match(html, /10%/);
-  assert.match(html, /Diskon/);
+  assert.match(html, /Discount/);
   assert.match(html, /-Rp79\.500/);
 });
 
@@ -51,8 +51,8 @@ test('a typed-in sale shows a percentage discount as it was typed', () => {
     channel: 'manual', source: 'WA', id: 'WA-1', stage: 'to_ship', createdAt: 0, total: 160000,
     finance: { lines: [{ sku: 'X', name: 'X', qty: 2, unitPrice: 100000, unitDiscount: 20000, discountPercent: 20 }], shipping: 0 },
   }, 0);
-  assert.match(html, /Diskon 20% &middot; -Rp40\.000/);
-  assert.match(html, /Harga barang/);
+  assert.match(html, /Discount 20% &middot; -Rp40\.000/);
+  assert.match(html, /Goods price/);
 });
 
 test('an order without a discount shows no discount rows', () => {

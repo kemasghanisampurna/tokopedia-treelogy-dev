@@ -47,9 +47,9 @@ test('a confirmed swap moves the edited numbers, balances, and counts once', () 
 test('a zero leaves its line out, and all zeros or a bad number record nothing', () => {
   const swap = (back, out) => swapGoods(base(), { key: KEY, resendId: 'RS-1', back, out, by: 'K' });
   assert.deepEqual(quantities(swap([{ code: 'M-037', qty: 0 }], [{ code: 'M-033', qty: 1 }]).doc), { 'M-037': 20, 'M-033': 4 });
-  assert.throws(() => swap([{ code: 'M-037', qty: 0 }], []), /minimal satu/);
-  assert.throws(() => swap([{ code: 'M-037', qty: -1 }], []), /bilangan bulat/);
-  assert.throws(() => swap([{ code: 'M-999', qty: 1 }], []), /tidak ada di gudang/);
+  assert.throws(() => swap([{ code: 'M-037', qty: 0 }], []), /at least one/);
+  assert.throws(() => swap([{ code: 'M-037', qty: -1 }], []), /whole number/);
+  assert.throws(() => swap([{ code: 'M-999', qty: 1 }], []), /is not in the warehouse/);
 });
 
 test('after a swap the order records what really left, and a later cancel offers that', () => {
@@ -99,7 +99,7 @@ test('saving a resend lands on the offer, and the page opens it with the numbers
   assert.match(page, /name="bqty"[^>]*value="1"/);
   assert.match(page, /name="oqty"[^>]*value="2"/);
   assert.doesNotMatch(page, /name="tqty"/, 'the replacement leaves at its label, not here');
-  assert.match(page, /terpotong dari stok saat labelnya dicetak/);
+  assert.match(page, /deducted from stock when its label is printed/);
   assert.match(page, /data-sw-res="M-037" data-now="20"/);
   assert.match(page, /data-sw-res="M-033"[^]*?<b data-sw-after>3<\/b>/, 'the outcome shows the shelf after the swap');
   assert.match(page, /name="action" value="wh_swap"/);

@@ -83,4 +83,4 @@ export async function handedOutShortages() {
 }
 
 /** "#13131: Stok di rak kurang: Pouch Treelogy (perlu 1, ada 0) (dan 2 pesanan lain)" */
-export const shortRefusal = (short) => `${short[0].id}: ${shortageText(short[0].short)}${short.length > 1 ? ` (dan ${short.length - 1} pesanan lain)` : ''}`;
+export const shortRefusal = (short) => `${short[0].id}: ${shortageText(short[0].short)}${short.length > 1 ? ` (and ${short.length - 1} more ${short.length - 1 === 1 ? 'order' : 'orders'})` : ''}`;

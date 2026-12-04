@@ -48,26 +48,26 @@ export const PRODUCT_GROUPS = {
 export const DATASETS = {
   product: {
     id: 'product',
-    label: 'Ringkasan produk',
-    hint: 'Satu baris per produk: berapa terjual, dari berapa pesanan, berapa omzetnya.',
+    label: 'Product summary',
+    hint: 'One row per product: how many sold, from how many orders, and the revenue.',
     sheet: 'Produk',
   },
   order: {
     id: 'order',
-    label: 'Per pesanan',
-    hint: 'Satu baris per pesanan, lengkap dengan pembeli, status, kurir dan resi.',
+    label: 'Per order',
+    hint: 'One row per order, with buyer, status, courier and waybill.',
     sheet: 'Pesanan',
   },
   item: {
     id: 'item',
-    label: 'Per item pesanan',
-    hint: 'Satu baris per produk di tiap pesanan. Paling rinci, untuk rekonsiliasi.',
+    label: 'Per order item',
+    hint: 'One row per product in each order. The most detailed, for reconciliation.',
     sheet: 'Item',
   },
   jubelio: {
     id: 'jubelio',
-    label: 'Format Jubelio',
-    hint: 'Meniru "Daftar Penjualan" Jubelio: 22 kolom, satu baris per pesanan. Potongan biaya marketplace tetap 0 - angkanya ada di laporan settlement, bukan di pesanan.',
+    label: 'Jubelio format',
+    hint: 'Mirrors Jubelio\'s "Daftar Penjualan": 22 columns, one row per order. Marketplace fee deductions stay 0 - those figures are in the settlement report, not in the order.',
     sheet: 'Daftar Penjualan',
   },
 };

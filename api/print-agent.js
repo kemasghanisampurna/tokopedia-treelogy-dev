@@ -34,7 +34,7 @@ const bellOrSleep = (ms) => new Promise((resolve) => {
 const readBody = (req, limit = 64 * 1024) => new Promise((resolve, reject) => {
   const chunks = [];
   let size = 0;
-  req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('body terlalu besar')); req.destroy(); } else chunks.push(c); });
+  req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('body too large')); req.destroy(); } else chunks.push(c); });
   req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
   req.on('error', reject);
 });
@@ -48,8 +48,8 @@ export default async function handler(req, res) {
   };
 
   const auth = agentAuthorized(req.headers.authorization);
-  if (auth === null) { json(503, { error: 'PRINT_AGENT_TOKEN belum disetel di server' }); return; }
-  if (!auth) { json(401, { error: 'token agen tidak cocok' }); return; }
+  if (auth === null) { json(503, { error: 'PRINT_AGENT_TOKEN is not set on the server' }); return; }
+  if (!auth) { json(401, { error: 'agent token does not match' }); return; }
 
   const url = new URL(req.url, 'http://local');
   const agent = {
@@ -76,10 +76,10 @@ export default async function handler(req, res) {
 
   if (req.method === 'POST') {
     let body;
-    try { body = JSON.parse((await readBody(req)) || '{}'); } catch { json(400, { error: 'JSON tidak valid' }); return; }
+    try { body = JSON.parse((await readBody(req)) || '{}'); } catch { json(400, { error: 'invalid JSON' }); return; }
     if (body.heartbeat) { await touchAgent(agent); json(200, { ok: true }); return; }
     const id = String(body.id ?? '');
-    if (!/^[0-9a-f-]{4,40}$/.test(id)) { json(400, { error: 'id pekerjaan tidak valid' }); return; }
+    if (!/^[0-9a-f-]{4,40}$/.test(id)) { json(400, { error: 'invalid job id' }); return; }
     const status = body.status === 'done' ? 'done' : 'failed';
     const finished = await finishJob(id, { status, error: body.error });
     // Printed only now, on the agent's word - not when the job was queued.

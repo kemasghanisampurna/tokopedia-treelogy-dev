@@ -69,19 +69,19 @@ test('the orders view renders one page, links the others, and keeps filters in e
 
   assert.equal((html.match(/<tr class="row"/g) ?? []).length, 25, 'one page of rows');
   assert.equal((html.match(/<div id="od-\d+">/g) ?? []).length, 25, 'one detail per row, no more');
-  assert.match(html, /Menampilkan <b>26&ndash;50<\/b> dari <b>65<\/b> pesanan cocok/);
+  assert.match(html, /Showing <b>26&ndash;50<\/b> of <b>65<\/b> matching orders/);
   assert.match(html, /href="\?view=orders&amp;preset=30d&amp;channel=shopee&amp;page=3&amp;per=25" rel="next"/);
   assert.match(html, /href="\?view=orders&amp;preset=30d&amp;channel=shopee&amp;per=25" rel="prev"/, 'page one is implicit');
   assert.match(html, /aria-current="page">2</);
   assert.match(html, /class="chip is-on" href="\?view=orders&amp;preset=30d&amp;channel=shopee" style="[^"]*" aria-current="true">Shopee/);
-  assert.match(html, /class="chip " href="\?view=orders&amp;preset=30d">Semua kanal/, 'the chip that clears the channel drops the parameter and the page');
+  assert.match(html, /class="chip " href="\?view=orders&amp;preset=30d">All channels/, 'the chip that clears the channel drops the parameter and the page');
   assert.match(html, /name="channel" value="shopee"/, 'the search form carries the chips along');
   assert.doesNotMatch(html, /data-search=/, 'the old client-side filter data is gone with the script that read it');
-  assert.match(html, /130 pesanan pada rentang ini/);
+  assert.match(html, /130 orders in this range/);
 
   const none = renderDashboard({ orders: [], summary: summarize(all), filter: { channel: 'all', stage: 'all', q: 'zzz' }, paging: { page: 1, perPage: 50 }, baseQuery: 'view=orders&q=zzz', ...common });
-  assert.match(none, /Tidak ada pesanan yang cocok/);
-  assert.match(none, /Hapus pencarian/);
+  assert.match(none, /No orders match/);
+  assert.match(none, /Clear search/);
 });
 
 test('jurnal and reviews page the same way', () => {
@@ -90,7 +90,7 @@ test('jurnal and reviews page the same way', () => {
   const overview = syncOverview({ orders: many, ledger: { orders: {} } });
   const jurnal = renderJurnal({ overview, live: false, depositTo: null, configured: true, paging: { page: 2, perPage: 50 }, baseQuery: 'view=jurnal&preset=30d', ...common });
   assert.equal((jurnal.match(/<tr data-state/g) ?? []).length, 10);
-  assert.match(jurnal, /dari <b>60<\/b> pesanan/);
+  assert.match(jurnal, /of <b>60<\/b> orders/);
 
   const review = (i) => ({ id: String(i), channel: 'shopee', productName: 'X', productUrl: '', variantName: '', sku: null, rating: 5, text: 't', reviewerName: 'a', anonymous: false, createdAt: '2026-09-01T00:00:00.000Z', createdAtEpoch: 1_788_000_000 + i, createdAtPrecision: 'exact', createdAtRelative: '', reply: null, images: [], videos: [], likes: 0 });
   const reviews = Array.from({ length: 120 }, (_, i) => review(i));
@@ -98,7 +98,7 @@ test('jurnal and reviews page the same way', () => {
   const stats = { written: { count: 120, average: 5, low: 0 }, last30Days: { count: 0, average: null, low: 0 }, byRating: { 5: 120 }, bySku: {}, byChannel: { shopee: { count: 120, average: 5, low: 0 } }, unreplied: 120 };
   const html = renderReviews({ doc, stats, reviews, paging: { page: 3, perPage: 50 }, baseQuery: 'view=reviews&channel=shopee', ...common });
   assert.equal((html.match(/<article class="rv /g) ?? []).length, 20);
-  assert.match(html, /Menampilkan <b>101&ndash;120<\/b> dari <b>120<\/b> ulasan/);
+  assert.match(html, /Showing <b>101&ndash;120<\/b> of <b>120<\/b> reviews/);
   assert.match(html, /href="\?view=reviews&amp;channel=shopee&amp;page=2" rel="prev"/);
 });
 

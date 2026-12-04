@@ -23,9 +23,9 @@ test('a late review is new however old the date it carries', () => {
 test('the buttons say how many are new, and say so when there are none', () => {
   const some = klaviyoButtons({ baseQuery: 'view=reviews', klaviyo: { fresh: 67, last: { at: 1789970412, count: 2065 } } });
   assert.match(some, /export=klaviyo&amp;only=new/);
-  assert.match(some, /Unduh baru untuk Klaviyo · 67/);
-  assert.match(some, /Terakhir diunduh .* · 2065 ulasan/);
+  assert.match(some, /Download new for Klaviyo · 67/);
+  assert.match(some, /Last downloaded .* · 2065 reviews/);
   const none = klaviyoButtons({ baseQuery: 'view=reviews', klaviyo: { fresh: 0, last: null } });
   assert.doesNotMatch(none, /only=new/);
-  assert.match(none, /Tidak ada ulasan baru/);
+  assert.match(none, /No new reviews/);
 });

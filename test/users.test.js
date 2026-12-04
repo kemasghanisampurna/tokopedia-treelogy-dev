@@ -30,10 +30,10 @@ test('passwords are hashed with scrypt and verified in constant shape', () => {
 });
 
 test('the password rules are the same on the page and in the store', () => {
-  assert.match(passwordProblem('pendek', 'pendek'), /minimal/);
-  assert.match(passwordProblem('cukup-panjang', 'cukup-panjangx'), /Konfirmasi/);
+  assert.match(passwordProblem('pendek', 'pendek'), /at least/);
+  assert.match(passwordProblem('cukup-panjang', 'cukup-panjangx'), /confirmation/);
   assert.match(passwordProblem('dewi@treelogy.com', 'dewi@treelogy.com', { email: 'Dewi@treelogy.com' }), /email/);
-  assert.match(passwordProblem('aaaaaaaaaa', 'aaaaaaaaaa'), /berulang/);
+  assert.match(passwordProblem('aaaaaaaaaa', 'aaaaaaaaaa'), /repeated/);
   assert.equal(passwordProblem('kopi-susu-pagi', 'kopi-susu-pagi'), null);
   assert.ok(MIN_PASSWORD_LENGTH >= 8);
 });
@@ -46,7 +46,7 @@ test('the owner comes from the environment and is never stored', async () => {
   assert.equal(users.length, 1);
   assert.equal(users[0].id, OWNER_ID);
   assert.equal(await readDoc(USERS_DOC), null, 'daftar pengguna tidak ditulis hanya karena dibaca');
-  await assert.rejects(inviteUser({ email: 'kemas@treelogy.com', name: 'K', role: 'admin', by }), /pemilik/);
+  await assert.rejects(inviteUser({ email: 'kemas@treelogy.com', name: 'K', role: 'admin', by }), /owner/);
 });
 
 test('an invitation creates a pending user and a one-time token, never a password', async () => {
@@ -64,10 +64,10 @@ test('an invitation creates a pending user and a one-time token, never a passwor
   assert.notEqual(stored.invite.tokenHash, token, 'yang disimpan adalah hash, bukan tokennya');
   assert.equal(stored.passwordHash, null);
 
-  await assert.rejects(inviteUser({ email: 'dewi@treelogy.com', name: 'Lagi', role: 'viewer', by }), /sudah terdaftar/);
+  await assert.rejects(inviteUser({ email: 'dewi@treelogy.com', name: 'Lagi', role: 'viewer', by }), /already registered/);
   await assert.rejects(inviteUser({ email: 'bukan-email', name: 'X', role: 'viewer', by }), /email/);
-  await assert.rejects(inviteUser({ email: 'x@y.co', name: '', role: 'viewer', by }), /nama/);
-  await assert.rejects(inviteUser({ email: 'x@y.co', name: 'X', role: 'owner', by }), /peran/);
+  await assert.rejects(inviteUser({ email: 'x@y.co', name: '', role: 'viewer', by }), /name/);
+  await assert.rejects(inviteUser({ email: 'x@y.co', name: 'X', role: 'owner', by }), /role/);
 });
 
 test('the invitee activates with a password of their own and can then sign in', async () => {
@@ -76,15 +76,15 @@ test('the invitee activates with a password of their own and can then sign in', 
   assert.equal(pending.email, 'dewi@treelogy.com');
   assert.equal(await findInvite('salah-' + token), null);
 
-  await assert.rejects(activateUser({ token, password: 'pendek', confirm: 'pendek' }), /minimal/);
-  await assert.rejects(activateUser({ token, password: 'kopi-susu-pagi', confirm: 'beda' }), /Konfirmasi/);
+  await assert.rejects(activateUser({ token, password: 'pendek', confirm: 'pendek' }), /at least/);
+  await assert.rejects(activateUser({ token, password: 'kopi-susu-pagi', confirm: 'beda' }), /confirmation/);
   assert.equal((await findInvite(token)).status, 'invited', 'gagal validasi tidak menghanguskan tautan');
 
   const active = await activateUser({ token, password: 'kopi-susu-pagi', confirm: 'kopi-susu-pagi' });
   assert.equal(active.status, 'active');
   assert.equal(active.invite, null);
   assert.equal(await findInvite(token), null, 'tautan sekali pakai');
-  await assert.rejects(activateUser({ token, password: 'kopi-susu-pagi', confirm: 'kopi-susu-pagi' }), /tidak berlaku/);
+  await assert.rejects(activateUser({ token, password: 'kopi-susu-pagi', confirm: 'kopi-susu-pagi' }), /not valid/);
 
   assert.equal((await verifyLogin('dewi@treelogy.com', 'kopi-susu-pagi')).id, active.id);
   assert.equal(await verifyLogin('dewi@treelogy.com', 'salah'), null);
@@ -100,7 +100,7 @@ test('a renewed invitation retires the old link', async () => {
   assert.equal(await findInvite(first.token), null);
   assert.ok(await findInvite(second.token));
   await activateUser({ token: second.token, password: 'kopi-susu-pagi', confirm: 'kopi-susu-pagi' });
-  await assert.rejects(renewInvite(first.user.id, by), /sudah aktif/);
+  await assert.rejects(renewInvite(first.user.id, by), /already active/);
 });
 
 test('a session is bound to the user and dies with a disable, a delete or a new password', async () => {
@@ -133,10 +133,10 @@ test('roles gate what a session may do', async () => {
   assert.equal(can(null, 'write'), false);
 
   const { user } = await inviteUser({ email: 'dewi@treelogy.com', name: 'Dewi', role: 'viewer', by });
-  await assert.rejects(updateUser(user.id, { status: 'disabled' }), /belum mengaktifkan/);
-  await assert.rejects(updateUser(user.id, { role: 'owner' }), /peran/);
+  await assert.rejects(updateUser(user.id, { status: 'disabled' }), /has not activated/);
+  await assert.rejects(updateUser(user.id, { role: 'owner' }), /role/);
   await assert.rejects(updateUser(OWNER_ID, { role: 'viewer' }), /environment/);
-  await assert.rejects(removeUser(OWNER_ID), /pemilik/);
+  await assert.rejects(removeUser(OWNER_ID), /owner/);
   const { after } = await updateUser(user.id, { role: 'admin' });
   assert.equal(after.role, 'admin');
 });

@@ -46,7 +46,7 @@ test('the shelf page shows the three figures and counts the orders still to proc
   assert.match(html, /wh__fig--shelf"[^>]*><b class="mono">10<\/b>/);
   assert.match(html, /wh__fig--claimed"[^>]*><b class="mono">4<\/b>/);
   assert.match(html, /wh__fig--avail"[^>]*><b class="mono">6<\/b>/);
-  assert.match(html, /1<\/span><span class="stat__l">pesanan perlu diproses/);
+  assert.match(html, /1<\/span><span class="stat__l">orders to process/);
   const short = renderWarehouse({ warehouse, reserve: reserveFor(warehouse, [order('#1', [{ sku: 'OMC-90-001', qty: 14 }])]), csrf: 't', flash: null, user: null, range: {}, errors: {}, shopeeShop: null, generatedAt: 0 });
   assert.match(short, /wh__fig--avail"[^>]*><b class="mono is-short">-4<\/b>/, 'more claimed than on the shelf is said in red');
 });
@@ -68,7 +68,7 @@ test('the shelf is shared out in turn: handed-out parcels first, oldest hand-out
   assert.equal(short('#5'), true, 'nor a parcel nobody has been handed yet');
   assert.equal(short('#9'), false, 'one already taken off the shelf needs nothing');
   assert.deepEqual(turn.get('shopify:#4'), [{ code: caps90, name: 'Moringa Capsules 90 caps', need: 1, have: 0, shelf: 3 }]);
-  assert.equal(shortageText(turn.get('shopify:#4')), 'Stok di rak kurang: Moringa Capsules 90 caps (perlu 1, 3 di rak sudah untuk pesanan lain)');
+  assert.equal(shortageText(turn.get('shopify:#4')), 'Not enough stock on the shelf: Moringa Capsules 90 caps (need 1, the 3 on the shelf are already for other orders)');
 
   // Handing out: the ticked ones queue behind everything already handed out.
   const fresh = shortagesInTurn(doc, [one('#7'), one('#8')], { orders: { 'shopify:#1': { at: 1 } } }, { fresh: ['shopify:#7', 'shopify:#8'] });
@@ -81,7 +81,7 @@ test('the shelf is shared out in turn: handed-out parcels first, oldest hand-out
   const big = order('#20', [{ sku: 'OMC-90-001', qty: 3 }]);
   const mix = shortagesInTurn(doc, [one('#21'), big, one('#22')]);
   assert.deepEqual([mix.get('shopify:#21').length, mix.get('shopify:#20').length > 0, mix.get('shopify:#22').length], [0, true, 0]);
-  assert.equal(shortageText(mix.get('shopify:#20')), 'Stok di rak kurang: Moringa Capsules 90 caps (perlu 3, sisa 2 - 1 dari 3 di rak sudah untuk pesanan lain)');
+  assert.equal(shortageText(mix.get('shopify:#20')), 'Not enough stock on the shelf: Moringa Capsules 90 caps (need 3, 2 left - 1 of the 3 on the shelf are already for other orders)');
 });
 
 test('a shelf item reads under its catalogue name; one no single product stands for keeps its own', async () => {

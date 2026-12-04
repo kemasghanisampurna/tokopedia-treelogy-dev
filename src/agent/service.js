@@ -44,7 +44,7 @@ export async function fetchStorefrontProducts({ fetchImpl = fetchWithTimeout } =
   });
   if (!response.ok) throw new Error(`products.json HTTP ${response.status}`);
   const data = await response.json();
-  if (!Array.isArray(data?.products)) throw new Error('products.json tanpa daftar produk');
+  if (!Array.isArray(data?.products)) throw new Error('products.json has no product list');
   return data.products.filter((p) => WANTED.has(p?.handle)).map(slim);
 }
 
@@ -66,7 +66,7 @@ export async function loadCatalog({ products = storefrontProducts, config = load
   // loadAgentConfig never rejects; a stand-in that does is treated like a broken store.
   const settled = cfg.status === 'fulfilled'
     ? cfg.value
-    : { config: defaultConfig(), source: 'fallback', problem: 'config tidak terbaca', updatedAt: null, updatedBy: null };
+    : { config: defaultConfig(), source: 'fallback', problem: 'config could not be read', updatedAt: null, updatedBy: null };
   const built = buildCatalog({ storefrontProducts: feed.value, config: settled.config, configSource: settled.source, now });
   if (built.warnings.length) {
     console.warn(`agent: ${built.warnings.length} varian tidak cocok lewat id - ${built.warnings.map((w) => `${w.key}:${w.how}`).join(', ')}`);

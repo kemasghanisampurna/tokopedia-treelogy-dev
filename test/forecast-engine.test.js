@@ -166,7 +166,7 @@ test('the whole engine runs on synthetic history and produces checkable rows', a
   assert.ok(row.stock.daysOfCover > 0);
   // A component that never sold is present but honest about having no basis.
   const quiet = result.rows.find((r) => r.sku === 'Bamboo-Whisk');
-  assert.equal(quiet.status, 'belum cukup data');
+  assert.equal(quiet.status, 'not enough data');
   assert.deepEqual(quiet.forecasts, {});
 });
 

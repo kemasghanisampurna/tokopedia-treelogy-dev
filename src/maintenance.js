@@ -42,12 +42,12 @@ export function shouldServeMaintenance(req, pathname, env = process.env) {
 }
 
 export const MAINTENANCE_HTML = `<!doctype html>
-<html lang="id">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Sedang dalam pemeliharaan - Treelogy</title>
+<title>Under maintenance - Treelogy</title>
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
@@ -70,10 +70,10 @@ export const MAINTENANCE_HTML = `<!doctype html>
 <body>
 <main>
   <div class="mark" aria-hidden="true">T</div>
-  <h1>Sedang dalam pemeliharaan</h1>
-  <p>Layanan Omnichannel Treelogy sedang dalam perbaikan dan untuk sementara tidak bisa diakses.</p>
-  <p>Silakan coba lagi nanti.</p>
-  <small>Under maintenance - Treelogy Omnichannel</small>
+  <h1>Under maintenance</h1>
+  <p>Treelogy Omnichannel is being worked on and is temporarily unavailable.</p>
+  <p>Please try again later.</p>
+  <small>Treelogy Omnichannel</small>
 </main>
 </body>
 </html>
@@ -95,8 +95,8 @@ export const MAINTENANCE_ALERT = {
   id: 0,
   kind: 'maintenance',
   tone: 'warn',
-  title: 'Sedang dalam pemeliharaan - halaman ini sudah tidak aktif. Data di layar tidak diperbarui dan perubahan tidak disimpan.',
-  data: { channelName: 'Sistem', id: 'Maintenance' },
+  title: 'Under maintenance - this page is no longer active. The data on screen is not updating and changes are not saved.',
+  data: { channelName: 'System', id: 'Maintenance' },
 };
 
 export function sendMaintenanceStream(res) {

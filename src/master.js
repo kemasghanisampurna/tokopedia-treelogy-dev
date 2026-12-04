@@ -11,7 +11,7 @@ export const CATEGORIES = {
   powder: 'Moringa Powder',
   capsules: 'Moringa Capsules',
   oil: 'Moringa Seed Oil',
-  set: 'Set & Aksesori',
+  set: 'Set & Accessories',
   bundle: 'Bundle & Protocol',
   gift: 'Free Gift / Merchandise',
 };

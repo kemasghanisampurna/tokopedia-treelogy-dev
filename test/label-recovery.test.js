@@ -27,12 +27,12 @@ test('failures are sorted by what to do about them, not by what went wrong', () 
     ],
   });
 
-  assert.match(html, /Gangguan sesaat di platform/);
-  assert.match(html, /Dokumen belum terbit di kurir/);
-  assert.match(html, /Perlu diperiksa dulu/);
+  assert.match(html, /A momentary platform glitch/);
+  assert.match(html, /Document not issued by the courier yet/);
+  assert.match(html, /Needs checking first/);
   // Ordered by how soon the bench can act: now, in a few minutes, not by printing at all.
-  assert.ok(html.indexOf('Gangguan sesaat') < html.indexOf('Dokumen belum terbit'));
-  assert.ok(html.indexOf('Dokumen belum terbit') < html.indexOf('Perlu diperiksa'));
+  assert.ok(html.indexOf('A momentary platform glitch') < html.indexOf('Document not issued'));
+  assert.ok(html.indexOf('Document not issued') < html.indexOf('Needs checking'));
 });
 
 test('the retry button carries exactly the orders worth asking about again', () => {
@@ -49,7 +49,7 @@ test('the retry button carries exactly the orders worth asking about again', () 
   // Reprinting a cancelled order is guaranteed to fail, and the minutes before the
   // courier arrives are the one thing the bench has least of.
   assert.ok(!/value="tiktok_shop:C"/.test(html), 'yang tidak mungkin berhasil tidak ikut');
-  assert.match(html, /Coba cetak lagi 2 pesanan/);
+  assert.match(html, /Retry printing 2 orders/);
   assert.match(html, /name="size" value="a6"/);
   assert.match(html, /name="csrf" value="tok"/);
   // An order that needs a person gets somewhere to go instead of a button.
@@ -64,8 +64,8 @@ test('a run with nothing to lose retries itself, once, in the open', () => {
 
   assert.match(html, /id="retryform"/);
   assert.match(script, /if \(retryForm && true\)/);
-  assert.match(script, /mencoba lagi otomatis dalam/);
-  assert.match(script, /klik di mana saja untuk membatalkan/);
+  assert.match(script, /retrying automatically in/);
+  assert.match(script, /click anywhere to cancel/);
 });
 
 test('a run that produced labels never navigates away from them by itself', () => {
@@ -77,7 +77,7 @@ test('a run that produced labels never navigates away from them by itself', () =
   });
 
   assert.match(scripts(html).join('\n'), /if \(retryForm && false\)/);
-  assert.match(html, /Coba cetak lagi 1 pesanan/, 'tombolnya tetap ada');
+  assert.match(html, /Retry printing 1 order/, 'tombolnya tetap ada');
 });
 
 test('an automatic retry never happens twice', () => {
@@ -94,7 +94,7 @@ test('waiting for a courier is not something five seconds fixes', () => {
     failures: [{ id: 'B', channel: 'shopee', reason: 'nomor resi belum terbit', kind: 'wait' }],
   });
   assert.match(scripts(html).join('\n'), /if \(retryForm && false\)/);
-  assert.match(html, /Coba cetak lagi 1 pesanan/);
+  assert.match(html, /Retry printing 1 order/);
 });
 
 test('a report with no labels at all is still a working page, not a dead end', () => {
@@ -102,14 +102,14 @@ test('a report with no labels at all is still a working page, not a dead end', (
     failures: [{ id: 'A', channel: 'shopee', reason: 'sesaat', kind: 'retry' }],
   });
   assert.ok(!/Buka 0 tab cetak/.test(html), 'tidak menawarkan membuka nol tab');
-  assert.match(html, /Kembali/);
+  assert.match(html, /Back/);
   for (const body of scripts(html)) assert.doesNotThrow(() => new Function(body));
 });
 
 test('a failure with no kind at all is treated as one for a person to look at', () => {
   // Every raise site names a kind, but a page must not become a retry loop if one forgets.
   const html = report({ failures: [{ id: 'A', channel: 'shopee', reason: 'entah' }] });
-  assert.match(html, /Perlu diperiksa dulu/);
+  assert.match(html, /Needs checking first/);
   assert.ok(!/name="order"/.test(html));
   assert.match(scripts(html).join('\n'), /if \(retryForm && false\)/);
 });
@@ -122,5 +122,5 @@ test('without a token the page offers no retry it cannot actually post', () => {
 
 test('a print the ledger could not record says so on the report', () => {
   assert.doesNotMatch(report(), /catatan cetaknya gagal/);
-  assert.match(report({ unrecorded: 'store down' }), /catatan cetaknya gagal disimpan \(store down\)/);
+  assert.match(report({ unrecorded: 'store down' }), /print record could not be saved \(store down\)/);
 });

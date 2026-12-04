@@ -44,7 +44,7 @@ export const PREFIXES = {
    * book - the goods that went out wrongly stay with the customer by house rule, so they
    * are a loss and not a return.
    */
-  RS: { label: 'Kirim ulang', channel: null, ships: true },
+  RS: { label: 'Resend', channel: null, ships: true },
   // Shopify splits by how the buyer paid.
   WA: { label: 'Shopify via Xendit', channel: 'shopify' },
   WX: { label: 'Shopify Payments', channel: 'shopify' },

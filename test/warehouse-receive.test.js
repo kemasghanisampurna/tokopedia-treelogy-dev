@@ -13,10 +13,10 @@ const { handleWrite } = await import('../api/dashboard.js');
 const owner = { id: 'owner', email: 'o@x', name: 'O', role: 'owner', status: 'active' };
 const form = (pairs) => { const f = new URLSearchParams(); for (const [k, v] of pairs) f.append(k, v); return f; };
 
-test('the Stok tab offers a Tambah stok button with a delivery form', () => {
+test('the Stok tab offers a Add stock button with a delivery form', () => {
   const warehouse = openWarehouse(emptyWarehouse(), { now: (OPENING_AT + 60) * 1000 });
   const html = renderWarehouse({ warehouse, csrf: 'c', user: owner, range: { preset: '7d' }, errors: {}, generatedAt: Date.now() });
-  assert.match(html, /data-open-receive[^>]*>.*Tambah stok/s);
+  assert.match(html, /data-open-receive[^>]*>.*Add stock/s);
   assert.match(html, /name="action" value="wh_receive"/);
   assert.match(html, /name="token" value="[a-f0-9-]{36}"/);
 });
@@ -37,7 +37,7 @@ test('a delivery posted from the form adds to the shelf once, and a resubmit add
 test('a delivery with a bad line is refused and moves nothing', async () => {
   const before = await loadWarehouse();
   const pairs = [['action', 'wh_receive'], ['token', 'aaaaaaaa-bbbb-cccc-dddd-000000000002'], ['code', 'M-037'], ['qty', '5'], ['code', 'M-038'], ['qty', '0']];
-  await assert.rejects(() => handleWrite(form(pairs), '127.0.0.1', owner, 'csrf'), /bilangan bulat/);
+  await assert.rejects(() => handleWrite(form(pairs), '127.0.0.1', owner, 'csrf'), /whole number/);
   assert.equal((await loadWarehouse()).items['M-037'].qty, before.items['M-037'].qty);
 });
 
@@ -71,10 +71,10 @@ test('answering a refund row puts the goods back once, and the factory cannot an
   }, emptyWarehouse());
   const before = (await loadWarehouse()).items['M-039'].qty;
   const answer = (user, decision, token) => handleWrite(form([['action', 'wh_refund'], ['key', 'shopee|R9'], ['decision', decision], ['token', token]]), '127.0.0.1', user, 'csrf');
-  await assert.rejects(() => answer({ id: 'f', email: 'f@x', name: 'F', role: 'factory', status: 'active' }, 'back', 'aaaaaaaaaaaaaaaa-1'), /hanya bisa melihat/);
+  await assert.rejects(() => answer({ id: 'f', email: 'f@x', name: 'F', role: 'factory', status: 'active' }, 'back', 'aaaaaaaaaaaaaaaa-1'), /can only view/);
   const out = await answer(owner, 'back', 'aaaaaaaaaaaaaaaa-2');
-  assert.match(out.message, /kembali ke rak/);
+  assert.match(out.message, /back on the rack/);
   assert.equal((await loadWarehouse()).items['M-039'].qty, before + 1);
-  await assert.rejects(() => answer(owner, 'gone', 'aaaaaaaaaaaaaaaa-3'), /sudah diputuskan/);
+  await assert.rejects(() => answer(owner, 'gone', 'aaaaaaaaaaaaaaaa-3'), /already been decided/);
   assert.equal((await loadWarehouse()).items['M-039'].qty, before + 1);
 });

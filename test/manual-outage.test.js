@@ -57,8 +57,8 @@ test('the screen says saved and waiting, and does not celebrate', () => {
   const out = manualOutcome({ status: 'queued', id: 'DP-1', total: 795000 });
   assert.equal(out.kind, 'ok');
   assert.equal(out.celebrate, undefined);
-  assert.match(out.message, /tersimpan di daftar pesanan senilai Rp795\.000/);
-  assert.match(out.message, /dikirim otomatis/);
+  assert.match(out.message, /saved in the order list for Rp795\.000/);
+  assert.match(out.message, /sent automatically/);
 });
 
 test('a queued sale is due at once, never alerts for itself, and keeps a real failure count', async () => {

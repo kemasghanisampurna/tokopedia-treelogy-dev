@@ -133,9 +133,9 @@ test('only a typed-in sale offers the delete button, and it asks first', () => {
 
   assert.match(html, /name="action" value="discard_manual"/);
   assert.equal((html.match(/value="discard_manual"/g) ?? []).length, 1);
-  assert.match(html, /Hapus transaksi/);
+  assert.match(html, /Delete transaction/);
   // The question names the code, the money and what else goes with it.
-  assert.match(html, /data-confirm="Hapus CS-260929-00002GP senilai Rp1\.265\.000\?[^"]*Jurnal ikut dihapus/);
+  assert.match(html, /data-confirm="Delete CS-260929-00002GP worth Rp1\.265\.000\?[^"]*deleted too/);
   assert.match(html, /um__act--bad/, 'dialognya bernada merah, seperti hapus pengguna');
 });
 
@@ -147,7 +147,7 @@ test('a marketplace order offers Refund, a typed-in sale does not', () => {
   const html = page([manual, { ...manual, channel: 'shopify', id: '#11107', source: undefined }]);
   assert.equal((html.match(/value="refund_order"/g) ?? []).length, 1);
   assert.match(html, /name="channel" value="shopify">\s*<input type="hidden" name="order" value="#11107">/);
-  assert.match(html, /data-confirm="Refund #11107 senilai [^"]*retur penjualan di Mekari Jurnal[^"]*tim finance/);
+  assert.match(html, /data-confirm="Refund #11107 worth [^"]*sales return in Mekari Jurnal[^"]*finance team/);
   assert.ok(!/refund_order/.test(page([manual])));
   assert.ok(!/refund_order/.test(page([{ ...manual, channel: 'shopify', id: '#1', source: undefined }], { csrf: null })));
 });

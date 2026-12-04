@@ -17,7 +17,7 @@ import { stockTabs, TABS_STYLE } from './warehouse.js';
 
 const fmt = (n) => Number(n ?? 0).toLocaleString('id-ID');
 const when = (at) => (at
-  ? new Date(at * 1000).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
+  ? new Date(at * 1000).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
   : '');
 const KIND_TONE = { send: 'k-in', sale: 'k-order', back: 'k-back', count: 'k-count', unsale: 'k-back' };
 
@@ -29,10 +29,10 @@ export function phoneChip(store, { compact = false } = {}) {
   const link = waLink(store?.phone);
   if (link) {
     return `<a class="cs__wa${compact ? ' cs__wa--sm' : ''}" href="${escape(link)}" target="_blank" rel="noopener noreferrer"
-      title="Chat WhatsApp ${escape(store.name)}" aria-label="Chat WhatsApp ${escape(store.name)} di ${escape(phoneDisplay(store.phone))}">${WA}<span class="mono">${escape(phoneDisplay(store.phone))}</span></a>`;
+      title="Chat with ${escape(store.name)} on WhatsApp" aria-label="Chat with ${escape(store.name)} on WhatsApp at ${escape(phoneDisplay(store.phone))}">${WA}<span class="mono">${escape(phoneDisplay(store.phone))}</span></a>`;
   }
-  if (store?.phoneRaw) return `<span class="cs__wa cs__wa--bad" title="Nomor tidak valid, perbaiki lewat Ubah data toko">${svg('warn')}<span class="mono">${escape(store.phoneRaw)}</span></span>`;
-  return '<span class="cs__wa cs__wa--none">Tanpa nomor</span>';
+  if (store?.phoneRaw) return `<span class="cs__wa cs__wa--bad" title="Invalid number, fix it under Edit shop details">${svg('warn')}<span class="mono">${escape(store.phoneRaw)}</span></span>`;
+  return '<span class="cs__wa cs__wa--none">No number</span>';
 }
 
 const initials = (name) => String(name ?? '').replace(/\(.*?\)/g, ' ').split(/[\s&]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '·';
@@ -51,13 +51,13 @@ export function renderConsignment({ warehouse, csrf, flash, user, store: focus =
   const shelfUnits = Object.values(items).reduce((n, i) => n + Math.max(0, i.qty), 0);
   const badPhones = stores.filter((s) => !waLink(s.phone)).length;
 
-  const kpis = `<section class="strip wh__strip" aria-label="Ringkasan consignment">
-    <span class="stat"><span class="stat__n">${fmt(stores.length)}</span><span class="stat__l">toko consignment</span></span>
-    <span class="stat"><span class="stat__n">${fmt(holding)}</span><span class="stat__l">toko memegang barang</span></span>
-    <span class="stat"><span class="stat__n">${fmt(totalUnits)}</span><span class="stat__l">unit di toko</span></span>
-    <span class="stat"><span class="stat__n">${fmt(sent30)}</span><span class="stat__l">dikirim 30 hari</span></span>
-    <span class="stat"><span class="stat__n">${fmt(sold30)}</span><span class="stat__l">terjual 30 hari</span></span>
-    ${badPhones ? `<span class="stat stat--warn" title="Toko tanpa nomor WhatsApp yang valid"><span class="stat__n">${fmt(badPhones)}</span><span class="stat__l">nomor perlu dicek</span></span>` : ''}
+  const kpis = `<section class="strip wh__strip" aria-label="Consignment summary">
+    <span class="stat"><span class="stat__n">${fmt(stores.length)}</span><span class="stat__l">consignment shops</span></span>
+    <span class="stat"><span class="stat__n">${fmt(holding)}</span><span class="stat__l">shops holding goods</span></span>
+    <span class="stat"><span class="stat__n">${fmt(totalUnits)}</span><span class="stat__l">units at shops</span></span>
+    <span class="stat"><span class="stat__n">${fmt(sent30)}</span><span class="stat__l">sent in 30 days</span></span>
+    <span class="stat"><span class="stat__n">${fmt(sold30)}</span><span class="stat__l">sold in 30 days</span></span>
+    ${badPhones ? `<span class="stat stat--warn" title="Shops without a valid WhatsApp number"><span class="stat__n">${fmt(badPhones)}</span><span class="stat__l">numbers to check</span></span>` : ''}
   </section>`;
 
   const hidden = `<input type="hidden" name="csrf" value="${escape(csrf)}"><input type="hidden" name="view" value="stock"><input type="hidden" name="back" value="?view=stock&amp;tab=consignment">`;
@@ -68,10 +68,10 @@ export function renderConsignment({ warehouse, csrf, flash, user, store: focus =
 
   // ---- the shops
   const storeFields = (s = null) => `
-    <label class="cs__f"><span>Nama toko</span><input name="name" maxlength="120" required value="${escape(s?.name ?? '')}" placeholder="mis. Alchemy Canggu" autocomplete="off"></label>
-    <label class="cs__f"><span>Nomor WhatsApp</span><input name="phone" type="tel" maxlength="40" value="${escape(s ? (s.phone ? phoneDisplay(s.phone) : s.phoneRaw ?? '') : '')}" placeholder="0812-3456-7890" autocomplete="off" inputmode="tel" data-wa-input>
-      <small class="cs__hint" data-wa-hint>Format apa saja; disimpan sebagai +62 xxx-xxxx-xxxx</small></label>
-    <label class="cs__f cs__f--wide"><span>Alamat</span><textarea name="address" rows="2" maxlength="400" placeholder="Jalan, kelurahan, kecamatan, kota">${escape(s?.address ?? '')}</textarea></label>`;
+    <label class="cs__f"><span>Shop name</span><input name="name" maxlength="120" required value="${escape(s?.name ?? '')}" placeholder="e.g. Alchemy Canggu" autocomplete="off"></label>
+    <label class="cs__f"><span>WhatsApp number</span><input name="phone" type="tel" maxlength="40" value="${escape(s ? (s.phone ? phoneDisplay(s.phone) : s.phoneRaw ?? '') : '')}" placeholder="0812-3456-7890" autocomplete="off" inputmode="tel" data-wa-input>
+      <small class="cs__hint" data-wa-hint>Any format; saved as +62 xxx-xxxx-xxxx</small></label>
+    <label class="cs__f cs__f--wide"><span>Address</span><textarea name="address" rows="2" maxlength="400" placeholder="Street, village, district, city">${escape(s?.address ?? '')}</textarea></label>`;
 
   const storeRow = (s) => {
     const stock = Object.entries(consign.stock[s.id] ?? {}).filter(([, q]) => q !== 0)
@@ -85,100 +85,100 @@ export function renderConsignment({ warehouse, csrf, flash, user, store: focus =
         <span class="cs__mono" aria-hidden="true">${escape(initials(s.name))}</span>
         <span class="cs__who">
           <button type="button" class="cs__name" aria-expanded="${open}" aria-controls="${body}">${escape(s.name)}</button>
-          <span class="cs__addr">${s.address ? `${svg('pin')}<span>${escape(s.address)}</span>` : '<span class="dim">Alamat belum diisi</span>'}</span>
+          <span class="cs__addr">${s.address ? `${svg('pin')}<span>${escape(s.address)}</span>` : '<span class="dim">No address yet</span>'}</span>
         </span>
         <span class="cs__phone">${phoneChip(s)}</span>
-        <span class="cs__units${units ? '' : ' is-zero'}${short ? ' is-short' : ''}" title="${short ? 'Ada barang minus: terjual sebelum kirimannya dicatat' : 'Unit di toko ini'}"><b class="mono">${fmt(units)}</b><small>unit</small></span>
+        <span class="cs__units${units ? '' : ' is-zero'}${short ? ' is-short' : ''}" title="${short ? 'Some items are negative: sold before their shipment was recorded' : 'Units at this shop'}"><b class="mono">${fmt(units)}</b><small>units</small></span>
         <span class="cs__chev" aria-hidden="true">${svg('chevR')}</span>
       </div>
       <div class="cs__body" id="${body}"${open ? '' : ' hidden'}>
         ${stock.length ? `<ul class="cs__stock">${stock.map(([code, qty]) => `<li class="${qty < 0 ? 'is-short' : ''}">
             <span class="cs__iname">${escape(items[code]?.name ?? code)}</span><span class="mono dim cs__icode">${escape(code)}</span>
             <b class="mono">${fmt(qty)}</b></li>`).join('')}</ul>`
-          : '<p class="cs__empty">Belum ada barang di toko ini. Kirim lewat panel <b>Kirim ke consignment</b>.</p>'}
+          : '<p class="cs__empty">No goods at this shop yet. Send some from the <b>Send to consignment</b> panel.</p>'}
         <div class="cs__links">
-          <a class="cs__lnk" href="?view=stock&amp;tab=consignment&amp;store=${encodeURIComponent(s.id)}#riwayat-cs">${svg('history')}<span>Riwayat toko ini</span></a>
-          ${writer ? `<button type="button" class="cs__lnk" data-open="move">${svg('refresh')}<span>Tarik / opname</span></button>
-          <button type="button" class="cs__lnk" data-open="edit">${svg('pencil')}<span>Ubah data toko</span></button>` : ''}
+          <a class="cs__lnk" href="?view=stock&amp;tab=consignment&amp;store=${encodeURIComponent(s.id)}#riwayat-cs">${svg('history')}<span>History of this shop</span></a>
+          ${writer ? `<button type="button" class="cs__lnk" data-open="move">${svg('refresh')}<span>Pull back / count</span></button>
+          <button type="button" class="cs__lnk" data-open="edit">${svg('pencil')}<span>Edit shop details</span></button>` : ''}
         </div>
-        ${writer ? `<form class="cs__form" method="post" hidden data-pane="move" data-confirm="Catat gerakan di ${escape(s.name)}?">
+        ${writer ? `<form class="cs__form" method="post" hidden data-pane="move" data-confirm="Record this movement at ${escape(s.name)}?">
           ${hidden}<input type="hidden" name="action" value="cs_move"><input type="hidden" name="store" value="${escape(s.id)}"><input type="hidden" name="token" value="${randomUUID()}">
-          <fieldset class="cs__seg"><legend class="visually-hidden">Jenis</legend>
-            <label><input type="radio" name="kind" value="back" checked><span>Tarik ke gudang</span></label>
-            <label><input type="radio" name="kind" value="count"><span>Opname</span></label>
+          <fieldset class="cs__seg"><legend class="visually-hidden">Type</legend>
+            <label><input type="radio" name="kind" value="back" checked><span>Pull back to warehouse</span></label>
+            <label><input type="radio" name="kind" value="count"><span>Stock count</span></label>
           </fieldset>
           <div class="cs__grid">
-            <label class="cs__f cs__f--wide"><span>Barang</span><select name="code" required><option value="">Pilih barang…</option>${grouped(([code, it]) => {
+            <label class="cs__f cs__f--wide"><span>Item</span><select name="code" required><option value="">Select item…</option>${grouped(([code, it]) => {
               const at = consign.stock[s.id]?.[code] ?? 0;
-              return `<option value="${escape(code)}">${escape(it.name)} · di toko ${fmt(at)}</option>`;
+              return `<option value="${escape(code)}">${escape(it.name)} · at shop ${fmt(at)}</option>`;
             })}</select></label>
-            <label class="cs__f"><span data-qty-label>Jumlah ditarik</span><input name="qty" type="number" min="0" max="100000" step="1" inputmode="numeric" required class="mono"></label>
-            <label class="cs__f cs__f--wide"><span>Catatan</span><input name="note" maxlength="200" placeholder="mis. kunjungan 4 Des, barang kedaluwarsa…"></label>
+            <label class="cs__f"><span data-qty-label>Quantity pulled back</span><input name="qty" type="number" min="0" max="100000" step="1" inputmode="numeric" required class="mono"></label>
+            <label class="cs__f cs__f--wide"><span>Note</span><input name="note" maxlength="200" placeholder="e.g. visit on 4 Dec, expired goods…"></label>
           </div>
-          <p class="cs__note" data-move-note>Barang kembali ke rak gudang dan berkurang dari toko.</p>
-          <div class="cs__foot"><button type="button" class="cs__ghost" data-close>Batal</button><button type="submit" class="cs__primary">Simpan</button></div>
+          <p class="cs__note" data-move-note>Goods go back to the warehouse shelf and come off the shop.</p>
+          <div class="cs__foot"><button type="button" class="cs__ghost" data-close>Cancel</button><button type="submit" class="cs__primary">Save</button></div>
         </form>
-        <form class="cs__form" method="post" hidden data-pane="edit" data-confirm="Simpan data ${escape(s.name)}?">
+        <form class="cs__form" method="post" hidden data-pane="edit" data-confirm="Save details of ${escape(s.name)}?">
           ${hidden}<input type="hidden" name="action" value="cs_store"><input type="hidden" name="store" value="${escape(s.id)}">
           <div class="cs__grid">${storeFields(s)}</div>
           <div class="cs__foot">
-            ${units || stock.length ? '' : `<button type="submit" class="cs__ghost cs__del" name="remove" value="1" formnovalidate data-confirm-text="Hapus ${escape(s.name)} dari daftar consignment?">${svg('trash')}<span>Hapus toko</span></button>`}
+            ${units || stock.length ? '' : `<button type="submit" class="cs__ghost cs__del" name="remove" value="1" formnovalidate data-confirm-text="Remove ${escape(s.name)} from the consignment list?">${svg('trash')}<span>Delete shop</span></button>`}
             <span class="cs__grow"></span>
-            <button type="button" class="cs__ghost" data-close>Batal</button><button type="submit" class="cs__primary">Simpan</button>
+            <button type="button" class="cs__ghost" data-close>Cancel</button><button type="submit" class="cs__primary">Save</button>
           </div>
         </form>` : ''}
       </div>
     </li>`;
   };
 
-  const addStore = writer ? `<form class="cs__form cs__form--add" method="post" hidden data-add-store data-confirm="Tambah toko consignment ini?">
+  const addStore = writer ? `<form class="cs__form cs__form--add" method="post" hidden data-add-store data-confirm="Add this consignment shop?">
       ${hidden}<input type="hidden" name="action" value="cs_store">
       <div class="cs__grid">${storeFields()}</div>
-      <div class="cs__foot"><span class="cs__grow"></span><button type="button" class="cs__ghost" data-close-add>Batal</button><button type="submit" class="cs__primary">Tambah toko</button></div>
+      <div class="cs__foot"><span class="cs__grow"></span><button type="button" class="cs__ghost" data-close-add>Cancel</button><button type="submit" class="cs__primary">Add shop</button></div>
     </form>` : '';
 
   const list = `<section class="wh__grp cs__stores" aria-labelledby="cs-h">
     <div class="cs__top">
-      <h2 class="wh__h" id="cs-h">Toko consignment<span>${stores.length}</span></h2>
-      <label class="cs__search">${svg('search')}<span class="visually-hidden">Cari toko</span>
-        <input type="search" placeholder="Cari toko, alamat, nomor…" data-search autocomplete="off"></label>
-      ${writer ? `<button type="button" class="cs__btn" data-open-add aria-expanded="false">${svg('plus')}<span>Tambah toko</span></button>` : ''}
+      <h2 class="wh__h" id="cs-h">Consignment shops<span>${stores.length}</span></h2>
+      <label class="cs__search">${svg('search')}<span class="visually-hidden">Search shops</span>
+        <input type="search" placeholder="Search shop, address, number…" data-search autocomplete="off"></label>
+      ${writer ? `<button type="button" class="cs__btn" data-open-add aria-expanded="false">${svg('plus')}<span>Add shop</span></button>` : ''}
     </div>
     ${addStore}
     <ul class="cs__list" data-list>${stores.map(storeRow).join('')}</ul>
-    <p class="cs__none" data-none hidden>Tidak ada toko yang cocok.</p>
+    <p class="cs__none" data-none hidden>No shops match.</p>
   </section>`;
 
   // ---- sending goods out
   const sendRow = `<li class="cs__line">
-      <select name="code" aria-label="Barang" required><option value="">Pilih barang…</option>${grouped(([code, it]) =>
-        `<option value="${escape(code)}"${it.qty <= 0 ? ' disabled' : ''}>${escape(it.name)} · rak ${fmt(it.qty)}</option>`)}</select>
-      <input name="qty" type="number" min="1" max="100000" step="1" inputmode="numeric" class="mono" placeholder="Qty" aria-label="Jumlah dikirim" required>
-      <button type="button" class="cs__x" data-del aria-label="Hapus baris ini">${svg('trash')}</button>
+      <select name="code" aria-label="Item" required><option value="">Select item…</option>${grouped(([code, it]) =>
+        `<option value="${escape(code)}"${it.qty <= 0 ? ' disabled' : ''}>${escape(it.name)} · shelf ${fmt(it.qty)}</option>`)}</select>
+      <input name="qty" type="number" min="1" max="100000" step="1" inputmode="numeric" class="mono" placeholder="Qty" aria-label="Quantity sent" required>
+      <button type="button" class="cs__x" data-del aria-label="Delete this row">${svg('trash')}</button>
     </li>`;
   const send = writer ? `<section class="wh__grp cs__send" aria-labelledby="cs-send-h">
       <div class="cs__sendh"><span class="cs__sendi" aria-hidden="true">${svg('send')}</span>
-        <div><h2 class="wh__h" id="cs-send-h">Kirim ke consignment</h2>
-        <p class="wh__sub wh__sub--flat">Stok rak gudang berkurang, stok toko bertambah. Satu catatan, dua sisi.</p></div></div>
-      <form method="post" class="cs__sendf" data-send data-confirm="Kirim barang ini ke toko? Stok rak gudang berkurang sesuai jumlahnya.">
+        <div><h2 class="wh__h" id="cs-send-h">Send to consignment</h2>
+        <p class="wh__sub wh__sub--flat">Warehouse shelf stock goes down, shop stock goes up. One record, two sides.</p></div></div>
+      <form method="post" class="cs__sendf" data-send data-confirm="Send these goods to the shop? Warehouse shelf stock goes down by these quantities.">
         ${hidden}<input type="hidden" name="action" value="cs_send"><input type="hidden" name="token" value="${randomUUID()}">
-        <label class="cs__f"><span>Toko tujuan</span><select name="store" required><option value="">Pilih toko…</option>${stores.map((s) =>
+        <label class="cs__f"><span>Destination shop</span><select name="store" required><option value="">Select shop…</option>${stores.map((s) =>
           `<option value="${escape(s.id)}"${focus === s.id ? ' selected' : ''}>${escape(s.name)}</option>`).join('')}</select></label>
-        <div class="cs__f"><span>Barang</span><ul class="cs__lines" data-rows>${sendRow}</ul>
-          <button type="button" class="cs__addln" data-add>${svg('plus')}<span>Tambah barang</span></button></div>
-        <label class="cs__f"><span>Catatan</span><input name="note" maxlength="200" placeholder="mis. surat jalan SJ-0412, diantar Made"></label>
-        <button type="submit" class="cs__primary cs__primary--block">${svg('send')}<span>Kirim ke toko</span></button>
+        <div class="cs__f"><span>Items</span><ul class="cs__lines" data-rows>${sendRow}</ul>
+          <button type="button" class="cs__addln" data-add>${svg('plus')}<span>Add item</span></button></div>
+        <label class="cs__f"><span>Note</span><input name="note" maxlength="200" placeholder="e.g. delivery note SJ-0412, delivered by Made"></label>
+        <button type="submit" class="cs__primary cs__primary--block">${svg('send')}<span>Send to shop</span></button>
       </form>
-      <p class="cs__fine">Penjualan consignment dicatat lewat <a href="?view=jurnal&amp;add=1&amp;source=CS">Transaksi manual → CS</a>: pilih tokonya, stok toko itu yang berkurang — bukan stok gudang.</p>
+      <p class="cs__fine">Consignment sales are recorded under <a href="?view=jurnal&amp;add=1&amp;source=CS">Manual transactions → CS</a>: pick the shop, and that shop's stock goes down - not the warehouse stock.</p>
     </section>` : '';
 
   // ---- what moved
   const shown = [...(consign.moves ?? [])].reverse().filter((m) => (!focus || m.store === focus) && (!kind || m.kind === kind)).slice(0, 150);
   const base = `?view=stock&amp;tab=consignment${focus ? `&amp;store=${encodeURIComponent(focus)}` : ''}`;
-  const chips = [['', 'Semua'], ...Object.entries(CONSIGN_KINDS)].map(([k, l]) =>
+  const chips = [['', 'All'], ...Object.entries(CONSIGN_KINDS)].map(([k, l]) =>
     `<a class="chip${kind === k ? ' is-on' : ''}" href="${base}${k ? `&amp;kind=${k}` : ''}#riwayat-cs">${escape(l)}</a>`).join('');
-  const history = `<section class="wh__grp" id="riwayat-cs"><div class="wh__hrow"><h2 class="wh__h">Riwayat consignment${focus ? ` · ${escape(consign.stores[focus]?.name ?? focus)}` : ''}<span>${shown.length}</span></h2></div>
-    <div class="wh__filters">${chips}${focus ? `<a class="chip" href="?view=stock&amp;tab=consignment#riwayat-cs">${svg('x')} Semua toko</a>` : ''}</div>
+  const history = `<section class="wh__grp" id="riwayat-cs"><div class="wh__hrow"><h2 class="wh__h">Consignment history${focus ? ` · ${escape(consign.stores[focus]?.name ?? focus)}` : ''}<span>${shown.length}</span></h2></div>
+    <div class="wh__filters">${chips}${focus ? `<a class="chip" href="?view=stock&amp;tab=consignment#riwayat-cs">${svg('x')} All shops</a>` : ''}</div>
     ${shown.length ? `<ol class="wh__log cs__log">${shown.map((m) => `<li>
       <span class="wh__t mono">${escape(when(m.at))}</span>
       <span class="wh__k ${KIND_TONE[m.kind] ?? ''}">${escape(CONSIGN_KINDS[m.kind] ?? m.kind)}</span>
@@ -186,17 +186,17 @@ export function renderConsignment({ warehouse, csrf, flash, user, store: focus =
       <span class="wh__d mono ${m.delta < 0 ? 'is-out' : 'is-in'}">${m.delta > 0 ? '+' : ''}${fmt(m.delta)}</span>
       <span class="wh__after mono">${fmt(m.after)}</span>
       <span class="wh__note">${escape(m.note ?? '')}${m.by ? ` <span class="dim">· ${escape(m.by)}</span>` : ''}</span>
-    </li>`).join('')}</ol>` : '<p class="wh__empty">Belum ada gerakan consignment untuk filter ini.</p>'}
+    </li>`).join('')}</ol>` : '<p class="wh__empty">No consignment movements for this filter yet.</p>'}
   </section>`;
 
   const body = `<div class="wh cs">
     ${stockTabs('consignment', { shelf: shelfUnits, consign: totalUnits })}
-    <p class="wh__intro">Barang yang dititipkan di toko consignment, per toko. Terpisah dari rak gudang: barang pindah ke sini saat <b>dikirim ke toko</b>, dan setiap slip consignment (Transaksi manual, sumber CS) mengurangi stok <b>toko yang dipilih</b> — stok gudang tidak tersentuh. Ketuk nomor untuk chat WhatsApp.</p>
+    <p class="wh__intro">Goods left on consignment at shops, shop by shop. Separate from the warehouse shelf: goods move here when <b>sent to a shop</b>, and every consignment slip (Manual transactions, source CS) deducts from the <b>selected shop</b> - warehouse stock is untouched. Tap a number to chat on WhatsApp.</p>
     <div class="cs__cols"><div>${list}</div><aside class="cs__side">${send}</aside></div>
     ${history}
   </div>`;
 
-  return shell({ ...common, csrf, flash, user, kpis, body, title: 'Stok consignment', scope: 'consignment', view: 'stock', hideRangeControls: true, style: WH_BASE + TABS_STYLE + STYLE, script: SCRIPT });
+  return shell({ ...common, csrf, flash, user, kpis, body, title: 'Consignment stock', scope: 'consignment', view: 'stock', hideRangeControls: true, style: WH_BASE + TABS_STYLE + STYLE, script: SCRIPT });
 }
 
 /* The few shared shapes from the Gudang page this one uses: groups, headings, the log. */
@@ -388,10 +388,10 @@ const SCRIPT = `
     var move = li.querySelector('[data-pane="move"]');
     if (move) move.addEventListener('change', function () {
       var k = move.querySelector('[name=kind]:checked').value;
-      move.querySelector('[data-qty-label]').textContent = k === 'count' ? 'Jumlah di toko sekarang' : 'Jumlah ditarik';
+      move.querySelector('[data-qty-label]').textContent = k === 'count' ? 'Quantity at shop now' : 'Quantity pulled back';
       move.querySelector('[data-move-note]').textContent = k === 'count'
-        ? 'Angka toko diganti dengan hasil hitung. Rak gudang tidak berubah.'
-        : 'Barang kembali ke rak gudang dan berkurang dari toko.';
+        ? 'The shop figure is replaced by the count. The warehouse shelf does not change.'
+        : 'Goods go back to the warehouse shelf and come off the shop.';
     });
   });
   var opened = document.querySelector('.cs__store.is-open');
@@ -428,12 +428,12 @@ const SCRIPT = `
       var foreign = raw.charAt(0) === '+' && d.indexOf('62') !== 0;
       if (!foreign) { if (d.indexOf('62') === 0) d = d.slice(2); else if (d.charAt(0) === '0') d = d.slice(1); }
       var ok = foreign ? d.length >= 8 && d.length <= 15 : /^[1-9][0-9]{7,11}$/.test(d);
-      input.setCustomValidity(ok ? '' : 'Nomor telepon tidak valid - contoh: 0812-3456-7890');
-      if (!ok) { hint.textContent = 'Nomor tidak valid'; hint.className = 'cs__hint is-bad'; return; }
+      input.setCustomValidity(ok ? '' : 'Invalid phone number - example: 0812-3456-7890');
+      if (!ok) { hint.textContent = 'Invalid number'; hint.className = 'cs__hint is-bad'; return; }
       var g = [d.slice(0, 3)].concat(d.slice(3).match(/.{1,4}/g) || []);
       if (g.length > 2 && g[g.length - 1].length === 1) g.splice(-2, 2, g[g.length - 2] + g[g.length - 1]);
       var shown = foreign ? '+' + d : '+62 ' + g.join('-');
-      hint.textContent = 'Disimpan sebagai ' + shown; hint.className = 'cs__hint is-ok';
+      hint.textContent = 'Saved as ' + shown; hint.className = 'cs__hint is-ok';
     }
     input.addEventListener('input', read); read();
   });

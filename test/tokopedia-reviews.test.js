@@ -230,10 +230,10 @@ test('a stored document for another shop is not mistaken for this one', async ()
 
 test('the reviews view has a menu entry, leads with low ratings, and escapes what buyers wrote', () => {
   const common = { range: { preset: '7d', from: '2026-09-08', to: '2026-09-15' }, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf: 'tok' };
-  assert.equal(VIEWS.reviews, 'Ulasan');
+  assert.equal(VIEWS.reviews, 'Reviews');
 
   const empty = renderReviews({ doc: null, stats: null, reviews: [], ...common });
-  assert.match(empty, /Belum ada ulasan tersimpan/);
+  assert.match(empty, /No reviews stored yet/);
 
   const low = normalizeShopReview(shopRaw('9', {
     rating: 2, reviewText: 'Paket <b>penyok</b>', badRatingReasonFmt: 'Kemasan',
@@ -251,22 +251,22 @@ test('the reviews view has a menu entry, leads with low ratings, and escapes wha
     reviews: { 'tokopedia:9': { ...low, createdAtPrecision: 'exact' }, 'tokopedia:10': fine, 'shopee:5': { ...fine, id: '5', channel: 'shopee', productUrl: 'https://shopee.co.id/product/1/2', text: 'mantap sekali', reply: null } },
   };
   const html = renderReviews({ doc, stats: reviewStats(doc, { nowEpoch: NOW }), reviews: selectReviews(doc), filter: { rating: '1,2,3' }, ...common });
-  assert.match(html, /<title>Ulasan /);
+  assert.match(html, /<title>Reviews /);
   assert.match(html, /stat__n[^"]*">5 · 2\.732<\/span>\s*<span class="stat__l">Tokopedia/, 'one figure per channel');
   assert.match(html, /stat__n[^"]*">4\.98 · 1\.000<\/span>\s*<span class="stat__l">Shopee/);
   assert.match(html, /rv__ch--shopee/);
   assert.match(html, /href="https:\/\/shopee\.co\.id\/product\/1\/2"/, 'Shopee product links have no /review suffix');
   assert.match(html, /3\.650/, 'the star distribution sums both channels (2.670 + 980)');
   assert.match(html, /<option value="shopee"/);
-  assert.match(html, /aria-label="2 dari 5 bintang"/);
+  assert.match(html, /aria-label="2 of 5 stars"/);
   assert.match(html, /rv__stars--low/);
   assert.match(html, /Paket &lt;b&gt;penyok&lt;\/b&gt;/, 'buyer text is untrusted HTML');
   assert.doesNotMatch(html, /Paket <b>penyok/);
   assert.match(html, /Kemasan/);
-  assert.match(html, /Belum dibalas/);
-  assert.match(html, /Dibalas/);
+  assert.match(html, /Not replied/);
+  assert.match(html, /Replied/);
   assert.match(html, /2\.732/, 'rating count in Indonesian digits');
-  assert.match(html, /gabungan dengan TikTok Shop/);
+  assert.match(html, /combined with TikTok Shop/);
   assert.match(html, /OMC-270-001/);
   assert.match(html, /<option value="1,2,3" selected>/, 'the filter form reflects the current filter');
   assert.match(html, /class="viewtab is-on" href="\?view=reviews/);
@@ -278,7 +278,7 @@ test('the reviews view has a menu entry, leads with low ratings, and escapes wha
   assert.match(html, /<dialog id="rv-lightbox"/);
   assert.match(html, /getElementById\('rv-lightbox'\)/);
   assert.match(html, /href="https:\/\/signed\/v\.mp4"/, 'videos link out');
-  assert.match(html, /3 ulasan · 1 berfoto/);
+  assert.match(html, /3 reviews · 1 with photos/);
   assert.match(html, /rv--low/);
   assert.doesNotMatch(html, /[\u{1F300}-\u{1FAFF}]/u, 'no emoji icons');
 });

@@ -70,8 +70,8 @@ test('the alert says which sale, whose, how much and when it landed', () => {
   assert.equal(alert.data.buyer, 'Dewi');
   assert.equal(alert.data.total, 'Rp395.000');
   assert.equal(alert.data.items, 3);
-  // On the bench clock, so "16.26" means what the person standing at the printer thinks.
-  assert.equal(alert.data.placedAt, '16.26');
+  // On the bench clock, so "16:26" means what the person standing at the printer thinks.
+  assert.equal(alert.data.placedAt, '16:26');
 });
 
 test('an ordinary order produces no alert at all', () => {
@@ -204,8 +204,8 @@ test('values from a marketplace go through the escaper, never straight into inne
     .filter((s) => s.includes('EventSource'));
   // A buyer's name is typed by a stranger. Caught by a headless browser first: "Dewi
   // <b>x</b>" rendered as markup because the row value was interpolated raw.
-  assert.match(doorbell, /\['Kurir', esc\(d\.courier\)\]/);
-  assert.match(doorbell, /\['Pembeli', esc\(d\.buyer\)\]/);
+  assert.match(doorbell, /\['Courier', esc\(d\.courier\)\]/);
+  assert.match(doorbell, /\['Buyer', esc\(d\.buyer\)\]/);
   assert.match(doorbell, /esc\(d\.total\)/);
   assert.match(doorbell, /esc\(d\.items\)/);
   // And the link is a path on this site or it is not rendered at all.

@@ -66,7 +66,7 @@ test('a cancelled or returned order waits for a person, and goes back on once if
   assert.deepEqual(doc.refunds, {});
   // The same press twice, or a second answer, moves nothing more.
   assert.equal(resolveRefund(doc, { key: 'shopee|A', back: true, token: 't1' }).duplicate, true);
-  assert.throws(() => resolveRefund(doc, { key: 'shopee|A', back: true }), /sudah diputuskan/);
+  assert.throws(() => resolveRefund(doc, { key: 'shopee|A', back: true }), /already been decided/);
   ({ doc } = applyOrders(doc, [order('A', 'returned', [['OMC-270-001', 1]])]));
   assert.equal(qty(doc, 'M-036'), 248);
   assert.deepEqual(doc.refunds, {});
@@ -128,8 +128,8 @@ test('goods in, goods out and a count each leave a movement with who and why', (
   assert.equal(qty(doc, 'M-094'), 240);
   ({ doc, record } = manualMove(doc, { code: 'M-094', kind: 'count', qty: 237, note: 'opname', by: 'ika' }));
   assert.deepEqual([qty(doc, 'M-094'), record.delta], [237, -3]);
-  assert.throws(() => manualMove(doc, { code: 'M-094', kind: 'in', qty: 0, by: 'x' }), /positif/);
-  assert.throws(() => manualMove(doc, { code: 'NOPE', kind: 'in', qty: 1, by: 'x' }), /tidak ada/);
+  assert.throws(() => manualMove(doc, { code: 'M-094', kind: 'in', qty: 0, by: 'x' }), /positive whole number/);
+  assert.throws(() => manualMove(doc, { code: 'NOPE', kind: 'in', qty: 1, by: 'x' }), /does not exist/);
 });
 
 test('what the shelf can make is decided by the scarcest part', () => {
@@ -153,10 +153,10 @@ test('a supplier delivery adds every line at once, and a resubmit adds nothing',
 
 test('a delivery with one bad line records none of it', () => {
   const start = opened();
-  assert.throws(() => receiveGoods(start, { lines: [{ code: 'M-037', qty: 5 }, { code: 'NOPE', qty: 1 }], by: 'x' }), /tidak ada/);
-  assert.throws(() => receiveGoods(start, { lines: [{ code: 'M-037', qty: 0 }], by: 'x' }), /bilangan bulat/);
-  assert.throws(() => receiveGoods(start, { lines: [{ code: 'M-037', qty: 1.5 }], by: 'x' }), /bilangan bulat/);
-  assert.throws(() => receiveGoods(start, { lines: [], by: 'x' }), /minimal satu/);
+  assert.throws(() => receiveGoods(start, { lines: [{ code: 'M-037', qty: 5 }, { code: 'NOPE', qty: 1 }], by: 'x' }), /does not exist|not in the warehouse/);
+  assert.throws(() => receiveGoods(start, { lines: [{ code: 'M-037', qty: 0 }], by: 'x' }), /whole number/);
+  assert.throws(() => receiveGoods(start, { lines: [{ code: 'M-037', qty: 1.5 }], by: 'x' }), /whole number/);
+  assert.throws(() => receiveGoods(start, { lines: [], by: 'x' }), /at least one/);
   assert.equal(qty(start, 'M-037'), 126);
   assert.equal(start.moves.some((m) => m.kind === 'in'), false);
 });

@@ -16,14 +16,14 @@ import { can as allowed } from '../users.js';
 
 const fmt = (n) => Number(n ?? 0).toLocaleString('id-ID');
 const when = (at) => (at
-  ? new Date(at * 1000).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
+  ? new Date(at * 1000).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
   : '');
 // One colour per shelf group, used on the shelf and on the parts of each product.
 const TONE = { goods: 'g-goods', set: 'g-set', pack: 'g-pack' };
 const KIND = {
-  opening: ['Saldo awal', 'k-open'], order: ['Pesanan', 'k-order'], return: ['Kembali', 'k-back'],
-  in: ['Masuk', 'k-in'], out: ['Keluar', 'k-out'], count: ['Opname', 'k-count'],
-  consign: ['Consignment', 'k-cs'], consign_back: ['Tarik consignment', 'k-back'],
+  opening: ['Opening balance', 'k-open'], order: ['Order', 'k-order'], return: ['Returned', 'k-back'],
+  in: ['In', 'k-in'], out: ['Out', 'k-out'], count: ['Stock count', 'k-count'],
+  consign: ['Consignment', 'k-cs'], consign_back: ['Consignment pulled back', 'k-back'],
 };
 
 /**
@@ -33,8 +33,8 @@ const KIND = {
 export function stockTabs(active, { shelf = 0, consign = 0 } = {}) {
   const tab = (id, href, label, icon, count) => `<a class="stabs__t${active === id ? ' is-on' : ''}" href="${href}"${active === id ? ' aria-current="page"' : ''}>
       ${svg(icon)}<span>${label}</span><span class="stabs__n mono">${fmt(count)}</span></a>`;
-  return `<nav class="stabs" aria-label="Jenis stok">
-    ${tab('gudang', '?view=stock', 'Gudang', 'cube', shelf)}
+  return `<nav class="stabs" aria-label="Stock type">
+    ${tab('gudang', '?view=stock', 'Warehouse', 'cube', shelf)}
     ${tab('consignment', '?view=stock&amp;tab=consignment', 'Consignment', 'store', consign)}
   </nav>`;
 }
@@ -68,14 +68,14 @@ export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, 
   // the server would refuse anyway.
   const writer = allowed(user, 'write');
 
-  const kpis = `<section class="strip wh__strip" aria-label="Ringkasan gudang">
-    <span class="stat"><span class="stat__n">${fmt(Object.keys(items).length)}</span><span class="stat__l">barang</span></span>
-    <span class="stat"><span class="stat__n">${fmt(units)}</span><span class="stat__l">unit di rak</span></span>
-    <span class="stat"><span class="stat__n">${fmt(reserve?.orders ?? 0)}</span><span class="stat__l">pesanan perlu diproses</span></span>
-    <span class="stat"><span class="stat__n">${fmt(claimedUnits)}</span><span class="stat__l">unit sudah dipesan</span></span>
-    ${reserve?.unknown?.length ? `<span class="stat stat--warn" title="SKU di pesanan terbuka yang tidak punya isi gudang; beri isinya lewat Atur isi produk"><span class="stat__n">${fmt(reserve.unknown.length)}</span><span class="stat__l">SKU tak dikenali: ${escape(reserve.unknown.slice(0, 4).join(', '))}${reserve.unknown.length > 4 ? '…' : ''}</span></span>` : ''}
-    <span class="stat"><span class="stat__n">${fmt(moves.filter((m) => isToday(m.at) && m.kind !== 'opening').length)}</span><span class="stat__l">gerakan hari ini</span></span>
-    <span class="stat"><span class="stat__n">${fmt(new Set(moves.filter((m) => isToday(m.at) && m.kind === 'order').map((m) => m.ref)).size)}</span><span class="stat__l">pesanan keluar hari ini</span></span>
+  const kpis = `<section class="strip wh__strip" aria-label="Warehouse summary">
+    <span class="stat"><span class="stat__n">${fmt(Object.keys(items).length)}</span><span class="stat__l">items</span></span>
+    <span class="stat"><span class="stat__n">${fmt(units)}</span><span class="stat__l">units on shelf</span></span>
+    <span class="stat"><span class="stat__n">${fmt(reserve?.orders ?? 0)}</span><span class="stat__l">orders to process</span></span>
+    <span class="stat"><span class="stat__n">${fmt(claimedUnits)}</span><span class="stat__l">units already ordered</span></span>
+    ${reserve?.unknown?.length ? `<span class="stat stat--warn" title="SKUs on open orders with no warehouse contents; set them under Set product contents"><span class="stat__n">${fmt(reserve.unknown.length)}</span><span class="stat__l">Unrecognised SKUs: ${escape(reserve.unknown.slice(0, 4).join(', '))}${reserve.unknown.length > 4 ? '…' : ''}</span></span>` : ''}
+    <span class="stat"><span class="stat__n">${fmt(moves.filter((m) => isToday(m.at) && m.kind !== 'opening').length)}</span><span class="stat__l">movements today</span></span>
+    <span class="stat"><span class="stat__n">${fmt(new Set(moves.filter((m) => isToday(m.at) && m.kind === 'order').map((m) => m.ref)).size)}</span><span class="stat__l">orders shipped today</span></span>
   </section>${refundRows(warehouse, { csrf, user, writer })}`;
 
   const hidden = `<input type="hidden" name="csrf" value="${escape(csrf)}"><input type="hidden" name="view" value="stock"><input type="hidden" name="back" value="?view=stock">`;
@@ -90,54 +90,54 @@ export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, 
      * comes back the moment one is cancelled, because it is read off the orders, not kept.
      */
     const f = figuresFor(it, reserve, code);
-    return `<li class="wh__row ${TONE[it.group ?? 'pack'] ?? ''}"${writer ? ' tabindex="0" aria-expanded="false" title="Klik untuk mencatat barang masuk, keluar, atau opname"' : ''} data-code="${escape(code)}">
+    return `<li class="wh__row ${TONE[it.group ?? 'pack'] ?? ''}"${writer ? ' tabindex="0" aria-expanded="false" title="Click to record stock in, out, or a count"' : ''} data-code="${escape(code)}">
       <span class="wh__code mono">${escape(code)}</span>
       <span class="wh__name"><span class="wh__nm">${escape(it.name)}</span><span class="wh__bar" aria-hidden="true"><i style="width:${level}%"></i></span></span>
       <span class="wh__figs">
-        <span class="wh__fig wh__fig--shelf"><b class="mono${f.shelf <= 0 ? ' is-zero' : ''}">${fmt(f.shelf)}</b><small>di rak</small></span>
-        <span class="wh__fig wh__fig--claimed"><b class="mono${f.claimed ? '' : ' is-zero'}">${fmt(f.claimed)}</b><small>diproses</small></span>
-        <span class="wh__fig wh__fig--avail"><b class="mono${f.available < 0 ? ' is-short' : f.available <= 0 ? ' is-zero' : ''}">${fmt(f.available)}</b><small>tersedia</small></span>
+        <span class="wh__fig wh__fig--shelf"><b class="mono${f.shelf <= 0 ? ' is-zero' : ''}">${fmt(f.shelf)}</b><small>on shelf</small></span>
+        <span class="wh__fig wh__fig--claimed"><b class="mono${f.claimed ? '' : ' is-zero'}">${fmt(f.claimed)}</b><small>processing</small></span>
+        <span class="wh__fig wh__fig--avail"><b class="mono${f.available < 0 ? ' is-short' : f.available <= 0 ? ' is-zero' : ''}">${fmt(f.available)}</b><small>available</small></span>
       </span>
       <span class="wh__acts">
-        <a class="wh__hist" href="?view=stock&amp;item=${encodeURIComponent(code)}#riwayat" title="Riwayat ${escape(it.name)}">${svg('history')}<span class="visually-hidden">Riwayat</span></a>
+        <a class="wh__hist" href="?view=stock&amp;item=${encodeURIComponent(code)}#riwayat" title="History of ${escape(it.name)}">${svg('history')}<span class="visually-hidden">History</span></a>
       </span>
-      ${writer ? `<form class="wh__form" method="post" hidden data-confirm="Catat gerakan ${escape(it.name)}?">
+      ${writer ? `<form class="wh__form" method="post" hidden data-confirm="Record this movement for ${escape(it.name)}?">
         ${hidden}
         <input type="hidden" name="action" value="wh_move"><input type="hidden" name="code" value="${escape(code)}">
         <input type="hidden" name="token" value="${randomUUID()}">
-        <fieldset class="wh__kinds"><legend class="visually-hidden">Jenis</legend>
-          <label><input type="radio" name="kind" value="in" checked><span>Masuk</span></label>
-          <label><input type="radio" name="kind" value="out"><span>Keluar</span></label>
-          <label><input type="radio" name="kind" value="count"><span>Opname (hitung ulang)</span></label>
+        <fieldset class="wh__kinds"><legend class="visually-hidden">Type</legend>
+          <label><input type="radio" name="kind" value="in" checked><span>In</span></label>
+          <label><input type="radio" name="kind" value="out"><span>Out</span></label>
+          <label><input type="radio" name="kind" value="count"><span>Stock count (recount)</span></label>
         </fieldset>
-        <label class="wh__in"><span data-qty-label>Jumlah</span><input name="qty" type="number" min="0" step="1" inputmode="numeric" required class="mono"></label>
-        <label class="wh__in wh__in--note"><span>Catatan</span><input name="note" maxlength="200" placeholder="mis. PO supplier, rusak, sampel KOL…"></label>
-        <button class="pf__primary" type="submit">Simpan</button>
+        <label class="wh__in"><span data-qty-label>Quantity</span><input name="qty" type="number" min="0" step="1" inputmode="numeric" required class="mono"></label>
+        <label class="wh__in wh__in--note"><span>Note</span><input name="note" maxlength="200" placeholder="e.g. supplier PO, damaged, KOL sample…"></label>
+        <button class="pf__primary" type="submit">Save</button>
       </form>` : ''}
     </li>`;
   };
 
   // A supplier delivery: several items at once, recorded together as "Masuk".
-  const itemPicker = `<option value="">Pilih barang…</option>${Object.entries(GROUPS).map(([group, label]) => {
+  const itemPicker = `<option value="">Select item…</option>${Object.entries(GROUPS).map(([group, label]) => {
     const list = Object.entries(items).filter(([, it]) => (it.group ?? 'pack') === group).sort(([a], [b]) => a.localeCompare(b));
     return list.length ? `<optgroup label="${escape(label)}">${list.map(([code, it]) => `<option value="${escape(code)}">${escape(it.name)} · ${escape(code)} (${fmt(it.qty)})</option>`).join('')}</optgroup>` : '';
   }).join('')}`;
   const receiveRow = `<li class="rc__row rv__row">
-      <select name="code" class="rc__item" aria-label="Barang" required>${itemPicker}</select>
-      <input name="qty" type="number" min="1" max="100000" step="1" inputmode="numeric" class="rv__qty mono" placeholder="Jumlah" aria-label="Jumlah masuk" required>
-      <button type="button" class="rc__del" data-del aria-label="Hapus baris ini">${svg('trash')}</button>
+      <select name="code" class="rc__item" aria-label="Item" required>${itemPicker}</select>
+      <input name="qty" type="number" min="1" max="100000" step="1" inputmode="numeric" class="rv__qty mono" placeholder="Quantity" aria-label="Quantity received" required>
+      <button type="button" class="rc__del" data-del aria-label="Delete this row">${svg('trash')}</button>
     </li>`;
   const receive = !writer ? '' : `<section class="wh__grp wh__grp--in"><div class="wh__hrow wh__hrow--flat">
-      <div><h2 class="wh__h">Barang masuk</h2><p class="wh__sub wh__sub--flat">Kiriman dari pemasok menambah stok rak. Bisa beberapa barang sekaligus.</p></div>
-      <button type="button" class="pf__primary wh__btn--add" data-open-receive aria-expanded="false">${svg('plus')}<span>Tambah stok</span></button></div>
-    <form class="rc rv" method="post" hidden data-receive data-confirm="Catat barang masuk ini? Stok rak bertambah sesuai jumlahnya.">
+      <div><h2 class="wh__h">Stock in</h2><p class="wh__sub wh__sub--flat">A supplier delivery adds to the shelf stock. Several items at once are fine.</p></div>
+      <button type="button" class="pf__primary wh__btn--add" data-open-receive aria-expanded="false">${svg('plus')}<span>Add stock</span></button></div>
+    <form class="rc rv" method="post" hidden data-receive data-confirm="Record this stock in? Shelf stock goes up by these quantities.">
       ${hidden}<input type="hidden" name="action" value="wh_receive"><input type="hidden" name="token" value="${randomUUID()}">
       <ul class="rc__rows" data-rows>${receiveRow}</ul>
-      <button type="button" class="rc__add" data-add>${svg('plus')}<span>Tambah barang</span></button>
-      <label class="wh__in wh__in--note"><span>Pemasok / catatan</span><input name="note" maxlength="200" placeholder="mis. PO-0123 dari pemasok, surat jalan…"></label>
+      <button type="button" class="rc__add" data-add>${svg('plus')}<span>Add item</span></button>
+      <label class="wh__in wh__in--note"><span>Supplier / note</span><input name="note" maxlength="200" placeholder="e.g. PO-0123 from supplier, delivery note…"></label>
       <div class="rc__foot"><span class="rc__grow"></span>
-        <button type="button" class="rc__ghost" data-cancel>Batal</button>
-        <button type="submit" class="pf__primary">Simpan barang masuk</button>
+        <button type="button" class="rc__ghost" data-cancel>Cancel</button>
+        <button type="submit" class="pf__primary">Save stock in</button>
       </div>
     </form>
   </section>`;
@@ -149,7 +149,7 @@ export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, 
     const uoms = new Set(list.map(([, it]) => it.uom));
     const unit = uoms.size === 1 ? ` <i>${escape([...uoms][0])}</i>` : '';
     return `<section class="wh__grp ${TONE[group]}"><h2 class="wh__h"><i class="wh__dot" aria-hidden="true"></i>${escape(label)}<span>${list.length}</span></h2>
-      <div class="wh__thead" aria-hidden="true"><span></span><span></span><span class="wh__figs"><span>Di rak</span><span>Diproses</span><span>Tersedia${unit}</span></span><span></span></div>
+      <div class="wh__thead" aria-hidden="true"><span></span><span></span><span class="wh__figs"><span>On shelf</span><span>Processing</span><span>Available${unit}</span></span><span></span></div>
       <ul class="wh__list">${list.map(([code, it]) => row(code, it, top)).join('')}</ul></section>`;
   }).join('');
 
@@ -161,65 +161,65 @@ export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, 
   const sets = PRODUCTS.map((p) => ({ p, recipe: recipeOf(p.sku, edited) }))
     .filter(({ p, recipe }) => recipe && (edited[p.sku] || Object.keys(recipe).length > 1 || Object.values(recipe).some((n) => n > 1)))
     .sort((a, b) => familyOf(a.p).localeCompare(familyOf(b.p)) || a.p.name.localeCompare(b.p.name));
-  const itemOptions = (selected) => `<option value="">Pilih barang…</option>${Object.entries(GROUPS).map(([group, label]) => {
+  const itemOptions = (selected) => `<option value="">Select item…</option>${Object.entries(GROUPS).map(([group, label]) => {
     const list = Object.entries(items).filter(([, it]) => (it.group ?? 'pack') === group).sort(([a], [b]) => a.localeCompare(b));
     return list.length ? `<optgroup label="${escape(label)}">${list.map(([code, it]) => `<option value="${escape(code)}"${code === selected ? ' selected' : ''}>${escape(it.name)} · ${escape(code)}</option>`).join('')}</optgroup>` : '';
   }).join('')}`;
   const partRow = (code = '', qty = 1) => `<li class="rc__row">
-      <select name="code" class="rc__item" aria-label="Barang" required>${itemOptions(code)}</select>
-      <span class="rc__step" role="group" aria-label="Jumlah per produk">
-        <button type="button" class="rc__sb" data-step="-1" aria-label="Kurangi">−</button>
-        <input name="qty" type="number" min="1" max="99" step="1" inputmode="numeric" value="${qty}" class="mono" aria-label="Jumlah" required>
-        <button type="button" class="rc__sb" data-step="1" aria-label="Tambah">+</button>
+      <select name="code" class="rc__item" aria-label="Item" required>${itemOptions(code)}</select>
+      <span class="rc__step" role="group" aria-label="Quantity per product">
+        <button type="button" class="rc__sb" data-step="-1" aria-label="Decrease">−</button>
+        <input name="qty" type="number" min="1" max="99" step="1" inputmode="numeric" value="${qty}" class="mono" aria-label="Quantity" required>
+        <button type="button" class="rc__sb" data-step="1" aria-label="Increase">+</button>
       </span>
-      <button type="button" class="rc__del" data-del aria-label="Hapus barang ini">${svg('trash')}</button>
+      <button type="button" class="rc__del" data-del aria-label="Delete this item">${svg('trash')}</button>
     </li>`;
-  const editor = (sku, recipe, isEdited, label) => `<form class="rc" method="post" hidden data-recipe-form data-confirm="Simpan isi ${escape(label)}? Berlaku untuk pesanan berikutnya.">
+  const editor = (sku, recipe, isEdited, label) => `<form class="rc" method="post" hidden data-recipe-form data-confirm="Save contents of ${escape(label)}? Applies to the next orders.">
       ${hidden}<input type="hidden" name="action" value="wh_recipe"><input type="hidden" name="sku" value="${escape(sku)}">
-      <p class="rc__hint">Satu produk ini mengambil dari rak:</p>
+      <p class="rc__hint">One of this product takes from the shelf:</p>
       <ul class="rc__rows" data-rows>${Object.entries(recipe ?? {}).map(([code, n]) => partRow(code, n)).join('') || partRow()}</ul>
-      <button type="button" class="rc__add" data-add>${svg('plus')}<span>Tambah barang</span></button>
-      <p class="rc__note">Berlaku untuk pesanan yang dikirim setelah disimpan. Pesanan yang sudah keluar tidak dihitung ulang.</p>
+      <button type="button" class="rc__add" data-add>${svg('plus')}<span>Add item</span></button>
+      <p class="rc__note">Applies to orders shipped after saving. Orders already shipped are not recalculated.</p>
       <div class="rc__foot">
-        ${isEdited ? `<button type="submit" name="reset" value="1" class="rc__ghost" formnovalidate data-confirm-text="Kembalikan isi ${escape(label)} ke bawaan?">Kembalikan ke bawaan</button>` : ''}
+        ${isEdited ? `<button type="submit" name="reset" value="1" class="rc__ghost" formnovalidate data-confirm-text="Reset contents of ${escape(label)} to default?">Reset to default</button>` : ''}
         <span class="rc__grow"></span>
-        <button type="button" class="rc__ghost" data-cancel>Batal</button>
-        <button type="submit" class="pf__primary">Simpan isi</button>
+        <button type="button" class="rc__ghost" data-cancel>Cancel</button>
+        <button type="submit" class="pf__primary">Save contents</button>
       </div>
     </form>`;
   const chips = (recipe) => Object.entries(recipe ?? {}).map(([code, per]) => `<span class="wh__part ${TONE[items[code]?.group ?? 'pack'] ?? ''}" title="${escape(code)}"><i class="wh__dot" aria-hidden="true"></i>${per > 1 ? `<b class="mono">${per}×</b> ` : ''}${escape(items[code]?.name ?? code)}</span>`).join('');
   const unlisted = PRODUCTS.filter((p) => !sets.some((x) => x.p.sku === p.sku))
     .sort((a, b) => productLabel(a).localeCompare(productLabel(b)));
-  const can = `<section class="wh__grp wh__grp--can" id="isi"><div class="wh__hrow"><h2 class="wh__h">Isi produk<span>${sets.length}</span></h2>
-      ${writer ? `<button type="button" class="wh__btn wh__btn--add" data-open-new aria-expanded="false">${svg('plus')}<span>Atur isi produk</span></button>` : ''}</div>
-    <p class="wh__sub">Setiap produk yang keluar mengurangi semua barang di dalamnya.</p>
+  const can = `<section class="wh__grp wh__grp--can" id="isi"><div class="wh__hrow"><h2 class="wh__h">Product contents<span>${sets.length}</span></h2>
+      ${writer ? `<button type="button" class="wh__btn wh__btn--add" data-open-new aria-expanded="false">${svg('plus')}<span>Set product contents</span></button>` : ''}</div>
+    <p class="wh__sub">Every product that ships deducts all the items inside it.</p>
     ${writer ? `<div class="rc__new" hidden data-new>
-      <label class="wh__in rc__pick"><span>Produk</span><select data-pick><option value="">Pilih produk…</option>${unlisted.map((p) => `<option value="${escape(p.sku)}">${escape(productLabel(p))}</option>`).join('')}</select></label>
+      <label class="wh__in rc__pick"><span>Product</span><select data-pick><option value="">Select product…</option>${unlisted.map((p) => `<option value="${escape(p.sku)}">${escape(productLabel(p))}</option>`).join('')}</select></label>
       ${unlisted.map((p) => `<div data-new-for="${escape(p.sku)}" hidden>${editor(p.sku, recipeOf(p.sku, edited), false, productLabel(p))}</div>`).join('')}
     </div>` : ''}
     <ul class="wh__sets">${sets.map(({ p, recipe }) => `<li class="wh__set" data-set>
       <div class="wh__sethead">
-        <span class="wh__setname">${escape(p.name)}${p.variant ? `<small>${escape(p.variant)}</small>` : ''}${edited[p.sku] ? '<em class="wh__edited">Diubah</em>' : ''}</span>
+        <span class="wh__setname">${escape(p.name)}${p.variant ? `<small>${escape(p.variant)}</small>` : ''}${edited[p.sku] ? '<em class="wh__edited">Edited</em>' : ''}</span>
         ${writer ? `<span class="wh__setacts">
-          <button type="button" class="wh__edit" data-edit aria-expanded="false" aria-label="Ubah isi ${escape(productLabel(p))}">${svg('pencil')}<span>Ubah</span></button>
-          <form method="post" class="wh__delform" data-confirm="Hapus isi ${escape(productLabel(p))}? Produk ini tidak lagi mengurangi stok gudang saat dikirim. Bisa diatur lagi lewat Atur isi produk.">
+          <button type="button" class="wh__edit" data-edit aria-expanded="false" aria-label="Edit contents of ${escape(productLabel(p))}">${svg('pencil')}<span>Edit</span></button>
+          <form method="post" class="wh__delform" data-confirm="Delete contents of ${escape(productLabel(p))}? This product will no longer deduct warehouse stock when shipped. You can set it again under Set product contents.">
             ${hidden}<input type="hidden" name="action" value="wh_recipe"><input type="hidden" name="sku" value="${escape(p.sku)}"><input type="hidden" name="remove" value="1">
-            <button type="submit" class="wh__edit wh__edit--del" aria-label="Hapus isi ${escape(productLabel(p))}">${svg('trash')}<span>Hapus</span></button>
+            <button type="submit" class="wh__edit wh__edit--del" aria-label="Delete contents of ${escape(productLabel(p))}">${svg('trash')}<span>Delete</span></button>
           </form>
         </span>` : ''}
       </div>
-      <span class="wh__parts" data-chips>${chips(recipe) || '<span class="dim">Belum ada isi</span>'}</span>
+      <span class="wh__parts" data-chips>${chips(recipe) || '<span class="dim">No contents yet</span>'}</span>
       ${writer ? editor(p.sku, recipe, Boolean(edited[p.sku]), productLabel(p)) : ''}
     </li>`).join('')}</ul></section>`;
 
   const shown = moves.filter((m) => (!item || m.code === item) && (!kind || m.kind === kind)).slice(0, 150);
-  const kindChips = [['', 'Semua'], ...Object.entries(KIND).map(([k, [l]]) => [k, l])].map(([k, l]) =>
+  const kindChips = [['', 'All'], ...Object.entries(KIND).map(([k, [l]]) => [k, l])].map(([k, l]) =>
     `<a class="chip${kind === k ? ' is-on' : ''}" href="?view=stock${item ? `&amp;item=${encodeURIComponent(item)}` : ''}${k ? `&amp;kind=${k}` : ''}#riwayat">${escape(l)}</a>`).join('');
   // The whole log as a file - every day or a chosen range - as the Inventory Movement
   // sheet the team kept by hand.
   const kit = stockExport ? stockExportKit(stockExport) : null;
-  const history = `<section class="wh__grp" id="riwayat"><div class="wh__hrow"><h2 class="wh__h">Riwayat gerakan${item ? ` · ${escape(items[item]?.name ?? item)}` : ''}<span>${shown.length}</span></h2>${kit ? kit.button : ''}</div>
-    <div class="wh__filters">${kindChips}${item ? `<a class="chip" href="?view=stock#riwayat">${svg('x')} Semua barang</a>` : ''}</div>
+  const history = `<section class="wh__grp" id="riwayat"><div class="wh__hrow"><h2 class="wh__h">Movement history${item ? ` · ${escape(items[item]?.name ?? item)}` : ''}<span>${shown.length}</span></h2>${kit ? kit.button : ''}</div>
+    <div class="wh__filters">${kindChips}${item ? `<a class="chip" href="?view=stock#riwayat">${svg('x')} All items</a>` : ''}</div>
     ${shown.length ? `<ol class="wh__log">${shown.map((m) => `<li>
       <span class="wh__t mono">${escape(when(m.at))}</span>
       <span class="wh__k ${KIND[m.kind]?.[1] ?? ''}">${escape(KIND[m.kind]?.[0] ?? m.kind)}</span>
@@ -227,17 +227,17 @@ export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, 
       <span class="wh__d mono ${m.delta < 0 ? 'is-out' : 'is-in'}">${m.delta > 0 ? '+' : ''}${fmt(m.delta)}</span>
       <span class="wh__after mono">${fmt(m.after)}</span>
       <span class="wh__note">${escape(m.note ?? '')}${m.by ? ` <span class="dim">· ${escape(m.by)}</span>` : ''}</span>
-    </li>`).join('')}</ol>` : '<p class="wh__empty">Belum ada gerakan untuk filter ini.</p>'}
+    </li>`).join('')}</ol>` : '<p class="wh__empty">No movements for this filter yet.</p>'}
   </section>`;
 
   const body = `<div class="wh">
     ${stockTabs('gudang', { shelf: units, consign: consignUnits })}
-    <p class="wh__intro">Stok fisik di gudang, per barang. Terpisah dari stok yang tampil di marketplace: halaman ini tidak pernah mengubah listing. Stok di sini berkurang saat pesanan masuk picklist (labelnya dicetak), sesuai isi tiap produk. Pesanan yang batal, diretur atau direfund setelah labelnya dicetak muncul di atas sampai tim memastikan barangnya kembali ke rak atau tidak. <b>Diproses</b> = sudah dipesan, labelnya belum dicetak; <b>tersedia</b> = di rak dikurangi itu, dibaca langsung dari pesanan yang masih terbuka.</p>
+    <p class="wh__intro">Physical stock in the warehouse, item by item. Separate from the stock shown on marketplaces: this page never changes a listing. Stock here goes down when an order enters the picklist (its label is printed), according to each product's contents. Orders cancelled, returned or refunded after their label was printed show up above until the team confirms whether the goods came back to the shelf. <b>Processing</b> = ordered but label not yet printed; <b>available</b> = on shelf minus that, read straight from the orders still open.</p>
     <div class="wh__cols"><div>${receive}${shelf}</div><div>${can}</div></div>
     ${history}
   </div>${kit ? kit.dialog : ''}`;
 
-  return shell({ ...common, csrf, flash, user, kpis, body, title: 'Stok gudang', scope: 'gudang', view: 'stock', hideRangeControls: true, style: STYLE + TABS_STYLE + (kit ? kit.style : ''), script: SCRIPT + (kit ? kit.script : '') });
+  return shell({ ...common, csrf, flash, user, kpis, body, title: 'Warehouse stock', scope: 'gudang', view: 'stock', hideRangeControls: true, style: STYLE + TABS_STYLE + (kit ? kit.style : ''), script: SCRIPT + (kit ? kit.script : '') });
 }
 
 /**
@@ -252,25 +252,25 @@ function refundRows(warehouse, { csrf, user, writer }) {
   const seesBuyer = allowed(user, 'orders');
   const hidden = `<input type="hidden" name="csrf" value="${escape(csrf)}"><input type="hidden" name="view" value="stock"><input type="hidden" name="back" value="?view=stock">`;
   const answer = (key, row, decision) => `<form method="post" class="rf__f" data-confirm="${escape(decision === 'back'
-    ? `Barang ${row.label} sudah kembali ke rak? Stok bertambah sesuai isinya.`
-    : `Barang ${row.label} tidak kembali? Stok tidak berubah.`)}">
+    ? `Have the goods of ${row.label} come back to the shelf? Stock goes up by their contents.`
+    : `Goods of ${row.label} are not coming back? Stock stays unchanged.`)}">
       ${hidden}<input type="hidden" name="action" value="wh_refund"><input type="hidden" name="key" value="${escape(key)}">
       <input type="hidden" name="decision" value="${decision}"><input type="hidden" name="token" value="${randomUUID()}">
-      <button type="submit" class="${decision === 'back' ? 'pf__primary rf__yes' : 'wh__btn rf__no'}">${decision === 'back' ? `${svg('check2')}<span>Kembali ke rak</span>` : `${svg('x')}<span>Tidak kembali</span>`}</button>
+      <button type="submit" class="${decision === 'back' ? 'pf__primary rf__yes' : 'wh__btn rf__no'}">${decision === 'back' ? `${svg('check2')}<span>Back on shelf</span>` : `${svg('x')}<span>Not coming back</span>`}</button>
     </form>`;
-  return `<section class="rf" aria-label="Refund dan batal menunggu konfirmasi barang">
+  return `<section class="rf" aria-label="Refunds and cancellations awaiting goods confirmation">
     <ul class="rf__list">${rows.map(([key, row]) => {
       const buyer = seesBuyer ? warehouse.orders?.[key]?.buyer : '';
       const parts = Object.entries(row.items ?? {}).map(([code, n]) => `<span class="rf__part"><b class="mono">${fmt(n)}×</b> ${escape(items[code]?.name ?? code)}</span>`).join('');
       return `<li class="rf__row">
         <span class="rf__ic" aria-hidden="true">${svg('warn')}</span>
         <div class="rf__main">
-          <p class="rf__t"><span class="rf__k">${escape(REFUND_REASONS[row.reason] ?? 'Batal')}</span><span class="mono">${escape(row.label)}</span>${buyer ? `<span class="dim">${escape(buyer)}</span>` : ''}<span class="dim">${escape(when(row.at))}</span></p>
-          <p class="rf__items">${parts || '<span class="dim">Tidak ada barang gudang</span>'}</p>
+          <p class="rf__t"><span class="rf__k">${escape(REFUND_REASONS[row.reason] ?? 'Cancelled')}</span><span class="mono">${escape(row.label)}</span>${buyer ? `<span class="dim">${escape(buyer)}</span>` : ''}<span class="dim">${escape(when(row.at))}</span></p>
+          <p class="rf__items">${parts || '<span class="dim">No warehouse items</span>'}</p>
         </div>
         ${writer
-          ? `<div class="rf__acts"><span class="rf__q">Barangnya kembali ke rak?</span>${answer(key, row, 'back')}${answer(key, row, 'gone')}</div>`
-          : '<span class="rf__q">Menunggu konfirmasi tim gudang</span>'}
+          ? `<div class="rf__acts"><span class="rf__q">Did the goods come back to the shelf?</span>${answer(key, row, 'back')}${answer(key, row, 'gone')}</div>`
+          : '<span class="rf__q">Awaiting warehouse team confirmation</span>'}
       </li>`;
     }).join('')}</ul>
   </section>`;
@@ -481,7 +481,7 @@ const SCRIPT = `
     var label = form.querySelector('[data-qty-label]');
     form.addEventListener('change', function () {
       var k = form.querySelector('[name=kind]:checked').value;
-      label.textContent = k === 'count' ? 'Jumlah di rak sekarang' : 'Jumlah';
+      label.textContent = k === 'count' ? 'Quantity on shelf now' : 'Quantity';
     });
   });
   // Isi produk: one editor open at a time; the chips hide while it is open.

@@ -81,12 +81,12 @@ test('an order the platform gave no deadline for gets no deadline invented for i
 
 test('the countdown says what is left the way somebody at a bench would say it', () => {
   const at = 1790240400; // 24 Sep 17:00
-  assert.equal(untilText(at, at - 120), '2 mnt lagi');
-  assert.equal(untilText(at, at - 3600), '1 jam lagi');
-  assert.equal(untilText(at, at - 4200), '1 jam 10 mnt lagi');
-  assert.equal(untilText(at, at - 2 * 86400), '2 hari lagi');
-  assert.equal(untilText(at, at + 1200), 'lewat 20 mnt');
-  assert.equal(untilText(at, at), 'lewat 0 mnt');
+  assert.equal(untilText(at, at - 120), '2 min left');
+  assert.equal(untilText(at, at - 3600), '1 h left');
+  assert.equal(untilText(at, at - 4200), '1 h 10 min left');
+  assert.equal(untilText(at, at - 2 * 86400), '2 d left');
+  assert.equal(untilText(at, at + 1200), '20 min late');
+  assert.equal(untilText(at, at), '0 min late');
 });
 
 test('only a deadline worth interrupting somebody for is loud', () => {

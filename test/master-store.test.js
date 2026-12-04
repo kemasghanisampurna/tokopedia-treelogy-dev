@@ -39,19 +39,19 @@ test('a removed product leaves the lists but still resolves for the orders that 
 });
 
 test('a new SKU cannot take a spelling that already means another product', () => {
-  assert.throws(() => cleanProduct({ sku: 'OMC90', name: 'X', category: 'capsules' }, { isNew: true }), /sudah dipakai .*alias OMC-90-001/);
-  assert.throws(() => cleanProduct({ sku: 'NEW-1', name: 'X', category: 'capsules', aliases: 'OMP45' }, { isNew: true }), /alias OMP45 sudah dipakai OMP-45-001/);
+  assert.throws(() => cleanProduct({ sku: 'OMC90', name: 'X', category: 'capsules' }, { isNew: true }), /already used by .*alias OMC-90-001/);
+  assert.throws(() => cleanProduct({ sku: 'NEW-1', name: 'X', category: 'capsules', aliases: 'OMP45' }, { isNew: true }), /alias OMP45 is already used by OMP-45-001/);
 });
 
 test('a bundle recipe names products that exist, in sane amounts, never itself', () => {
   const ok = cleanProduct({ sku: 'SET-NEW', name: 'Set', category: 'bundle', components: [{ sku: 'OMC90', qty: '2' }] }, { isNew: true });
   assert.deepEqual(ok.entry.components, [{ sku: 'OMC-90-001', qty: 2 }], 'alias diganti SKU master');
-  assert.throws(() => cleanProduct({ sku: 'SET-NEW', name: 'Set', category: 'bundle', components: [{ sku: 'NOPE', qty: 1 }] }, { isNew: true }), /tidak ada di master/);
+  assert.throws(() => cleanProduct({ sku: 'SET-NEW', name: 'Set', category: 'bundle', components: [{ sku: 'NOPE', qty: 1 }] }, { isNew: true }), /is not in the master/);
   assert.throws(() => cleanProduct({ sku: 'SET-NEW', name: 'Set', category: 'bundle', components: [{ sku: 'OMC-90-001', qty: 0 }] }, { isNew: true }), /1-99/);
 });
 
 test('the form is checked in the words the operator reads', () => {
   assert.throws(() => cleanProduct({ sku: 'a', name: 'X', category: 'capsules' }, { isNew: true }), /SKU 2-50/);
-  assert.throws(() => cleanProduct({ sku: 'OK-1', name: '', category: 'capsules' }, { isNew: true }), /nama produk wajib/);
-  assert.throws(() => cleanProduct({ sku: 'OK-1', name: 'X', category: 'mainan' }, { isNew: true }), /kategori/);
+  assert.throws(() => cleanProduct({ sku: 'OK-1', name: '', category: 'capsules' }, { isNew: true }), /product name is required/);
+  assert.throws(() => cleanProduct({ sku: 'OK-1', name: 'X', category: 'mainan' }, { isNew: true }), /category/);
 });

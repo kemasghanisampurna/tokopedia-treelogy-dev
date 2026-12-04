@@ -78,7 +78,7 @@ export function boardGoods(lines, images = {}) {
     out.push({
       ...(gift ? { gift: true } : {}),
       sku,
-      name: product?.name ?? (String(line.name ?? '').trim() || sold || 'Produk tanpa nama'),
+      name: product?.name ?? (String(line.name ?? '').trim() || sold || 'Unnamed product'),
       variant: product ? (product.variant ?? '') : String(line.variant ?? '').trim(),
       qty,
       img: pictureOf(images, product, sold),

@@ -48,8 +48,8 @@ test('a refused first question does not follow orders that are only still genera
   const printed = out.pages.flatMap((p) => p.covers.map((c) => c.id)).sort();
   assert.deepEqual(printed, ['261109SSW9N810', '261109SWWXPM8S']);
   assert.deepEqual(out.failures.map((f) => [f.id, f.kind, f.reason]).sort(), [
-    ['261109RYFSY7T0', 'wait', 'dokumen belum siap di kurir setelah menunggu'],
-    ['261109SQ1WQEET', 'wait', 'dokumen belum siap di kurir setelah menunggu'],
+    ['261109RYFSY7T0', 'wait', 'the document was still not ready at the courier after waiting'],
+    ['261109SQ1WQEET', 'wait', 'the document was still not ready at the courier after waiting'],
   ]);
 });
 

@@ -48,13 +48,13 @@ export const STAGES = ['unpaid', 'to_ship', 'shipping', 'delivered', 'completed'
  * differently - somebody reconciles one against the other.
  */
 export const STAGE_META = {
-  unpaid: { label: 'Belum bayar', tone: 'warn' },
-  to_ship: { label: 'Siap kirim', tone: 'act' },
-  shipping: { label: 'Dikirim', tone: 'info' },
-  delivered: { label: 'Terkirim', tone: 'good' },
-  completed: { label: 'Selesai', tone: 'done' },
-  cancelled: { label: 'Batal', tone: 'bad' },
-  returned: { label: 'Retur', tone: 'bad' },
+  unpaid: { label: 'Unpaid', tone: 'warn' },
+  to_ship: { label: 'Ready to ship', tone: 'act' },
+  shipping: { label: 'Shipping', tone: 'info' },
+  delivered: { label: 'Delivered', tone: 'good' },
+  completed: { label: 'Completed', tone: 'done' },
+  cancelled: { label: 'Cancelled', tone: 'bad' },
+  returned: { label: 'Returned', tone: 'bad' },
 };
 
 const STAGE_BY_STATUS = {
@@ -145,7 +145,7 @@ async function attachShopeeTracking(config, auth, orders) {
 function tiktokLines(lineItems = []) {
   const bySku = new Map();
   for (const li of lineItems) {
-    const sku = li.seller_sku || li.sku_id || '(tanpa sku)';
+    const sku = li.seller_sku || li.sku_id || '(no sku)';
     const existing = bySku.get(sku);
     if (existing) existing.qty += 1;
     else bySku.set(sku, { sku, name: li.product_name ?? '', variant: li.sku_name ?? '', qty: 1 });
@@ -156,7 +156,7 @@ function tiktokLines(lineItems = []) {
 function shopeeLines(itemList = []) {
   const bySku = new Map();
   for (const item of itemList) {
-    const sku = item.model_sku || item.item_sku || String(item.item_id ?? '(tanpa sku)');
+    const sku = item.model_sku || item.item_sku || String(item.item_id ?? '(no sku)');
     const qty = Number(item.model_quantity_purchased) || 0;
     const existing = bySku.get(sku);
     if (existing) existing.qty += qty;
@@ -404,7 +404,7 @@ export function shopifyDiscounts(order) {
   return (order.discountApplications?.nodes ?? []).map((d) => {
     const percent = d.value?.percentage;
     return {
-      label: d.code || d.title || 'Diskon',
+      label: d.code || d.title || 'Discount',
       code: Boolean(d.code),
       ...(percent !== undefined && percent !== null ? { percent: toNumber(percent) } : { fixed: toNumber(d.value?.amount) }),
       amount: taken.get(d.index) ?? 0,

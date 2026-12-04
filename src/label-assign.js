@@ -75,9 +75,9 @@ export function alreadyPrintedText(keys, ledger, now = Math.floor(Date.now() / 1
   const key = keys[0];
   const id = key.slice(key.indexOf(':') + 1);
   const mins = Math.max(0, Math.round((now - (Number(ledger?.[key]?.at) || now)) / 60));
-  const ago = mins < 1 ? 'baru saja' : mins < 60 ? `${mins} menit lalu` : `${Math.floor(mins / 60)} jam lalu`;
-  const more = keys.length > 1 ? ` (dan ${keys.length - 1} lainnya)` : '';
-  return `${id}${more} sudah dicetak ${ago} - label tidak dicetak dua kali. Paket ini ada di Sudah dicetak.`;
+  const ago = mins < 1 ? 'just now' : mins < 60 ? `${mins} min ago` : `${Math.floor(mins / 60)} h ago`;
+  const more = keys.length > 1 ? ` (and ${keys.length - 1} more)` : '';
+  return `${id}${more} was already printed ${ago} - a label is never printed twice. This parcel is under Printed.`;
 }
 
 /**
@@ -100,9 +100,9 @@ export function splitPrintable(doc, keys, user, printed = {}) {
 export function heldText(held, user) {
   const first = held[0];
   const id = first.key.slice(first.key.indexOf(':') + 1);
-  if (user?.role === 'packer') return `${id} tidak ditugaskan kepadamu.`;
-  const more = held.length > 1 ? ` (dan ${held.length - 1} lainnya)` : '';
-  return `${id}${more} sudah ditugaskan ke ${first.name} - hanya ${first.name} yang bisa mencetaknya. Lepas tugasnya dulu kalau mau dicetak sendiri.`;
+  if (user?.role === 'packer') return `${id} is not assigned to you.`;
+  const more = held.length > 1 ? ` (and ${held.length - 1} more)` : '';
+  return `${id}${more} is already assigned to ${first.name} - only ${first.name} can print it. Release the assignment first to print it yourself.`;
 }
 
 /* ----------------------------------------------------------- the store */

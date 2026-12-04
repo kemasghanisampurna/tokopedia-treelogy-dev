@@ -12,7 +12,7 @@ test('the movement history can be downloaded, every day or a chosen range', () =
   const html = renderWarehouse({ warehouse, user, csrf: 'x', range: { preset: '7d' }, errors: {}, generatedAt: Date.now(), stockExport: { today: '2026-11-12', first: '2026-10-06', days: { '2026-11-12': [1, 0, 1] } } });
   assert.match(html, /id="stock-export-open"/);
   assert.match(html, /<dialog class="ex ix" id="stock-export"/);
-  assert.match(html, /data-preset="all"[^>]*>Semua</);
+  assert.match(html, /data-preset="all"[^>]*>All</);
   assert.match(html, /name="from"/);
   assert.match(html, /name="to"/);
   assert.match(html, /name="dataset" value="inventory"/);

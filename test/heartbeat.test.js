@@ -32,11 +32,11 @@ test('the Jurnal tab says when each sync path last did something', () => {
   });
   assert.match(html, /Shopee<\/b> \d+ menit lalu/);
   assert.match(html, /\(created\)/);
-  assert.match(html, /Sapuan<\/b> \d+ menit lalu/);
-  assert.match(html, /2 dibuat, 0 gagal/);
+  assert.match(html, /Sweep<\/b> \d+ menit lalu/);
+  assert.match(html, /2 created, 0 failed/);
   // Channels that have never pushed are named as such, never left blank.
-  assert.match(html, /Tokopedia<\/b> belum ada push/);
-  assert.match(html, /Shopify<\/b> belum ada push/);
+  assert.match(html, /Tokopedia<\/b> no push yet/);
+  assert.match(html, /Shopify<\/b> no push yet/);
 });
 
 test('silence that is too long is flagged; silence that is normal is not', () => {
@@ -52,14 +52,14 @@ test('silence that is too long is flagged; silence that is normal is not', () =>
   });
   assert.match(html, /hb--ok"><b>Shopee/);
   assert.match(html, /hb--flag"><b>Tokopedia/);
-  assert.match(html, /hb--flag"><b>Sapuan/);
+  assert.match(html, /hb--flag"><b>Sweep/);
   assert.match(html, /hb--muted"><b>Shopify/);
 });
 
 test('a page with no heartbeat at all still renders, and says so', () => {
   const html = renderJurnal({ ...common, heartbeat: null });
-  assert.match(html, /belum pernah jalan/);
-  assert.equal((html.match(/belum ada push/g) ?? []).length, 4);
+  assert.match(html, /never run/);
+  assert.equal((html.match(/no push yet/g) ?? []).length, 4);
 });
 
 test('a rejection newer than the last accepted push outranks it on the chip', () => {
@@ -73,7 +73,7 @@ test('a rejection newer than the last accepted push outranks it on the chip', ()
       sweep: null,
     },
   });
-  assert.match(html, /hb--stop"><b>Shopee<\/b> push ditolak 2 menit lalu/);
+  assert.match(html, /hb--stop"><b>Shopee<\/b> push rejected 2 menit lalu/);
   assert.match(html, /3x · tidak ada bentuk tanda tangan yang cocok/);
   // An old rejection followed by a fresh accepted push is a healthy channel.
   assert.match(html, /hb--ok"><b>Shopify/);

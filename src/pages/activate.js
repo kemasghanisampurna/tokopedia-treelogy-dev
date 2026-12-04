@@ -10,7 +10,7 @@ import { fontHead } from '../assets.js';
  * submit; the browser's opinion is a courtesy, the server's is the rule.
  */
 
-const head = (title) => `<!doctype html><html lang="id"><head>
+const head = (title) => `<!doctype html><html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -90,12 +90,12 @@ button.go:disabled{opacity:.45;cursor:not-allowed;filter:none}
 
 /** The link is unknown, already used, or past its deadline. */
 export function renderActivateInvalid({ dashboardUrl = '/api/dashboard' } = {}) {
-  return `${head('Tautan tidak berlaku')}
+  return `${head('Link not valid')}
 <main class="card dead">
   <div class="mark">${svg('warn')}</div>
-  <h1>Tautan undangan tidak berlaku</h1>
-  <p class="lead">Tautan ini sudah dipakai atau kedaluwarsa.</p>
-  <p class="foot"><a href="${escape(dashboardUrl)}">Masuk ke dashboard</a></p>
+  <h1>Invitation link is not valid</h1>
+  <p class="lead">This link has already been used or has expired.</p>
+  <p class="foot"><a href="${escape(dashboardUrl)}">Sign in to the dashboard</a></p>
 </main>
 </body></html>`;
 }
@@ -106,11 +106,11 @@ export function renderActivateInvalid({ dashboardUrl = '/api/dashboard' } = {}) 
 export function renderActivate({ invitee, token, error = null, action = '/api/activate' }) {
   const initial = String(invitee.name || invitee.email).trim().split(/[\s@._-]+/).filter(Boolean);
   const av = (initial.length > 1 ? initial[0][0] + initial[initial.length - 1][0] : (initial[0] ?? '?').slice(0, 2)).toUpperCase();
-  return `${head('Aktifkan akun')}
+  return `${head('Activate account')}
 <main class="card">
   <div class="mark">${svg('key')}</div>
-  <h1>Buat password Anda</h1>
-  <div class="you" aria-label="Akun yang diaktifkan">
+  <h1>Create your password</h1>
+  <div class="you" aria-label="Account being activated">
     <span class="you__av" aria-hidden="true">${escape(av)}</span>
     <span class="you__t"><span class="you__n">${escape(invitee.name)}</span><span class="you__e">${escape(invitee.email)}</span></span>
     <span class="you__r">${escape(ROLES[invitee.role]?.label ?? invitee.role)}</span>
@@ -119,23 +119,23 @@ export function renderActivate({ invitee, token, error = null, action = '/api/ac
   <form method="post" action="${escape(action)}" id="f" novalidate>
     <input type="hidden" name="token" value="${escape(token)}">
     <input type="hidden" name="email" value="${escape(invitee.email)}" autocomplete="username">
-    <label for="password">Password baru</label>
+    <label for="password">New password</label>
     <div class="pw">
       <input id="password" name="password" type="password" required minlength="${MIN_PASSWORD_LENGTH}" autocomplete="new-password" autofocus
-        placeholder="Minimal ${MIN_PASSWORD_LENGTH} karakter" aria-describedby="pw-hint">
-      <button class="toggle" type="button" data-toggle="password" aria-label="Tampilkan password" aria-pressed="false">${svg('eye')}</button>
+        placeholder="At least ${MIN_PASSWORD_LENGTH} characters" aria-describedby="pw-hint">
+      <button class="toggle" type="button" data-toggle="password" aria-label="Show password" aria-pressed="false">${svg('eye')}</button>
     </div>
     <div class="meter" id="meter" data-n="0" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
     <p class="hint" id="pw-hint"></p>
     <div class="gap"></div>
-    <label for="confirm">Ulangi password</label>
+    <label for="confirm">Repeat password</label>
     <div class="pw">
       <input id="confirm" name="confirm" type="password" required minlength="${MIN_PASSWORD_LENGTH}" autocomplete="new-password"
-        placeholder="Ketik sekali lagi" aria-describedby="cf-hint">
-      <button class="toggle" type="button" data-toggle="confirm" aria-label="Tampilkan password" aria-pressed="false">${svg('eye')}</button>
+        placeholder="Type it once more" aria-describedby="cf-hint">
+      <button class="toggle" type="button" data-toggle="confirm" aria-label="Show password" aria-pressed="false">${svg('eye')}</button>
     </div>
     <p class="hint" id="cf-hint"></p>
-    <button class="go" type="submit" id="go">Aktifkan &amp; masuk</button>
+    <button class="go" type="submit" id="go">Activate &amp; sign in</button>
   </form>
 </main>
 <script>
@@ -160,13 +160,13 @@ export function renderActivate({ invitee, token, error = null, action = '/api/ac
     meter.setAttribute('data-n', String(n));
     var pwOk = v.length >= MIN;
     if (!v) { pwHint.textContent = ''; pwHint.className = 'hint'; }
-    else if (!pwOk) { pwHint.textContent = 'Kurang ' + (MIN - v.length) + ' karakter lagi.'; pwHint.className = 'hint is-bad'; }
-    else { pwHint.textContent = ['', 'Lemah', 'Cukup', 'Bagus', 'Kuat'][n]; pwHint.className = 'hint ' + (n >= 3 ? 'is-ok' : ''); }
+    else if (!pwOk) { pwHint.textContent = (MIN - v.length) + ' more characters needed.'; pwHint.className = 'hint is-bad'; }
+    else { pwHint.textContent = ['', 'Weak', 'Fair', 'Good', 'Strong'][n]; pwHint.className = 'hint ' + (n >= 3 ? 'is-ok' : ''); }
     pw.setAttribute('aria-invalid', v && !pwOk ? 'true' : 'false');
     var match = c.length > 0 && c === v;
     if (!c) { cfHint.textContent = ''; cfHint.className = 'hint'; }
-    else if (!match) { cfHint.textContent = 'Belum sama.'; cfHint.className = 'hint is-bad'; }
-    else { cfHint.textContent = 'Sama.'; cfHint.className = 'hint is-ok'; }
+    else if (!match) { cfHint.textContent = 'Does not match yet.'; cfHint.className = 'hint is-bad'; }
+    else { cfHint.textContent = 'Matches.'; cfHint.className = 'hint is-ok'; }
     cf.setAttribute('aria-invalid', c && !match ? 'true' : 'false');
     go.disabled = !(pwOk && match);
   }
@@ -179,13 +179,13 @@ export function renderActivate({ invitee, token, error = null, action = '/api/ac
       field.type = show ? 'text' : 'password';
       btn.innerHTML = show ? eyeOff : eye;
       btn.setAttribute('aria-pressed', show ? 'true' : 'false');
-      btn.setAttribute('aria-label', show ? 'Sembunyikan password' : 'Tampilkan password');
+      btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
       field.focus();
     });
   });
 
   document.getElementById('f').addEventListener('submit', function () {
-    go.disabled = true; go.textContent = 'Mengaktifkan…';
+    go.disabled = true; go.textContent = 'Activating…';
   });
 })();
 </script>

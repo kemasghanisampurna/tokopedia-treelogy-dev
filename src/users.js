@@ -22,20 +22,20 @@ export const USERS_DOC = 'auth/users.json';
 export const OWNER_ID = 'owner';
 
 export const ROLES = {
-  owner: { label: 'Pemilik', desc: 'Akun dari environment. Semua hak, tidak bisa diubah dari sini.' },
-  admin: { label: 'Admin', desc: 'Semua menu, termasuk mengundang dan mengelola pengguna.' },
-  operator: { label: 'Operator', desc: 'Mengubah stok, harga, pengiriman dan Jurnal. Tidak mengelola pengguna.' },
-  viewer: { label: 'Peninjau', desc: 'Hanya melihat. Setiap tombol simpan ditolak.' },
-  factory: { label: 'Factory', desc: 'Hanya melihat Stok gudang dan Prakiraan. Tidak melihat pesanan, tidak mengubah apa pun.' },
-  packer: { label: 'Packer', desc: 'Hanya menu Label, dan hanya pesanan yang ditugaskan kepadanya. Mencetak label, tidak mengubah apa pun yang lain.' },
+  owner: { label: 'Owner', desc: 'Account from the environment. Full rights, cannot be changed from here.' },
+  admin: { label: 'Admin', desc: 'Every menu, including inviting and managing users.' },
+  operator: { label: 'Operator', desc: 'Changes stock, prices, shipping and the Journal. Does not manage users.' },
+  viewer: { label: 'Viewer', desc: 'View only. Every save button is refused.' },
+  factory: { label: 'Factory', desc: 'Sees only Warehouse stock and Forecast. Sees no orders, changes nothing.' },
+  packer: { label: 'Packer', desc: 'Only the Labels menu, and only the orders assigned to them. Prints labels, changes nothing else.' },
 };
 /** Roles an admin may hand out. `owner` is not one of them. */
 export const ASSIGNABLE_ROLES = ['admin', 'operator', 'viewer', 'factory', 'packer'];
 
 export const STATUS = {
-  invited: 'Diundang',
-  active: 'Aktif',
-  disabled: 'Nonaktif',
+  invited: 'Invited',
+  active: 'Active',
+  disabled: 'Disabled',
 };
 
 const PERMISSIONS = {
@@ -110,11 +110,11 @@ export function verifyPassword(password, stored) {
  */
 export function passwordProblem(password, confirm, { email = '' } = {}) {
   const pw = String(password ?? '');
-  if (pw.length < MIN_PASSWORD_LENGTH) return `Password minimal ${MIN_PASSWORD_LENGTH} karakter.`;
-  if (pw.length > 200) return 'Password terlalu panjang.';
-  if (pw !== String(confirm ?? '')) return 'Konfirmasi password tidak sama.';
-  if (email && pw.toLowerCase() === normalizeEmail(email)) return 'Password tidak boleh sama dengan email.';
-  if (/^(.)\1+$/.test(pw)) return 'Password tidak boleh satu karakter berulang.';
+  if (pw.length < MIN_PASSWORD_LENGTH) return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
+  if (pw.length > 200) return 'Password is too long.';
+  if (pw !== String(confirm ?? '')) return 'Password confirmation does not match.';
+  if (email && pw.toLowerCase() === normalizeEmail(email)) return 'Password must not be the same as the email.';
+  if (/^(.)\1+$/.test(pw)) return 'Password must not be one repeated character.';
   return null;
 }
 
@@ -182,13 +182,13 @@ const newInvite = () => {
  */
 export async function inviteUser({ email, name, role, by }) {
   const address = normalizeEmail(email);
-  if (!isEmail(address)) throw new Error('alamat email tidak valid');
+  if (!isEmail(address)) throw new Error('invalid email address');
   const displayName = String(name ?? '').trim();
-  if (!displayName) throw new Error('nama wajib diisi');
-  if (displayName.length > 80) throw new Error('nama terlalu panjang');
-  if (!ASSIGNABLE_ROLES.includes(role)) throw new Error('peran tidak dikenal');
+  if (!displayName) throw new Error('name is required');
+  if (displayName.length > 80) throw new Error('name is too long');
+  if (!ASSIGNABLE_ROLES.includes(role)) throw new Error('unknown role');
   const owner = ownerUser();
-  if (owner && owner.email === address) throw new Error('alamat itu milik akun pemilik');
+  if (owner && owner.email === address) throw new Error('that address belongs to the owner account');
 
   const { token, invite } = newInvite();
   const id = crypto.randomUUID();
@@ -201,7 +201,7 @@ export async function inviteUser({ email, name, role, by }) {
   const doc = await updateDoc(USERS_DOC, (current) => {
     const next = current ?? structuredClone(EMPTY);
     if (Object.values(next.users).some((u) => u.email === address)) {
-      throw new Error(`${address} sudah terdaftar`);
+      throw new Error(`${address} is already registered`);
     }
     next.users[id] = record;
     return next;
@@ -217,8 +217,8 @@ export async function renewInvite(id, by) {
   await updateDoc(USERS_DOC, (current) => {
     const next = current ?? structuredClone(EMPTY);
     const user = next.users[id];
-    if (!user) throw new Error('pengguna tidak ditemukan');
-    if (user.status !== 'invited') throw new Error(`${user.email} sudah aktif, tidak perlu undangan baru`);
+    if (!user) throw new Error('user not found');
+    if (user.status !== 'invited') throw new Error(`${user.email} is already active, no new invitation needed`);
     user.invite = invite;
     user.invitedAt = nowSeconds();
     user.invitedBy = { id: by.id, email: by.email };
@@ -249,8 +249,8 @@ export async function activateUser({ token, password, confirm }) {
   await updateDoc(USERS_DOC, (current) => {
     const next = current ?? structuredClone(EMPTY);
     const user = Object.values(next.users).find((u) => u.invite?.tokenHash === hash);
-    if (!user || user.status !== 'invited') throw new Error('tautan undangan tidak berlaku');
-    if (user.invite.expiresAt < nowSeconds()) throw new Error('tautan undangan sudah kedaluwarsa');
+    if (!user || user.status !== 'invited') throw new Error('invitation link is not valid');
+    if (user.invite.expiresAt < nowSeconds()) throw new Error('invitation link has expired');
     const problem = passwordProblem(password, confirm, { email: user.email });
     if (problem) throw new Error(problem);
     user.passwordHash = hashPassword(password);
@@ -271,26 +271,26 @@ export async function activateUser({ token, password, confirm }) {
  * @returns {Promise<{before: object, after: object}>} public views, for the activity log
  */
 export async function updateUser(id, patch) {
-  if (id === OWNER_ID) throw new Error('akun pemilik diatur lewat environment, bukan dari sini');
+  if (id === OWNER_ID) throw new Error('the owner account is set in the environment, not from here');
   let before = null;
   let after = null;
   await updateDoc(USERS_DOC, (current) => {
     const next = current ?? structuredClone(EMPTY);
     const user = next.users[id];
-    if (!user) throw new Error('pengguna tidak ditemukan');
+    if (!user) throw new Error('user not found');
     before = publicUser(structuredClone(user));
     if (patch.role !== undefined) {
-      if (!ASSIGNABLE_ROLES.includes(patch.role)) throw new Error('peran tidak dikenal');
+      if (!ASSIGNABLE_ROLES.includes(patch.role)) throw new Error('unknown role');
       user.role = patch.role;
     }
     if (patch.status !== undefined) {
-      if (patch.status !== 'active' && patch.status !== 'disabled') throw new Error('status tidak dikenal');
-      if (user.status === 'invited') throw new Error(`${user.email} belum mengaktifkan akunnya`);
+      if (patch.status !== 'active' && patch.status !== 'disabled') throw new Error('unknown status');
+      if (user.status === 'invited') throw new Error(`${user.email} has not activated their account yet`);
       user.status = patch.status;
     }
     if (patch.name !== undefined) {
       const name = String(patch.name).trim();
-      if (!name) throw new Error('nama wajib diisi');
+      if (!name) throw new Error('name is required');
       user.name = name.slice(0, 80);
     }
     after = publicUser(structuredClone(user));
@@ -300,11 +300,11 @@ export async function updateUser(id, patch) {
 }
 
 export async function removeUser(id) {
-  if (id === OWNER_ID) throw new Error('akun pemilik tidak bisa dihapus');
+  if (id === OWNER_ID) throw new Error('the owner account cannot be deleted');
   let removed = null;
   await updateDoc(USERS_DOC, (current) => {
     const next = current ?? structuredClone(EMPTY);
-    if (!next.users[id]) throw new Error('pengguna tidak ditemukan');
+    if (!next.users[id]) throw new Error('user not found');
     removed = publicUser(next.users[id]);
     delete next.users[id];
     return next;

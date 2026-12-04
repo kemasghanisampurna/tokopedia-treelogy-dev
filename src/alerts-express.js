@@ -23,7 +23,7 @@ const CHANNEL_NAMES = {
 const rupiah = (value) => `Rp${Math.round(Number(value) || 0).toLocaleString('id-ID')}`;
 
 /** The clock the bench reads, so "16.26" means what the person standing there thinks. */
-const benchTime = (epochSeconds) => new Date(Number(epochSeconds) * 1000).toLocaleString('id-ID', {
+const benchTime = (epochSeconds) => new Date(Number(epochSeconds) * 1000).toLocaleString('en-GB', {
   hour: '2-digit', minute: '2-digit', timeZone: zoneForChannel(BENCH_CHANNEL).name,
 });
 
@@ -55,7 +55,7 @@ export function expressAlert(order) {
     key: `express:${order.channel}:${order.id}`,
     kind: 'express',
     tone: 'act',
-    title: 'Instant — driver segera dijemput',
+    title: 'Instant — driver arriving soon',
     body: `${CHANNEL_NAMES[order.channel] ?? order.channel} · ${order.id}`,
     href: '/api/dashboard?view=labels',
     data: {

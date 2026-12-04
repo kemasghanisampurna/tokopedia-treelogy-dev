@@ -78,7 +78,7 @@ export async function withGifts(orders, { strict = false, read = loadGifts } = {
   try {
     return applyGifts(orders, await read());
   } catch (error) {
-    if (strict) throw new Error(`hadiah pesanan tidak terbaca - ${error.message}`);
+    if (strict) throw new Error(`order gifts could not be read - ${error.message}`);
     console.warn(`hadiah: dokumen tidak terbaca, pesanan tampil tanpa hadiah - ${error.message}`);
     return orders;
   }
@@ -93,12 +93,12 @@ export async function withGifts(orders, { strict = false, read = loadGifts } = {
  */
 export function giftEligibility(order, { printed = {}, warehouse = null } = {}) {
   const no = (reason, text) => ({ ok: false, reason, text });
-  if (!order) return no('not_found', 'pesanan tidak ditemukan');
-  if (!GIFT_CHANNELS.has(order.channel)) return no('channel', 'hadiah hanya untuk pesanan Tokopedia, TikTok Shop dan Shopee');
-  if (!GIFT_STAGES.has(order.stage)) return no('stage', 'pesanan ini sudah tidak dikemas lagi');
-  if (printed?.[giftKey(order.channel, order.id)] ?? printed?.[order.id]) return no('printed', 'label sudah dicetak - isi paket sudah terkunci');
+  if (!order) return no('not_found', 'order not found');
+  if (!GIFT_CHANNELS.has(order.channel)) return no('channel', 'gifts are only for Tokopedia, TikTok Shop and Shopee orders');
+  if (!GIFT_STAGES.has(order.stage)) return no('stage', 'this order is no longer being packed');
+  if (printed?.[giftKey(order.channel, order.id)] ?? printed?.[order.id]) return no('printed', 'the label is already printed - the parcel contents are locked');
   const counted = warehouse?.orders?.[`${order.channel}|${order.id}`];
-  if (counted && !counted.undone) return no('counted', 'barangnya sudah keluar dari gudang');
+  if (counted && !counted.undone) return no('counted', 'the goods have already left the warehouse');
   return { ok: true, reason: 'ok', text: '' };
 }
 
@@ -168,7 +168,7 @@ export function changeGifts(doc, { key, sku, qty = 0, mode, by = '', token = '',
   const base = { ...emptyGifts(), ...(doc ?? {}) };
   if (token && base.tokens?.[token]) return { doc: base, line: null, duplicate: true };
   const product = findProduct(sku);
-  if (!product) throw new Error(`produk ${sku || '(kosong)'} tidak dikenal`);
+  if (!product) throw new Error(`unknown product ${sku || '(empty)'}`);
   const name = [product.name, product.variant].filter(Boolean).join(' ');
   const at = Math.floor(now / 1000);
   const entry = base.orders?.[key] ?? { lines: [] };
@@ -177,20 +177,20 @@ export function changeGifts(doc, { key, sku, qty = 0, mode, by = '', token = '',
   let line = null;
 
   if (mode === 'add') {
-    if (!Number.isInteger(qty) || qty < 1) throw new Error('jumlah hadiah harus bilangan bulat, minimal 1');
+    if (!Number.isInteger(qty) || qty < 1) throw new Error('gift quantity must be a whole number, at least 1');
     const total = (index >= 0 ? Number(lines[index].qty) || 0 : 0) + qty;
-    if (total > GIFT_LIMITS.qty) throw new Error(`paling banyak ${GIFT_LIMITS.qty} ${name} sebagai hadiah per pesanan`);
-    if (index < 0 && lines.length >= GIFT_LIMITS.lines) throw new Error(`paling banyak ${GIFT_LIMITS.lines} produk hadiah per pesanan`);
-    if (available === null || available === undefined) throw new Error(`stok ${name} tidak bisa diukur, jadi tidak bisa dijadikan hadiah`);
-    if (available < qty) throw new Error(available <= 0 ? `stok ${name} habis - tidak bisa ditambahkan` : `stok ${name} tidak cukup: tersedia ${available}, diminta ${qty}`);
+    if (total > GIFT_LIMITS.qty) throw new Error(`at most ${GIFT_LIMITS.qty} of ${name} as gifts per order`);
+    if (index < 0 && lines.length >= GIFT_LIMITS.lines) throw new Error(`at most ${GIFT_LIMITS.lines} gift products per order`);
+    if (available === null || available === undefined) throw new Error(`stock of ${name} cannot be measured, so it cannot be a gift`);
+    if (available < qty) throw new Error(available <= 0 ? `${name} is out of stock - cannot be added` : `not enough ${name} in stock: ${available} available, ${qty} requested`);
     line = { sku: product.sku, name: product.name, variant: product.variant ?? '', qty: total, by, at };
     if (index >= 0) lines[index] = line; else lines.push(line);
   } else if (mode === 'remove') {
-    if (index < 0) throw new Error(`${name} bukan hadiah pada pesanan ini`);
+    if (index < 0) throw new Error(`${name} is not a gift on this order`);
     line = lines[index];
     lines.splice(index, 1);
   } else {
-    throw new Error('perubahan hadiah tidak dikenal');
+    throw new Error('unknown gift change');
   }
 
   const orders = { ...(base.orders ?? {}) };

@@ -247,19 +247,19 @@ function noBluetoothNoticeFn() {
     var here = location.href;
     var esc = function (t) { return String(t).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
     if (ios) {
-      mount.innerHTML = '<p class="nb__p">Safari di iPhone tidak bisa Bluetooth. Buka halaman ini di aplikasi <b>Bluefy</b> (gratis), lalu sambungkan printer dari sana.</p>'
-        + '<div class="nb__row"><a class="chip nb__a" href="bluefy://open?url=' + encodeURIComponent(here) + '">Buka di Bluefy</a>'
-        + '<a class="chip nb__a" href="${BLUEFY_STORE}" target="_blank" rel="noopener">Pasang Bluefy</a>'
-        + '<button class="chip" type="button" id="nb-copy">Salin tautan</button></div>'
-        + '<p class="nb__p dim">Kalau tombol pertama tidak membuka apa-apa: salin tautan, buka Bluefy, tempel di kolom alamatnya.</p>';
+      mount.innerHTML = '<p class="nb__p">Safari on iPhone cannot use Bluetooth. Open this page in the <b>Bluefy</b> app (free), then connect the printer from there.</p>'
+        + '<div class="nb__row"><a class="chip nb__a" href="bluefy://open?url=' + encodeURIComponent(here) + '">Open in Bluefy</a>'
+        + '<a class="chip nb__a" href="${BLUEFY_STORE}" target="_blank" rel="noopener">Get Bluefy</a>'
+        + '<button class="chip" type="button" id="nb-copy">Copy link</button></div>'
+        + '<p class="nb__p dim">If the first button opens nothing: copy the link, open Bluefy and paste it into its address bar.</p>';
       var copy = mount.querySelector('#nb-copy');
       copy.addEventListener('click', function () {
-        var done = function () { copy.textContent = 'Tersalin'; setTimeout(function () { copy.textContent = 'Salin tautan'; }, 1500); };
-        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(here).then(done, function () { window.prompt('Salin tautan ini:', here); });
-        else window.prompt('Salin tautan ini:', here);
+        var done = function () { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = 'Copy link'; }, 1500); };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(here).then(done, function () { window.prompt('Copy this link:', here); });
+        else window.prompt('Copy this link:', here);
       });
     } else {
-      mount.innerHTML = '<p class="nb__p">Browser ini tidak mendukung Bluetooth. Gunakan Chrome di Android, atau Bluefy di iPhone.</p>';
+      mount.innerHTML = '<p class="nb__p">This browser does not support Bluetooth. Use Chrome on Android, or Bluefy on iPhone.</p>';
     }
     return ios;
   }`;
@@ -290,17 +290,17 @@ location.replace(${JSON.stringify(HOST_PATH)}+'&go='+encodeURIComponent(location
  * the host's status; outside it, it is the door into the host.
  */
 export function directPrintPanel(printer, { escape = esc } = {}) {
-  return `<section class="dp" id="dp" aria-label="Cetak langsung ke ${escape(printer.model)}">
+  return `<section class="dp" id="dp" aria-label="Print directly to ${escape(printer.model)}">
     <div class="dp__head">
       <span class="dp__dot" id="dp-dot" aria-hidden="true"></span>
       <span class="dp__name">${escape(printer.model)}</span>
-      <span class="dp__state" id="dp-state" role="status" aria-live="polite">Memeriksa printer…</span>
+      <span class="dp__state" id="dp-state" role="status" aria-live="polite">Checking the printer…</span>
     </div>
     <button class="cta dp__go" type="button" id="dp-go" disabled>
-      <span class="dp__go-label">Cetak langsung</span><span class="dp__go-n" id="dp-n"></span>
+      <span class="dp__go-label">Print directly</span><span class="dp__go-n" id="dp-n"></span>
     </button>
     <div class="dp__bar" id="dp-bar" hidden><span id="dp-fill"></span></div>
-    <div class="dp__tools"><button class="dp__link" type="button" id="dp-enter" hidden>Sambungkan printer</button></div>
+    <div class="dp__tools"><button class="dp__link" type="button" id="dp-enter" hidden>Connect printer</button></div>
     <div class="dp__nb" id="dp-nb" hidden></div>
   </section>`;
 }
@@ -341,7 +341,7 @@ export function directPrintScript(printer) {
   function picked() { return form ? form.querySelectorAll('.pick:checked:not(:disabled):not([data-held])').length : 0; }
   function ready() {
     var n = picked();
-    goN.textContent = n ? n + ' label' : '';
+    goN.textContent = n ? n + (n === 1 ? ' label' : ' labels') : '';
     goBtn.disabled = !connected || busy || n === 0;
   }
   if (form) { form.addEventListener('change', ready); new MutationObserver(ready).observe(form, { childList: true, subtree: true }); }
@@ -354,11 +354,11 @@ export function directPrintScript(printer) {
     connected = false;
     if (!navigator.bluetooth) {
       // No door to lead through: say what this phone can do instead.
-      say('Bluetooth tidak tersedia di browser ini.', 'is-off');
+      say('Bluetooth is not available in this browser.', 'is-off');
       var nb = $('dp-nb'); nb.hidden = false; noBluetoothNotice(nb);
       enterBtn.hidden = true; ready(); return;
     }
-    say(reason || 'Printer belum tersambung.', '');
+    say(reason || 'Printer not connected.', '');
     enterBtn.hidden = false; ready();
   }
   enterBtn.addEventListener('click', function () {
@@ -378,10 +378,10 @@ export function directPrintScript(printer) {
     if (m.type === 'dp:state') {
       answered = true; enterBtn.hidden = true;
       connected = !!m.connected; busy = !!m.busy;
-      if (!busy) say(m.text || (connected ? 'Siap' : 'Ketuk Sambungkan di bilah atas.'), connected ? 'is-on' : (m.tone || ''));
+      if (!busy) say(m.text || (connected ? 'Ready' : 'Tap Connect in the top bar.'), connected ? 'is-on' : (m.tone || ''));
       ready();
     } else if (m.type === 'dp:progress') {
-      busy = true; say(m.text || 'Mengirim…', 'is-busy'); progress(m.frac || 0); ready();
+      busy = true; say(m.text || 'Sending…', 'is-busy'); progress(m.frac || 0); ready();
     } else if (m.type === 'dp:done') {
       var job = printing;
       // Put on record only what the printer took: the server is told the verdict, and
@@ -390,17 +390,17 @@ export function directPrintScript(printer) {
       var verdict = job ? confirmPrint(job, !m.error, m.error) : Promise.resolve(null);
       if (m.error) {
         busy = false; progressOff(); printing = null;
-        say('Gagal: ' + m.error + ' · label belum dicetak, coba lagi', 'is-off'); ready();
+        say('Failed: ' + m.error + ' · label not printed, try again', 'is-off'); ready();
         return;
       }
-      say('Mencatat…', 'is-busy');
+      say('Recording…', 'is-busy');
       verdict.then(function (err) {
       busy = false; progressOff();
-      if (err) { say('Label terkirim ke printer, tapi gagal dicatat: ' + err, 'is-off'); printing = null; ready(); return; }
+      if (err) { say('Label sent to the printer, but recording it failed: ' + err, 'is-off'); printing = null; ready(); return; }
       printing = job;
       {
         var failed = (printing && printing.failures) || [];
-        say(m.pages + ' label terkirim' + (failed.length ? ' · ' + failed.length + ' gagal: ' + failed.map(function (f) { return f.id; }).join(', ') : ''), failed.length ? 'is-busy' : 'is-on');
+        say(m.pages + (m.pages === 1 ? ' label sent' : ' labels sent') + (failed.length ? ' · ' + failed.length + ' failed: ' + failed.map(function (f) { return f.id; }).join(', ') : ''), failed.length ? 'is-busy' : 'is-on');
         // The print is on record server-side; take the printed rows off the list here.
         ((printing && printing.orders) || []).forEach(function (v) {
           var id = v.slice(v.indexOf(':') + 1).toLowerCase();
@@ -409,7 +409,7 @@ export function directPrintScript(printer) {
           var pick = row.querySelector('.pick');
           if (pick) { pick.checked = false; pick.disabled = true; }
           var note = row.querySelector('td:last-child');
-          if (note && !failed.some(function (f) { return String(f.id).toLowerCase() === id; })) note.innerHTML = '<span class="ok">dicetak langsung</span>';
+          if (note && !failed.some(function (f) { return String(f.id).toLowerCase() === id; })) note.innerHTML = '<span class="ok">printed directly</span>';
         });
         if (form) form.dispatchEvent(new Event('change'));
       }
@@ -433,7 +433,7 @@ export function directPrintScript(printer) {
       } catch (e) {}
       await new Promise(function (res) { setTimeout(res, 800 * (t + 1)); });
     }
-    return 'server tidak menjawab';
+    return 'the server did not answer';
   }
   host.postMessage({ type: 'dp:hello' }, location.origin);
   setTimeout(function () { if (!answered) outside(); }, 1500);
@@ -450,18 +450,18 @@ export function directPrintScript(printer) {
     // Rendered on the server, in the printer's own language: the phone only sends bytes.
     body.set('format', 'tspl');
     var orders = body.getAll('order');
-    if (!orders.length) { say('Centang pesanan dulu.', 'is-on'); return; }
+    if (!orders.length) { say('Tick the orders first.', 'is-on'); return; }
     busy = true; ready();
     try {
-      say('Menyiapkan ' + orders.length + ' label…', 'is-busy'); progress(0);
+      say('Preparing ' + orders.length + (orders.length === 1 ? ' label…' : ' labels…'), 'is-busy'); progress(0);
       var res = await fetch('/api/labels', { method: 'POST', body: body, credentials: 'same-origin' });
       var out = await res.json();
       if (!res.ok) throw new Error(out.error || ('HTTP ' + res.status));
-      if (!out.pages || !out.pages.length) throw new Error((out.failures && out.failures[0] && out.failures[0].reason) || 'label tidak tersedia');
+      if (!out.pages || !out.pages.length) throw new Error((out.failures && out.failures[0] && out.failures[0].reason) || 'label not available');
       printing = { orders: orders, failures: out.failures || [], ticket: out.ticket || '' };
       host.postMessage({ type: 'dp:print', tspl: out.pages }, location.origin);
     } catch (e) {
-      busy = false; progressOff(); say('Gagal: ' + e.message, 'is-off'); ready();
+      busy = false; progressOff(); say('Failed: ' + e.message, 'is-off'); ready();
     }
   });
   ready();
@@ -475,7 +475,7 @@ export function directPrintScript(printer) {
  */
 export function directPrintHostPage({ printer, go, lab = false, escape = esc }) {
   const start = safeGo(go);
-  return `<!doctype html><html lang="id"><head>
+  return `<!doctype html><html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
@@ -515,24 +515,24 @@ iframe{flex:1; width:100%; border:0; background:var(--bg)}
 <div class="bar" role="region" aria-label="Printer">
   <span class="dot" id="dot" aria-hidden="true"></span>
   <span class="name">${escape(printer.model)}</span>
-  <span class="state" id="state" role="status" aria-live="polite">Mencari printer…</span>
-  <button class="btn" type="button" id="test" hidden title="Cetak penanda di printer yang tersambung">Tes</button>
-  ${lab ? '<button class="btn" type="button" id="lab" hidden aria-expanded="false" aria-controls="lab-panel" title="Uji apakah printer ini bisa membuka label terkompres">Tes kompres</button>' : ''}
-  <button class="btn btn--go" type="button" id="connect">Sambungkan</button>
-  <button class="leave" type="button" id="leave" title="Keluar dari mode printer">Keluar</button>
+  <span class="state" id="state" role="status" aria-live="polite">Looking for the printer…</span>
+  <button class="btn" type="button" id="test" hidden title="Print a marker on the connected printer">Test</button>
+  ${lab ? '<button class="btn" type="button" id="lab" hidden aria-expanded="false" aria-controls="lab-panel" title="Check whether this printer can open compressed labels">Compression test</button>' : ''}
+  <button class="btn btn--go" type="button" id="connect">Connect</button>
+  <button class="leave" type="button" id="leave" title="Leave printer mode">Leave</button>
 </div>
 <div class="prog" id="prog" hidden><span id="fill"></span></div>
 ${lab ? `<div class="lab" id="lab-panel" hidden>
-  <p class="lab__p">Cetak berurutan. Ketiganya label yang sama; bandingkan 2 dan 3 dengan 1 (BIASA): barcode, tulisan kecil dan garis harus sama persis. Yang keluar kosong atau acak berarti printer tidak mendukung cara itu. Kalau itu terjadi, matikan lalu nyalakan printer sebelum lanjut.</p>
+  <p class="lab__p">Printed in order. All three are the same label; compare 2 and 3 with 1 (PLAIN): the barcode, small text and lines must be identical. A blank or garbled print means the printer does not support that method. If that happens, turn the printer off and on before continuing.</p>
   <div class="lab__row">
-    <button class="btn" type="button" data-lab="plain">1 · Biasa</button>
-    <button class="btn" type="button" data-lab="a">2 · Kompres A</button>
-    <button class="btn" type="button" data-lab="b">3 · Kompres B</button>
+    <button class="btn" type="button" data-lab="plain">1 · Plain</button>
+    <button class="btn" type="button" data-lab="a">2 · Compress A</button>
+    <button class="btn" type="button" data-lab="b">3 · Compress B</button>
   </div>
   <p class="lab__out" id="lab-out" role="status" aria-live="polite"></p>
 </div>` : ''}
 <div class="nb" id="nb" hidden></div>
-<iframe id="frame" src="${escape(start)}" title="Dashboard Treelogy"></iframe>
+<iframe id="frame" src="${escape(start)}" title="Treelogy dashboard"></iframe>
 <script>${hostScript(printer)}</script>
 </body></html>`;
 }
@@ -608,7 +608,7 @@ export function hostScript(printer) {
     try { frame.contentWindow.postMessage({ type: 'dp:state', connected: usable(), live: !!ch, busy: busy, text: lastText, tone: lastTone, name: device ? (device.name || printer.model) : '' }, location.origin); } catch (e) {}
   }
   function ready() {
-    connectBtn.textContent = usable() ? 'Ganti' : 'Sambungkan'; connectBtn.disabled = busy; connectBtn.classList.toggle('btn--go', !usable());
+    connectBtn.textContent = usable() ? 'Change' : 'Connect'; connectBtn.disabled = busy; connectBtn.classList.toggle('btn--go', !usable());
     testBtn.hidden = !(ch && device && device.gatt.connected); testBtn.disabled = busy;
     var labBtn = $('lab');
     if (labBtn) {
@@ -626,7 +626,7 @@ export function hostScript(printer) {
 
   var noBluetoothNotice = ${noBluetoothNoticeFn()};
   if (!navigator.bluetooth) {
-    say('Bluetooth tidak tersedia di browser ini.', 'is-off'); connectBtn.disabled = true;
+    say('Bluetooth is not available in this browser.', 'is-off'); connectBtn.disabled = true;
     var nb = $('nb'); nb.hidden = false; noBluetoothNotice(nb);
   }
 
@@ -649,7 +649,7 @@ export function hostScript(printer) {
       if (releasing) { releasing = false; ready(); return; }
       // Taken back at once, quietly, and kept being taken back: the next press should
       // find the link already open.
-      say('Menyambung ulang ke ' + (dev.name || printer.model) + '…', 'is-busy'); ready();
+      say('Reconnecting to ' + (dev.name || printer.model) + '…', 'is-busy'); ready();
       if (!busy) { linkTry = 0; keepLink(dev); }
     });
   }
@@ -673,7 +673,7 @@ export function hostScript(printer) {
       attach(dev, 1).then(function () { linkTry = 0; linkSince = 0; }, function () {
         linkTry += 1;
         var long = Date.now() - linkSince > 20000;
-        say(long ? 'Printer HP ini (' + (dev.name || printer.model) + ') tidak terjangkau · pastikan menyala & dekat · terus mencoba…' : 'Menyambung ulang ke ' + (dev.name || printer.model) + '…', long ? 'is-off' : 'is-busy');
+        say(long ? 'The printer of this phone (' + (dev.name || printer.model) + ') is out of reach · make sure it is on and close · still trying…' : 'Reconnecting to ' + (dev.name || printer.model) + '…', long ? 'is-off' : 'is-busy');
         ready(); keepLink(dev);
       });
     }, wait);
@@ -689,7 +689,7 @@ export function hostScript(printer) {
     for (var t = 0; t < (tries || 1) && !server; t++) {
       try { server = await dev.gatt.connect(); } catch (e) { err = e; await sleep(600 * (t + 1)); }
     }
-    if (!server) throw err || new Error('tidak tersambung');
+    if (!server) throw err || new Error('not connected');
     // The way in this printer showed last time, asked for directly: two round trips
     // instead of walking every service and characteristic it has.
     ch = null;
@@ -699,7 +699,7 @@ export function hostScript(printer) {
         if (known.properties.writeWithoutResponse || known.properties.write) ch = known;
       } catch (e) { ch = null; }
     }
-    if (ch) { await findStatus(); store.set('dp.device', dev.id); prefs.device = dev.id; if (dev.name) store.set('dp.name', dev.name); say('Siap · ' + (dev.name || printer.model), 'is-on'); ready(); return; }
+    if (ch) { await findStatus(); store.set('dp.device', dev.id); prefs.device = dev.id; if (dev.name) store.set('dp.name', dev.name); say('Ready · ' + (dev.name || printer.model), 'is-on'); ready(); return; }
     // Listing every service needs no argument in Chrome; implementations that insist on
     // one are asked for each known printer service in turn.
     var services = [];
@@ -714,20 +714,20 @@ export function hostScript(printer) {
         if (chars[c].properties.writeWithoutResponse || chars[c].properties.write) { ch = chars[c]; break; }
       }
     }
-    if (!ch) throw new Error('printer tersambung tapi tidak ada jalur tulis Bluetooth (BLE) yang dikenal');
+    if (!ch) throw new Error('the printer is connected but has no known Bluetooth (BLE) write channel');
     await findStatus();
     // This printer is now this phone's: the next opening reaches for it, and only it.
     store.set('dp.device', dev.id); prefs.device = dev.id; if (dev.name) store.set('dp.name', dev.name);
     try { prefs.svc = ch.service.uuid; prefs.chr = ch.uuid; store.set('dp.svc', prefs.svc); store.set('dp.chr', prefs.chr); } catch (e) {}
-    say('Siap · ' + (dev.name || printer.model), 'is-on'); ready();
+    say('Ready · ' + (dev.name || printer.model), 'is-on'); ready();
   }
   // The link for a print: taken if it is not held, waiting out another phone's turn.
   async function hold() {
     if (ch && device && device.gatt.connected) return;
-    if (!device) throw new Error('printer belum dipilih - ketuk Sambungkan di bilah atas');
-    say('Menyambung ke printer…', 'is-busy'); ready();
+    if (!device) throw new Error('no printer chosen yet - tap Connect in the top bar');
+    say('Connecting to the printer…', 'is-busy'); ready();
     try { await attach(device, 4); }
-    catch (e) { linkTry = 1; keepLink(device); throw new Error('printer mati atau di luar jangkauan - nyalakan, lalu coba lagi'); }
+    catch (e) { linkTry = 1; keepLink(device); throw new Error('the printer is off or out of range - turn it on, then try again'); }
   }
   /*
    * The chooser lists printers only (18 Nov): anything offering a printer service, or
@@ -741,7 +741,7 @@ export function hostScript(printer) {
     return { filters: filters, optionalServices: SERVICES };
   }
   async function choose() {
-    say('Pilih printer di daftar…', 'is-busy');
+    say('Pick the printer from the list…', 'is-busy');
     var dev = await navigator.bluetooth.requestDevice(chooser());
     wire(dev);
     // A different printer: forget what the last one taught.
@@ -751,11 +751,11 @@ export function hostScript(printer) {
   // Without a tap, where Chrome hands back devices this origin was allowed before.
   async function resume() {
     if (!navigator.bluetooth) return;
-    if (!prefs.device || !navigator.bluetooth.getDevices) { say('Ketuk Sambungkan untuk memilih printer.', ''); ready(); return; }
+    if (!prefs.device || !navigator.bluetooth.getDevices) { say('Tap Connect to choose a printer.', ''); ready(); return; }
     try {
       var known = (await navigator.bluetooth.getDevices()).filter(function (d) { return d.id === prefs.device; })[0];
-      if (!known) { say('Ketuk Sambungkan untuk memilih printer.', ''); ready(); return; }
-      say('Menyambung ke ' + (known.name || printer.model) + '…', 'is-busy'); ready();
+      if (!known) { say('Tap Connect to choose a printer.', ''); ready(); return; }
+      say('Connecting to ' + (known.name || printer.model) + '…', 'is-busy'); ready();
       wire(known);
       try { await attach(known, 2); return; } catch (e) {}
       // Not there yet: keep reaching for it, and jump the queue the moment it is heard.
@@ -768,8 +768,8 @@ export function hostScript(printer) {
         known.watchAdvertisements().catch(function () {});
       }
       linkTry = 1; keepLink(known);
-      say('Menyambung ulang ke ' + (known.name || printer.model) + '…', 'is-busy');
-    } catch (e) { say('Ketuk Sambungkan untuk memilih printer.', ''); }
+      say('Reconnecting to ' + (known.name || printer.model) + '…', 'is-busy');
+    } catch (e) { say('Tap Connect to choose a printer.', ''); }
     ready();
   }
   connectBtn.addEventListener('click', function () {
@@ -778,8 +778,8 @@ export function hostScript(printer) {
     choose().catch(function (e) {
       ch = null;
       // Closed without a pick - often because the printer was not in the list: say why.
-      if (e.name === 'NotFoundError') say('Printer tidak ada di daftar? Pastikan menyala, dekat HP, dan tidak sedang tersambung ke HP lain.', 'is-off');
-      else say('Gagal menyambung: ' + e.message, 'is-off');
+      if (e.name === 'NotFoundError') say('Printer not in the list? Make sure it is on, close to the phone, and not connected to another phone.', 'is-off');
+      else say('Could not connect: ' + e.message, 'is-off');
       ready();
     });
   });
@@ -801,9 +801,9 @@ export function hostScript(printer) {
       ctx.font = 'bold 56px sans-serif'; ctx.fillText(name, 40, 140);
       ctx.font = '40px sans-serif'; ctx.fillText('tersambung ke HP ini', 40, 220);
       ctx.font = '32px sans-serif'; ctx.fillText(new Date().toLocaleString('id-ID'), 40, 285);
-      await send(job(c), function (f) { progress(f, 'Tes cetak…'); });
-      progressOff(); say('Tes terkirim · ' + name, 'is-on');
-    } catch (e) { progressOff(); say('Tes gagal: ' + e.message, 'is-off'); }
+      await send(job(c), function (f) { progress(f, 'Test print…'); });
+      progressOff(); say('Test sent · ' + name, 'is-on');
+    } catch (e) { progressOff(); say('Test failed: ' + e.message, 'is-off'); }
     busy = false; ready();
   });
 
@@ -826,23 +826,23 @@ export function hostScript(printer) {
         var key = b.getAttribute('data-lab');
         try {
           if (!labSteps) {
-            labOut.textContent = 'Menyiapkan label tes…';
+            labOut.textContent = 'Preparing the test label…';
             var res = await fetch(HOST + '&lab=compress', { credentials: 'same-origin', cache: 'no-store' });
             var out = await res.json();
             if (!res.ok) throw new Error(out.error || ('HTTP ' + res.status));
             labSteps = out.steps;
           }
           var step = labSteps.filter(function (s) { return s.key === key; })[0];
-          if (!step) throw new Error('langkah tes tidak dikenal');
+          if (!step) throw new Error('unknown test step');
           await hold();
           sessionChunk = 0;
           tally = { bytes: 0, ms: 0, chunk: 0, steps: 0, acked: false };
-          await send(fromBase64(step.tspl), function (f) { progress(f, 'Tes ' + step.title + '…'); });
+          await send(fromBase64(step.tspl), function (f) { progress(f, 'Test ' + step.title + '…'); });
           progressOff();
-          var line = step.title + ' terkirim · ' + (tally.bytes / 1024).toFixed(1) + ' KB · ' + (tally.ms / 1000).toFixed(1) + ' dtk · ' + tally.chunk + ' B/kirim';
-          labOut.textContent = line + ' · lihat kertasnya';
+          var line = step.title + ' sent · ' + (tally.bytes / 1024).toFixed(1) + ' KB · ' + (tally.ms / 1000).toFixed(1) + ' s · ' + tally.chunk + ' B/packet';
+          labOut.textContent = line + ' · look at the paper';
           say(line, 'is-on');
-        } catch (e) { progressOff(); labOut.textContent = 'Gagal: ' + e.message; say('Tes gagal: ' + e.message, 'is-off'); }
+        } catch (e) { progressOff(); labOut.textContent = 'Failed: ' + e.message; say('Test failed: ' + e.message, 'is-off'); }
         busy = false; ready();
       });
     });
@@ -887,7 +887,7 @@ export function hostScript(printer) {
   async function writeWithRetry(part, resp) {
     try { await writeChunk(part, resp); }
     catch (e) {
-      if (device && device.gatt && !device.gatt.connected) throw new Error('sambungan ke printer terputus saat mengirim');
+      if (device && device.gatt && !device.gatt.connected) throw new Error('the connection to the printer dropped while sending');
       await sleep(300);
       await writeChunk(part, resp);
     }
@@ -952,7 +952,7 @@ export function hostScript(printer) {
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
       resolve(window.pdfjsLib);
     };
-    tag.onerror = function () { reject(new Error('pembaca PDF gagal dimuat')); };
+    tag.onerror = function () { reject(new Error('the PDF reader failed to load')); };
     document.head.appendChild(tag);
   })); }
   async function renderPages(base64) {
@@ -999,12 +999,12 @@ export function hostScript(printer) {
     var total = jobs.reduce(function (s, j) { return s + j.length; }, 0), sent = 0;
     for (var j = 0; j < jobs.length; j++) {
       var before = sent;
-      await send(jobs[j], function (f) { progress((before + f * jobs[j].length) / total, 'Mengirim ' + (j + 1) + '/' + jobs.length + '…'); });
+      await send(jobs[j], function (f) { progress((before + f * jobs[j].length) / total, 'Sending ' + (j + 1) + '/' + jobs.length + '…'); });
       sent += jobs[j].length;
     }
     // Honest about the end, too: a link that dropped while the last packets were in
     // flight did not print them, whatever the writes said.
-    if (device && device.gatt && !device.gatt.connected) throw new Error('sambungan ke printer terputus sebelum label selesai terkirim');
+    if (device && device.gatt && !device.gatt.connected) throw new Error('the connection to the printer dropped before the label finished sending');
     lastVerified = await printerFinished();
     return jobs.length;
   }
@@ -1051,13 +1051,13 @@ export function hostScript(printer) {
     if (s === null) return false;
     var until = Date.now() + 30000;
     for (;;) {
-      if (s & 0x04) throw new Error('kertas label habis - label belum tercetak');
-      if (s & 0x02) throw new Error('kertas macet di printer - label belum tercetak');
-      if (s & 0x41) throw new Error('tutup printer terbuka - label belum tercetak');
-      if (s & 0x80) throw new Error('printer melaporkan gangguan - label belum tercetak');
+      if (s & 0x04) throw new Error('out of label paper - label not printed');
+      if (s & 0x02) throw new Error('paper jam in the printer - label not printed');
+      if (s & 0x41) throw new Error('printer cover is open - label not printed');
+      if (s & 0x80) throw new Error('the printer reported a fault - label not printed');
       if (!(s & 0x30)) return true;
-      if (Date.now() > until) throw new Error('printer belum selesai mencetak setelah 30 detik - cek printernya');
-      progress(1, 'Printer sedang mencetak…');
+      if (Date.now() > until) throw new Error('the printer had not finished printing after 30 seconds - check the printer');
+      progress(1, 'The printer is printing…');
       await sleep(500);
       s = await printerStatus(1500);
       // Stopped answering part-way: it said nothing wrong, but not "done" either.
@@ -1076,13 +1076,13 @@ export function hostScript(printer) {
     queue = queue.then(async function () {
       busy = true; ready();
       try {
-        progress(0, 'Mengirim ke printer…');
+        progress(0, 'Sending to the printer…');
         tally = null;
         var pages = await print(m.groups || [], m.tspl || null);
-        say('Siap · ' + (device.name || printer.model) + ' · ' + pages + (lastVerified ? ' label tercetak' : ' label terkirim'), 'is-on');
+        say('Ready · ' + (device.name || printer.model) + ' · ' + pages + (lastVerified ? (pages === 1 ? ' label printed' : ' labels printed') : (pages === 1 ? ' label sent' : ' labels sent')), 'is-on');
         reply({ type: 'dp:done', pages: pages, verified: lastVerified, id: m.id || null, link: tally });
       } catch (err) {
-        say('Gagal: ' + err.message, 'is-off');
+        say('Failed: ' + err.message, 'is-off');
         reply({ type: 'dp:done', error: err.message, id: m.id || null, link: tally });
       } finally { busy = false; progressOff(); ready(); }
     });
@@ -1106,18 +1106,18 @@ export function hostScript(printer) {
 export function benchPanel(bench, { escape = esc } = {}) {
   const online = Boolean(bench?.online);
   const waiting = (bench?.pending ?? 0) + (bench?.printing ?? 0);
-  const seen = bench?.seenAt ? new Date(bench.seenAt).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }) : '';
+  const seen = bench?.seenAt ? new Date(bench.seenAt).toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }) : '';
   const state = online
-    ? (waiting ? `Siap · ${waiting} antri` : 'Siap')
-    : `Agen printer tidak aktif${seen ? ` · terakhir ${seen} WIB` : ''}`;
-  return `<section class="dp" id="bp" aria-label="Printer gudang" data-online="${online ? 1 : 0}">
+    ? (waiting ? `Ready · ${waiting} queued` : 'Ready')
+    : `Printer agent inactive${seen ? ` · last seen ${seen} WIB` : ''}`;
+  return `<section class="dp" id="bp" aria-label="Warehouse printer" data-online="${online ? 1 : 0}">
     <div class="dp__head">
       <span class="dp__dot ${online ? 'is-on' : 'is-off'}" id="bp-dot" aria-hidden="true"></span>
-      <span class="dp__name">Printer gudang</span>
+      <span class="dp__name">Warehouse printer</span>
       <span class="dp__state" id="bp-state" role="status" aria-live="polite">${escape(state)}</span>
     </div>
     <button class="cta dp__go" type="button" id="bp-go" disabled>
-      <span class="dp__go-label">Cetak langsung</span><span class="dp__go-n" id="bp-n"></span>
+      <span class="dp__go-label">Print directly</span><span class="dp__go-n" id="bp-n"></span>
     </button>
     <div class="dp__bar" id="bp-bar" hidden><span id="bp-fill"></span></div>
   </section>`;
@@ -1138,13 +1138,13 @@ export function benchScript() {
   function picked() { return form ? form.querySelectorAll('.pick:checked:not(:disabled):not([data-held])').length : 0; }
   function ready() {
     var n = picked();
-    goN.textContent = n ? n + ' label' : '';
+    goN.textContent = n ? n + (n === 1 ? ' label' : ' labels') : '';
     goBtn.disabled = !online || busy || n === 0;
   }
   if (form) { form.addEventListener('change', ready); new MutationObserver(ready).observe(form, { childList: true, subtree: true }); }
   function progress(frac) { bar.hidden = false; fill.style.width = Math.round(frac * 100) + '%'; }
   function progressOff() { bar.hidden = true; fill.style.width = '0'; }
-  function stamp(at) { try { return new Date(at).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
+  function stamp(at) { try { return new Date(at).toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } }
 
   async function snapshot() {
     var res = await fetch(location.pathname + '?view=labels&bench=1', { credentials: 'same-origin', cache: 'no-store' });
@@ -1155,7 +1155,7 @@ export function benchScript() {
     online = !!b.online;
     if (busy) return;
     var waiting = (b.pending || 0) + (b.printing || 0);
-    say(online ? (waiting ? 'Siap · ' + waiting + ' antri' : 'Siap') : ('Agen printer tidak aktif' + (b.seenAt ? ' · terakhir ' + stamp(b.seenAt) + ' WIB' : '')), online ? 'is-on' : 'is-off');
+    say(online ? (waiting ? 'Ready · ' + waiting + ' queued' : 'Ready') : ('Printer agent inactive' + (b.seenAt ? ' · last seen ' + stamp(b.seenAt) + ' WIB' : '')), online ? 'is-on' : 'is-off');
     ready();
   }
   // The bench's pulse, read while the page is open; nothing is sent when it is hidden.
@@ -1169,7 +1169,7 @@ export function benchScript() {
       var pick = row.querySelector('.pick');
       if (pick) { pick.checked = false; pick.disabled = true; }
       var note = row.querySelector('td:last-child');
-      if (note && !failures.some(function (f) { return String(f.id).toLowerCase() === id; })) note.innerHTML = '<span class="ok">dicetak di gudang</span>';
+      if (note && !failures.some(function (f) { return String(f.id).toLowerCase() === id; })) note.innerHTML = '<span class="ok">printed at the warehouse</span>';
     });
     if (form) form.dispatchEvent(new Event('change'));
   }
@@ -1185,15 +1185,15 @@ export function benchScript() {
     body.delete('order'); keep.forEach(function (v) { body.append('order', v); });
     body.set('format', 'queue');
     var orders = body.getAll('order');
-    if (!orders.length) { say('Centang pesanan dulu.', 'is-on'); return; }
+    if (!orders.length) { say('Tick the orders first.', 'is-on'); return; }
     busy = true; ready();
     try {
-      say('Menyiapkan ' + orders.length + ' label…', 'is-busy'); progress(0.1);
+      say('Preparing ' + orders.length + (orders.length === 1 ? ' label…' : ' labels…'), 'is-busy'); progress(0.1);
       var res = await fetch('/api/labels', { method: 'POST', body: body, credentials: 'same-origin' });
       var out = await res.json();
       if (!res.ok) throw new Error(out.error || ('HTTP ' + res.status));
       var failures = out.failures || [];
-      say(out.pages + ' label masuk antrian…', 'is-busy'); progress(0.3);
+      say(out.pages + (out.pages === 1 ? ' label' : ' labels') + ' queued…', 'is-busy'); progress(0.3);
       // Watch the job until the bench says it printed. Three minutes is far longer than
       // any print; after that the agent's reclaim rule takes over and the page lets go.
       var started = Date.now(), status = 'pending';
@@ -1205,14 +1205,14 @@ export function benchScript() {
         var job = (b.recent || []).filter(function (j) { return j.id === out.jobId; })[0];
         if (!job) continue;
         status = job.status;
-        if (status === 'printing') { say('Sedang dicetak…', 'is-busy'); progress(0.7); }
-        if (status === 'done' || status === 'failed') { if (status === 'failed') throw new Error(job.error || 'printer gagal'); break; }
+        if (status === 'printing') { say('Printing…', 'is-busy'); progress(0.7); }
+        if (status === 'done' || status === 'failed') { if (status === 'failed') throw new Error(job.error || 'printer failed'); break; }
       }
-      if (status !== 'done') throw new Error('belum ada kabar dari agen printer - cek laptop di meja packing');
-      say(out.pages + ' label dicetak' + (failures.length ? ' · ' + failures.length + ' gagal disiapkan: ' + failures.map(function (f) { return f.id; }).join(', ') : ''), failures.length ? 'is-busy' : 'is-on');
+      if (status !== 'done') throw new Error('no word from the printer agent yet - check the laptop at the packing desk');
+      say(out.pages + (out.pages === 1 ? ' label printed' : ' labels printed') + (failures.length ? ' · ' + failures.length + ' failed to prepare: ' + failures.map(function (f) { return f.id; }).join(', ') : ''), failures.length ? 'is-busy' : 'is-on');
       markPrinted(orders, failures);
     } catch (e) {
-      say('Gagal: ' + e.message, 'is-off');
+      say('Failed: ' + e.message, 'is-off');
     } finally { busy = false; progressOff(); ready(); }
   });
   ready();

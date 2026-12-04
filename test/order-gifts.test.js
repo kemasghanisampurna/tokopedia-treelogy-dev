@@ -70,7 +70,7 @@ test('the warehouse counts the gift once, and a re-read with the same gift moves
 
 test('withGifts strict refuses to go on without the gifts; lenient shows the orders bare', async () => {
   const broken = () => Promise.reject(new Error('redis mati'));
-  await assert.rejects(withGifts([order('A')], { strict: true, read: broken }), /hadiah pesanan tidak terbaca/);
+  await assert.rejects(withGifts([order('A')], { strict: true, read: broken }), /order gifts could not be read/);
   const out = await withGifts([order('A')], { read: broken });
   assert.equal(out[0].gifts, undefined);
 });
@@ -90,12 +90,12 @@ test('a gift can change only while the parcel is still to be packed', () => {
 });
 
 test('adding is refused when the shelf cannot give it, and merges when it can', () => {
-  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: 1, mode: 'add', available: 0 }), /habis/);
-  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: 3, mode: 'add', available: 2 }), /tersedia 2, diminta 3/);
-  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: 1, mode: 'add', available: null }), /tidak bisa diukur/);
-  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: 0, mode: 'add', available: 9 }), /minimal 1/);
-  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'NOPE', qty: 1, mode: 'add', available: 9 }), /tidak dikenal/);
-  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: GIFT_LIMITS.qty + 1, mode: 'add', available: 999 }), /paling banyak/);
+  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: 1, mode: 'add', available: 0 }), /out of stock/);
+  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: 3, mode: 'add', available: 2 }), /2 available, 3 requested/);
+  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: 1, mode: 'add', available: null }), /cannot be measured/);
+  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: 0, mode: 'add', available: 9 }), /at least 1/);
+  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'NOPE', qty: 1, mode: 'add', available: 9 }), /unknown product/);
+  assert.throws(() => changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'Travel-Pouch', qty: GIFT_LIMITS.qty + 1, mode: 'add', available: 999 }), /at most/);
   let { doc } = changeGifts(emptyGifts(), { key: 'shopee:A', sku: 'GFT-POUCH-001', qty: 1, mode: 'add', available: 5, by: 'Agas', token: 'tok-aaaaaaaaaaaaaaaa' });
   assert.deepEqual(doc.orders['shopee:A'].lines.map((l) => [l.sku, l.qty]), [['Travel-Pouch', 1]], 'alias disimpan sebagai SKU induk');
   ({ doc } = changeGifts(doc, { key: 'shopee:A', sku: 'Travel-Pouch', qty: 2, mode: 'add', available: 4 }));
@@ -104,7 +104,7 @@ test('adding is refused when the shelf cannot give it, and merges when it can', 
   assert.equal(twice.duplicate, true, 'tekan dua kali dicatat sekali');
   ({ doc } = changeGifts(doc, { key: 'shopee:A', sku: 'Travel-Pouch', mode: 'remove' }));
   assert.equal(doc.orders['shopee:A'], undefined);
-  assert.throws(() => changeGifts(doc, { key: 'shopee:A', sku: 'Travel-Pouch', mode: 'remove' }), /bukan hadiah/);
+  assert.throws(() => changeGifts(doc, { key: 'shopee:A', sku: 'Travel-Pouch', mode: 'remove' }), /is not a gift/);
 });
 
 test('the stock offered is "tersedia": di rak minus every open claim, gifts included', () => {
@@ -130,7 +130,7 @@ test('two people giving the last pouch: the second is refused inside the write',
   assert.equal(out.left, 0);
   await assert.rejects(
     saveGift({ order: b, sku: 'Travel-Pouch', qty: 1, mode: 'add', by: 'Y', token: 'tok-aaaaaaaaaaaaaaa2' }, { warehouse: one, openOrders: [a, b] }, { update }),
-    /habis/,
+    /out of stock/,
   );
   assert.deepEqual(Object.keys(stored.orders), ['shopee:A']);
 });
@@ -146,7 +146,7 @@ test('the popup offers gifts only while packable, and every gift form asks first
 
   const printed = orderDetail(gifted(order('A'), [{ sku: 'Travel-Pouch', qty: 1 }]), 0, { csrf: 'c', gifts: { ...ctx, printed: { 'shopee:A': { at: 1 } } } });
   assert.doesNotMatch(printed, /data-gift-open|gift_remove/);
-  assert.match(printed, /label sudah dicetak/);
+  assert.match(printed, /label is already printed/);
   assert.match(printed, /Travel Pouch/, 'hadiahnya tetap terlihat, terkunci');
 
   assert.equal(orderDetail(order('A', 'to_ship', [], 'shopify'), 0, { csrf: 'c', gifts: ctx }).includes('class="gf'), false);
@@ -160,6 +160,6 @@ test('the picker greys out what the shelf has none of, and its form asks first',
   const picker = html.slice(html.indexOf('<template id="gift-picker">'), html.indexOf('</template>', html.indexOf('<template id="gift-picker">')));
   assert.match(picker, /<form class="gp" method="post" data-gift-form data-confirm-text="[^"]+"/);
   assert.match(picker, /value="Mystery-Gift" required disabled/);
-  assert.match(picker, /Stok habis/);
+  assert.match(picker, /Out of stock/);
   assert.doesNotMatch(picker, /value="Travel-Pouch" required disabled/);
 });

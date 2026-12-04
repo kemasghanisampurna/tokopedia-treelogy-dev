@@ -69,7 +69,7 @@ export async function uploadTikTokImage(file) {
   form.append('use_case', 'MAIN_IMAGE');
   // The upload is shop-agnostic: TikTok refuses it outright when shop_cipher is sent.
   const { data } = await callApi({ config: loadConfig(), method: 'POST', path: '/product/202309/images/upload', form, shopCipher: false });
-  if (!data.uri) throw new Error('TikTok tidak mengembalikan URI gambar');
+  if (!data.uri) throw new Error('TikTok returned no image URI');
   return data.uri;
 }
 
@@ -125,7 +125,7 @@ export async function uploadShopeeImage(file) {
   form.append('image', new Blob([file.buffer], { type: file.type || 'image/jpeg' }), file.name || 'image.jpg');
   const r = await callShopApi(config, '/api/v2/media_space/upload_image', auth, {}, form);
   const id = r.response?.image_info?.image_id ?? r.response?.image_info_list?.[0]?.image_info?.image_id;
-  if (!id) throw new Error('Shopee tidak mengembalikan image_id');
+  if (!id) throw new Error('Shopee returned no image_id');
   return id;
 }
 
@@ -232,7 +232,7 @@ export async function stageShopifyImage(file) {
   for (const p of target.parameters) form.append(p.name, p.value);
   form.append('file', new Blob([file.buffer], { type: file.type || 'image/jpeg' }), file.name || 'image.jpg');
   const res = await fetch(target.url, { method: 'POST', body: form });
-  if (!res.ok) throw new Error(`unggah gambar Shopify gagal (HTTP ${res.status})`);
+  if (!res.ok) throw new Error(`Shopify image upload failed (HTTP ${res.status})`);
   return target.resourceUrl;
 }
 
@@ -304,7 +304,7 @@ export const LISTING_CHANNELS = {
  */
 export const MANAGED_CHANNELS = ['tiktok', 'shopee'];
 export const isManaged = (channel) => MANAGED_CHANNELS.includes(channel);
-export const UNMANAGED_MESSAGE = 'Shopify dikelola langsung di Shopify';
+export const UNMANAGED_MESSAGE = 'Shopify is managed directly in Shopify';
 
 /** A catalogue row as the ref each channel's calls need. */
 export function refOf(channel, row) {

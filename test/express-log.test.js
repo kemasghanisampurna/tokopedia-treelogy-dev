@@ -24,7 +24,7 @@ const page = (orders) => renderExpressLog({
 });
 
 test('the log is reachable by its own url', () => {
-  assert.equal(VALID_VIEWS.express, 'Pickup Instant');
+  assert.equal(VALID_VIEWS.express, 'Instant Pickup');
 });
 
 test('only instant couriers are history worth keeping here', () => {
@@ -66,7 +66,7 @@ test('it counts what is still waiting to be packed, which is what anybody acts o
     order('B', { stage: 'to_ship' }),
     order('C', { stage: 'completed' }),
   ]);
-  assert.match(html, /<span class="stat__n flag">2<\/span>\s*<span class="stat__l">Belum dipacking/);
+  assert.match(html, /<span class="stat__n flag">2<\/span>\s*<span class="stat__l">Not packed yet/);
 });
 
 test('the couriers are counted, so a pattern is visible without reading rows', () => {
@@ -89,6 +89,6 @@ test('the test button lives here now, not in the chrome of every page', () => {
 
 test('an empty range still offers the test, because that is when it is asked for', () => {
   const html = page([order('A', { carrier: 'JNE Reguler' })]);
-  assert.match(html, /Belum ada pesanan instant/);
+  assert.match(html, /No instant orders/);
   assert.match(html, /id="alerttest"/);
 });

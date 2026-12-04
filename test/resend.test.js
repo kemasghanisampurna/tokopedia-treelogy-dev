@@ -49,30 +49,30 @@ test('the goods left behind are recorded at what they sell for', () => {
 });
 
 test('a resend must say what it is putting right, and cannot point at another resend', () => {
-  assert.throws(() => buildResend(input({ resendFor: null })), /harus menyebut pesanan/);
-  assert.throws(() => buildResend(input({ resendFor: { channel: 'shopee', id: '' } })), /harus menyebut pesanan/);
+  assert.throws(() => buildResend(input({ resendFor: null })), /must name the order/);
+  assert.throws(() => buildResend(input({ resendFor: { channel: 'shopee', id: '' } })), /must name the order/);
   // Otherwise a free parcel could be justified by a free parcel, forever.
   assert.throws(
     () => buildResend(input({ resendFor: { channel: 'manual', id: 'RS-261001-00009ZZ' } })),
-    /tidak bisa menunjuk kirim ulang lain/,
+    /cannot point at another resend/,
   );
 });
 
 test('a resend with nothing left behind has nothing to book, and says so', () => {
-  assert.throws(() => buildResend(input({ wrongLines: [] })), /barang yang terlanjur salah kirim/);
-  assert.throws(() => buildResend(input({ wrongLines: [{ sku: 'OMP-180-001', qty: 1, unitPrice: 0 }] })), /nilai barang salah kirim nol/);
-  assert.throws(() => buildResend(input({ wrongLines: [{ sku: 'TIDAK-ADA', qty: 1, unitPrice: 1000 }] })), /tidak ada di data master/);
+  assert.throws(() => buildResend(input({ wrongLines: [] })), /goods that were sent wrongly/);
+  assert.throws(() => buildResend(input({ wrongLines: [{ sku: 'OMP-180-001', qty: 1, unitPrice: 0 }] })), /value of the wrongly sent goods is zero/);
+  assert.throws(() => buildResend(input({ wrongLines: [{ sku: 'TIDAK-ADA', qty: 1, unitPrice: 1000 }] })), /is not in the master data/);
 });
 
 test('only RS builds a resend', () => {
-  assert.throws(() => buildResend(input({ source: 'DP', code: 'DP-261002-00001AB' })), /bukan kirim ulang/);
+  assert.throws(() => buildResend(input({ source: 'DP', code: 'DP-261002-00001AB' })), /is not a resend/);
 });
 
 /* ------------------------------------------------------------------ the parcel */
 
 test('a resend ships, because the whole point is a parcel going out', () => {
   assert.equal(sourceShips('RS'), true);
-  assert.equal(PREFIXES.RS.label, 'Kirim ulang');
+  assert.equal(PREFIXES.RS.label, 'Resend');
   assert.equal(SOURCES.RS.tag, 'Kirim ulang');
 });
 
@@ -97,7 +97,7 @@ test('the form grows a resend half when RS is chosen, and only then', async () =
   // The three things that make it a resend; any one missing and the button stays down.
   assert.match(script, /hasReplacement\(\) && wrongValue > 0 && linked\.value\.trim\(\)\.length > 0/);
   // And the button stops claiming it sends an invoice, because it does not.
-  assert.match(script, /go\.textContent = on \? 'Simpan kirim ulang'/);
+  assert.match(script, /go\.textContent = on \? 'Save resend'/);
 });
 
 test('an edit form carries no resend half at all', async () => {
@@ -141,7 +141,7 @@ test('a match is shown with enough to recognise it by, not just its number', asy
 
 test('an empty answer says so rather than leaving a blank box', async () => {
   const { renderOrderPicks } = await import('../src/dashboard-page.js');
-  assert.match(renderOrderPicks({ orders: [] }), /role="status"[^>]*>Tidak ada pesanan/);
+  assert.match(renderOrderPicks({ orders: [] }), /role="status"[^>]*>No order/);
 });
 
 test('a buyer name cannot smuggle markup into the picker', async () => {
@@ -175,7 +175,7 @@ test('the picker is a combobox people can use without a mouse', async () => {
   assert.match(script, /aria-activedescendant/);
   // A stale answer to a fragment already typed past is not an answer.
   assert.match(script, /if \(mine !== pickSeq\) return;/);
-  assert.match(script, /status\.textContent = 'Mencari/);
+  assert.match(script, /status\.textContent = 'Searching/);
 });
 
 test('the panel never shows a resend charging anybody', async () => {
@@ -214,7 +214,7 @@ test('one match is chosen rather than offered, and the card can fill the replace
   assert.match(script, /function replacementEmpty\(\)/);
   // Swapping the order takes what it filled in with it, so the next one fills cleanly.
   assert.match(script, /if \(filled\) clearReplacement\(\);/);
-  assert.match(script, /baris pengganti terisi dari pesanan ini/);
+  assert.match(script, /replacement rows filled from this order/);
   // The button stays for the case the fill skipped.
   assert.match(script, /if \(use && !filled\) use\.addEventListener/);
 });
@@ -231,11 +231,11 @@ test('the order that went wrong is asked for before anything that is read off it
   // Matched on the fieldset heading, not the word: "Produk" is also a column label.
   const head = (name) => body.indexOf(`class="fset__h">${name}<`);
   const at = (needle) => body.indexOf(needle);
-  assert.ok(at('id="rsref"') > head('Sumber'), 'sumber tetap yang pertama ditanya');
+  assert.ok(at('id="rsref"') > head('Source'), 'sumber tetap yang pertama ditanya');
   assert.ok(at('id="rsref"') < head('Detail'), 'referensi di atas detail');
-  assert.ok(at('id="rsref"') < head('Pelanggan'), 'referensi di atas pelanggan');
+  assert.ok(at('id="rsref"') < head('Customer'), 'referensi di atas pelanggan');
   // The product heading carries an icon and a badge, so its words sit in their own span.
-  const products = at('data-lines-h>Produk<');
+  const products = at('data-lines-h>Products<');
   assert.ok(products > 0, 'judul produk ada');
   assert.ok(at('id="rsref"') < products, 'referensi di atas produk');
   // The goods that went out wrongly stay with the other product rows, where they belong.
@@ -307,14 +307,14 @@ test('the popup says which order a resend is putting right, and what was lost', 
 
   // Without it a resend is a free parcel with no reason on it, and the reason is the only
   // thing that explains the zero beside it.
-  assert.match(html, /Kirim ulang untuk/);
+  assert.match(html, /Resend for/);
   assert.match(html, /href="\?view=orders&amp;q=2609ABCDE"/);
-  assert.match(html, /barang hilang Rp1\.145\.000/);
+  assert.match(html, /goods lost Rp1\.145\.000/);
   assert.match(html, /class="od__wrong"/);
   // The order id reads first; what it is putting right reads under it.
   assert.ok(html.indexOf('class="od__id') < html.indexOf('class="od__ref"'));
   // And deleting it cannot claim to remove an invoice that was never written.
-  assert.match(html, /tidak pernah masuk Mekari Jurnal/);
+  assert.match(html, /never reaches Mekari Jurnal/);
   assert.ok(!/Fakturnya di Mekari Jurnal ikut dihapus[^"]*RS-261002/.test(html));
   assert.match(html, /Moringa Powder - 180 gram/);
 
@@ -353,7 +353,7 @@ test('it appears on the worklist with the one move it needs, and leaves once mad
   const { buildPicklist } = await import('../src/picklist.js');
   const resend = buildResend(input());
 
-  assert.deepEqual(nextAction(resend, {}), { action: 'arrange_local', label: 'Atur pengiriman', needs: [] });
+  assert.deepEqual(nextAction(resend, {}), { action: 'arrange_local', label: 'Arrange shipping', needs: [] });
   assert.equal(nextAction(resend, { [resend.id]: { at: 1 } }), null, 'sudah diatur, bukan tugas lagi');
   assert.deepEqual(pending([resend], {}).map((r) => r.order.id), [resend.id]);
 
@@ -403,15 +403,15 @@ test('a resend offers no label until it has been arranged', async () => {
    * held to it, which is the hole that put Shopify #11087 in the print queue while it
    * still said "perlu diatur".
    */
-  assert.deepEqual(labelReadiness(resend, {}, {}), { state: 'arrange', note: 'atur pengiriman dulu' });
-  assert.deepEqual(labelReadiness(resend, {}, { [resend.id]: { at: 1 } }), { state: 'needsPrint', note: 'siap dicetak' });
+  assert.deepEqual(labelReadiness(resend, {}, {}), { state: 'arrange', note: 'arrange shipping first' });
+  assert.deepEqual(labelReadiness(resend, {}, { [resend.id]: { at: 1 } }), { state: 'needsPrint', note: 'ready to print' });
 
   // A typed-in sale that never reaches Proses has no arranging step to wait on, so gating
   // it would be a label that never came.
   const whatsapp = {
     channel: 'manual', id: 'DP-1', source: 'DP', stage: 'completed', shipTo: 'Jl. Mawar 1', lines: [],
   };
-  assert.deepEqual(labelReadiness(whatsapp, {}, {}), { state: 'needsPrint', note: 'siap dicetak' });
+  assert.deepEqual(labelReadiness(whatsapp, {}, {}), { state: 'needsPrint', note: 'ready to print' });
 });
 
 test('a typed-in parcel survives the selection pattern the arrange form posts', async () => {

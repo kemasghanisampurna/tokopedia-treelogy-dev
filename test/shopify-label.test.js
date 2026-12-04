@@ -140,13 +140,13 @@ test('the sheet draws Shopify pages instead of fetching them, and names what it 
   assert.deepEqual(sheet.printed, ['shopify:#10926']);
   assert.equal(sheet.failures.length, 1);
   assert.equal(sheet.failures[0].id, '#404');
-  assert.match(sheet.failures[0].reason, /tidak ditemukan/);
+  assert.match(sheet.failures[0].reason, /not found/);
 });
 
 test('without a way to read the order, a Shopify label is refused rather than drawn blank', async () => {
   const sheet = await buildLabelSheet({ orders: [{ channel: 'shopify', id: '#10926' }] });
   assert.deepEqual(sheet.groups, [], 'tidak ada tumpukan yang bisa dicetak');
-  assert.match(sheet.failures[0].reason, /tidak tersedia/);
+  assert.match(sheet.failures[0].reason, /order data unavailable/);
 });
 
 test('a printed Shopify order leaves the daily list and joins the reprints', () => {
@@ -213,5 +213,5 @@ test('a typed-in sale prints on the same sheet, under its source and the house m
   assert.equal(sheet.pageCount, 1);
   assert.deepEqual(sheet.printed, ['manual:DP-260921-00001AD']);
   // `kind` is what the report sorts by: an order nobody can find is not one to retry.
-  assert.deepEqual(sheet.failures, [{ id: 'DP-missing', channel: 'manual', kind: 'check', reason: 'transaksi manual tidak ditemukan' }]);
+  assert.deepEqual(sheet.failures, [{ id: 'DP-missing', channel: 'manual', kind: 'check', reason: 'manual sale not found' }]);
 });

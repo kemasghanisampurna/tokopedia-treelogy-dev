@@ -63,8 +63,8 @@ export function batchWindow(date) {
 
 /** Shelf groups, in the order the page shows them. */
 export const GROUPS = {
-  goods: 'Barang jadi',
-  set: 'Set & aksesori',
+  goods: 'Finished goods',
+  set: 'Sets & accessories',
 };
 
 /**
@@ -276,7 +276,7 @@ export function openWarehouse(doc, { now = Date.now(), by = 'migrasi sheet' } = 
   for (const [code, name, uom, group, qty] of OPENING_ITEMS) {
     if (next.items[code]) continue;
     next.items[code] = { name, uom, group, qty, updated_at: OPENING_AT };
-    next.moves.push({ id: `open-${code}`, at: OPENING_AT, code, kind: 'opening', delta: qty, after: qty, note: 'Current Stock dari sheet (06/10/2026 17:16)', by });
+    next.moves.push({ id: `open-${code}`, at: OPENING_AT, code, kind: 'opening', delta: qty, after: qty, note: 'Current Stock from the sheet (06/10/2026 17:16)', by });
   }
   if (!next.opened_at) next.opened_at = Math.floor(now / 1000);
   forgetUntracked(next);
@@ -388,7 +388,7 @@ export function applyOrders(doc, orders, { now = Date.now(), admit = false, by =
       // again; goods that never came back (still undecided, or kept by the buyer) are
       // still out, and leave nothing.
       if (putBack(seen)) {
-        apply(key, rev, read.items, -1, 'order', `Picklist ulang ${label}`);
+        apply(key, rev, read.items, -1, 'order', `Picklist again ${label}`);
         next.orders[key] = { at, rev, lines, items: read.items, unknown: read.unknown, picked: at, ...(by ? { by } : {}), ...about(order) };
         continue;
       }
@@ -410,7 +410,7 @@ export function applyOrders(doc, orders, { now = Date.now(), admit = false, by =
         const d = (read.items[code] ?? 0) - (before[code] ?? 0);
         if (d) diff[code] = d;
       }
-      apply(key, rev, diff, -1, 'order', `Pesanan ${label} diubah`);
+      apply(key, rev, diff, -1, 'order', `Order ${label} edited`);
       const took = { ...(seen.items ?? {}) };
       for (const [code, d] of Object.entries(diff)) {
         took[code] = (took[code] ?? 0) + d;
@@ -435,7 +435,7 @@ export function applyOrders(doc, orders, { now = Date.now(), admit = false, by =
 export const putBack = (row) => Boolean(row?.undone) && (row.back ?? !row.reason);
 
 /** What a refund row says the order was. */
-export const REFUND_REASONS = { cancelled: 'Batal', returned: 'Retur', refund: 'Refund', deleted: 'Dihapus' };
+export const REFUND_REASONS = { cancelled: 'Cancelled', returned: 'Returned', refund: 'Refund', deleted: 'Deleted' };
 /** Undone by a person here, not by the platform: no status read later revives them. */
 const FINAL_REASONS = new Set(['refund', 'deleted']);
 
@@ -460,7 +460,7 @@ export function holdRefund(doc, key, { at, rev, reason, label }) {
 export function resolveRefund(doc, { key, back, by = '', token = '' }, { now = Date.now() } = {}) {
   if (token && doc.tokens?.[token]) return { doc, records: [], duplicate: true };
   const row = doc.refunds?.[key];
-  if (!row) throw new Error('refund ini sudah diputuskan');
+  if (!row) throw new Error('this refund has already been decided');
   const at = Math.floor(now / 1000);
   const next = { ...doc, items: { ...doc.items }, moves: [...doc.moves], folded: { ...(doc.folded ?? {}) }, refunds: { ...doc.refunds }, orders: { ...doc.orders }, tokens: { ...(doc.tokens ?? {}) } };
   if (token) next.tokens[token] = at;
@@ -470,7 +470,7 @@ export function resolveRefund(doc, { key, back, by = '', token = '' }, { now = D
   const records = [];
   if (back) {
     for (const [code, qty] of Object.entries(row.items ?? {})) {
-      const r = move(next, { id: `${key}|${rev}|${code}`, at, code, kind: 'return', delta: qty, ref: key, note: `${REFUND_REASONS[row.reason] ?? 'Batal'} ${row.label}: kembali ke rak`, ...(by ? { by } : {}) });
+      const r = move(next, { id: `${key}|${rev}|${code}`, at, code, kind: 'return', delta: qty, ref: key, note: `${REFUND_REASONS[row.reason] ?? 'Cancelled'} ${row.label}: back on the shelf`, ...(by ? { by } : {}) });
       if (r) records.push(r);
     }
   }
@@ -490,9 +490,9 @@ export function manualMove(doc, { code, kind, qty, note = '', by, token = '' }, 
   // click, a resubmitted page, a retry after a timeout - and is recorded once.
   if (token && doc.tokens?.[token]) return { doc, record: null, duplicate: true };
   const item = doc.items?.[code];
-  if (!item) throw new Error(`barang ${code} tidak ada`);
-  if (!Number.isInteger(qty) || qty < 0 || (kind !== 'count' && qty === 0)) throw new Error('jumlah harus bilangan bulat positif');
-  if (!['in', 'out', 'count'].includes(kind)) throw new Error('jenis gerakan tidak dikenal');
+  if (!item) throw new Error(`item ${code} does not exist`);
+  if (!Number.isInteger(qty) || qty < 0 || (kind !== 'count' && qty === 0)) throw new Error('quantity must be a positive whole number');
+  if (!['in', 'out', 'count'].includes(kind)) throw new Error('unknown movement type');
   const delta = kind === 'in' ? qty : kind === 'out' ? -qty : qty - item.qty;
   const at = Math.floor(now / 1000);
   const tokens = { ...(doc.tokens ?? {}) };
@@ -558,22 +558,22 @@ export function swapGoods(doc, { key, resendId, back, out, by }, { now = Date.no
     const sum = {};
     for (const line of lines ?? []) {
       const qty = Number(line?.qty);
-      if (!doc.items?.[line?.code]) throw new Error(`barang ${line?.code || '(kosong)'} tidak ada di gudang`);
-      if (!Number.isInteger(qty) || qty < 0 || qty > RECEIPT_LIMITS.qty) throw new Error(`jumlah ${line.code} harus bilangan bulat 0-${RECEIPT_LIMITS.qty}`);
+      if (!doc.items?.[line?.code]) throw new Error(`item ${line?.code || '(empty)'} is not in the warehouse`);
+      if (!Number.isInteger(qty) || qty < 0 || qty > RECEIPT_LIMITS.qty) throw new Error(`quantity of ${line.code} must be a whole number 0-${RECEIPT_LIMITS.qty}`);
       if (qty > 0) sum[line.code] = (sum[line.code] ?? 0) + qty;
     }
     return sum;
   };
   const coming = total(back);
   const going = total(out);
-  if (![coming, going].some((sum) => Object.keys(sum).length)) throw new Error('isi minimal satu jumlah');
+  if (![coming, going].some((sum) => Object.keys(sum).length)) throw new Error('enter at least one quantity');
 
   const at = Math.floor(now / 1000);
   const next = {
     ...doc, items: { ...doc.items }, moves: [...doc.moves], folded: { ...(doc.folded ?? {}) },
     orders: { ...(doc.orders ?? {}) }, swaps: { ...(doc.swaps ?? {}), [resendId]: at },
   };
-  const note = `Kirim ulang ${resendId}`;
+  const note = `Resend ${resendId}`;
   const post = (kind, code, delta) => move(next, { id: `swap-${resendId}-${kind}-${code}`, at, code, kind, delta, ref: key, note, by });
   const records = [
     ...Object.entries(coming).map(([code, qty]) => post('in', code, qty)),
@@ -602,14 +602,14 @@ export const RECEIPT_LIMITS = { lines: 20, qty: 100000 };
  */
 export function receiveGoods(doc, { lines, note = '', by, token = '' }, { now = Date.now() } = {}) {
   if (token && doc.tokens?.[token]) return { doc, records: [], duplicate: true };
-  if (!Array.isArray(lines) || !lines.length) throw new Error('pilih minimal satu barang');
-  if (lines.length > RECEIPT_LIMITS.lines) throw new Error(`paling banyak ${RECEIPT_LIMITS.lines} barang sekali catat`);
+  if (!Array.isArray(lines) || !lines.length) throw new Error('pick at least one item');
+  if (lines.length > RECEIPT_LIMITS.lines) throw new Error(`at most ${RECEIPT_LIMITS.lines} items per entry`);
   const total = {};
   for (const line of lines) {
     const code = String(line?.code ?? '').trim();
     const qty = Number(line?.qty);
-    if (!doc.items?.[code]) throw new Error(`barang ${code || '(kosong)'} tidak ada di gudang`);
-    if (!Number.isInteger(qty) || qty < 1 || qty > RECEIPT_LIMITS.qty) throw new Error(`jumlah ${code} harus bilangan bulat 1-${RECEIPT_LIMITS.qty}`);
+    if (!doc.items?.[code]) throw new Error(`item ${code || '(empty)'} is not in the warehouse`);
+    if (!Number.isInteger(qty) || qty < 1 || qty > RECEIPT_LIMITS.qty) throw new Error(`quantity of ${code} must be a whole number 1-${RECEIPT_LIMITS.qty}`);
     total[code] = (total[code] ?? 0) + qty;
   }
   const at = Math.floor(now / 1000);
@@ -657,7 +657,7 @@ export const RECIPE_LIMITS = { parts: 12, per: 99 };
  */
 export function setRecipe(doc, { sku, parts, remove = false, by = '' }, { now = Date.now() } = {}) {
   const product = findProduct(String(sku ?? '').trim());
-  if (!product) throw new Error(`produk ${sku} tidak dikenal`);
+  if (!product) throw new Error(`unknown product ${sku}`);
   const next = { ...doc, recipes: { ...(doc.recipes ?? {}) } };
   const before = recipeOf(product.sku, doc.recipes ?? {});
   const withoutEdit = () => { const r = { ...next.recipes }; delete r[product.sku]; return r; };
@@ -668,16 +668,16 @@ export function setRecipe(doc, { sku, parts, remove = false, by = '' }, { now = 
   } else if (parts == null) {
     delete next.recipes[product.sku];
   } else {
-    if (!Array.isArray(parts) || !parts.length) throw new Error('isi produk minimal satu barang');
-    if (parts.length > RECIPE_LIMITS.parts) throw new Error(`paling banyak ${RECIPE_LIMITS.parts} barang`);
+    if (!Array.isArray(parts) || !parts.length) throw new Error('a product needs at least one item');
+    if (parts.length > RECIPE_LIMITS.parts) throw new Error(`at most ${RECIPE_LIMITS.parts} items`);
     const recipe = {};
     for (const part of parts) {
       const code = String(part?.code ?? '').trim();
       const qty = Number(part?.qty);
-      if (!doc.items?.[code]) throw new Error(`barang ${code || '(kosong)'} tidak ada di gudang`);
-      if (!Number.isInteger(qty) || qty < 1 || qty > RECIPE_LIMITS.per) throw new Error(`jumlah ${code} harus 1-${RECIPE_LIMITS.per}`);
+      if (!doc.items?.[code]) throw new Error(`item ${code || '(empty)'} is not in the warehouse`);
+      if (!Number.isInteger(qty) || qty < 1 || qty > RECIPE_LIMITS.per) throw new Error(`quantity of ${code} must be 1-${RECIPE_LIMITS.per}`);
       recipe[code] = (recipe[code] ?? 0) + qty;
-      if (recipe[code] > RECIPE_LIMITS.per) throw new Error(`jumlah ${code} harus 1-${RECIPE_LIMITS.per}`);
+      if (recipe[code] > RECIPE_LIMITS.per) throw new Error(`quantity of ${code} must be 1-${RECIPE_LIMITS.per}`);
     }
     next.recipes[product.sku] = recipe;
     // Saving exactly the built-in recipe is the same as not having edited it.

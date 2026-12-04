@@ -121,13 +121,13 @@ test('the page says nothing while the data is keeping up, and speaks when it is 
   assert.equal(ageOfData(ago(2), now), null);
   assert.equal(ageOfData(ago(40), now).tone, 'flag');
   assert.equal(ageOfData(ago(300), now).tone, 'bad');
-  assert.match(ageOfData(ago(300), now).text, /5 jam/);
+  assert.match(ageOfData(ago(300), now).text, /5 h/);
 });
 
 test('a failed re-read outranks any age, because the screen is knowingly behind', () => {
   const out = ageOfData(Math.floor(Date.now() / 1000), Date.now(), true);
   assert.equal(out.tone, 'bad');
-  assert.match(out.text, /tidak bisa dibaca ulang/);
+  assert.match(out.text, /could not be re-read/);
 });
 
 test('the age reported is of the rows the page acts on, not everything it loaded', async () => {
@@ -145,5 +145,5 @@ test('the age reported is of the rows the page acts on, not everything it loaded
    */
   assert.deepEqual(settleable(rows).map((o) => o.id), ['TODO']);
   assert.equal(ageOfData(oldestRead(settleable(rows)), now), null, 'diam, karena yang dikerjakan masih segar');
-  assert.match(ageOfData(oldestRead(rows), now).text, /5 jam/, 'sedangkan seluruh muatan memang tua');
+  assert.match(ageOfData(oldestRead(rows), now).text, /5 h/, 'sedangkan seluruh muatan memang tua');
 });

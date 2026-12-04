@@ -10,16 +10,16 @@ import { ROLES, ASSIGNABLE_ROLES, STATUS, OWNER_ID } from '../users.js';
 
 const when = (epochSeconds) =>
   epochSeconds
-    ? new Date(epochSeconds * 1000).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
+    ? new Date(epochSeconds * 1000).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
     : '';
 
 const relative = (epochSeconds, now = Math.floor(Date.now() / 1000)) => {
-  if (!epochSeconds) return 'belum pernah';
+  if (!epochSeconds) return 'never';
   const diff = now - epochSeconds;
-  if (diff < 60) return 'baru saja';
-  if (diff < 3600) return `${Math.floor(diff / 60)} mnt lalu`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} jam lalu`;
-  if (diff < 86400 * 30) return `${Math.floor(diff / 86400)} hari lalu`;
+  if (diff < 60) return 'just now';
+  if (diff < 3600) return `${Math.floor(diff / 60)} min ago`;
+  if (diff < 86400) return `${Math.floor(diff / 3600)} h ago`;
+  if (diff < 86400 * 30) return `${Math.floor(diff / 86400)} d ago`;
   return when(epochSeconds);
 };
 
@@ -34,36 +34,36 @@ function userRow({ u, me, csrf, now }) {
   const inviteLeft = u.status === 'invited' && u.inviteExpiresAt ? u.inviteExpiresAt - now : 0;
   const statusNote = u.status === 'invited'
     ? (u.inviteExpired || inviteLeft <= 0
-      ? '<span class="um__note um__note--bad">tautan kedaluwarsa</span>'
-      : `<span class="um__note">tautan berlaku ${Math.max(1, Math.round(inviteLeft / 3600))} jam lagi</span>`)
+      ? '<span class="um__note um__note--bad">link expired</span>'
+      : `<span class="um__note">link valid for ${Math.max(1, Math.round(inviteLeft / 3600))} more h</span>`)
     : u.status === 'active'
-      ? `<span class="um__note">masuk terakhir ${escape(relative(u.lastLoginAt, now))}</span>`
-      : '<span class="um__note">tidak bisa masuk</span>';
+      ? `<span class="um__note">last sign-in ${escape(relative(u.lastLoginAt, now))}</span>`
+      : '<span class="um__note">cannot sign in</span>';
 
   const roleCell = isOwner
     ? `<span class="pill pill--done">${escape(ROLES.owner.label)}</span>`
     : `<form method="post" class="um__role">
         ${hidden(csrf)}<input type="hidden" name="action" value="user_role"><input type="hidden" name="id" value="${escape(u.id)}">
-        <label class="visually-hidden" for="role-${escape(u.id)}">Peran ${escape(u.name)}</label>
-        <select id="role-${escape(u.id)}" name="role" class="um__sel" data-autosave ${isMe ? 'disabled title="Peran sendiri tidak bisa diubah"' : ''}>
+        <label class="visually-hidden" for="role-${escape(u.id)}">Role of ${escape(u.name)}</label>
+        <select id="role-${escape(u.id)}" name="role" class="um__sel" data-autosave ${isMe ? 'disabled title="You cannot change your own role"' : ''}>
           ${ASSIGNABLE_ROLES.map((r) => `<option value="${r}" ${u.role === r ? 'selected' : ''}>${escape(ROLES[r].label)}</option>`).join('')}
         </select>
-        <button class="um__save" type="submit" ${isMe ? 'disabled' : ''} aria-label="Simpan peran">${svg('check')}</button>
+        <button class="um__save" type="submit" ${isMe ? 'disabled' : ''} aria-label="Save role">${svg('check')}</button>
       </form>`;
 
   const actions = isOwner
-    ? '<span class="um__note">diatur di environment</span>'
+    ? '<span class="um__note">set in the environment</span>'
     : [
       u.status === 'invited'
         ? `<form method="post">${hidden(csrf)}<input type="hidden" name="action" value="user_resend"><input type="hidden" name="id" value="${escape(u.id)}">
-            <button class="um__act" type="submit" title="Kirim ulang undangan">${svg('send')}<span>Kirim ulang</span></button></form>`
+            <button class="um__act" type="submit" title="Resend invitation">${svg('send')}<span>Resend</span></button></form>`
         : u.status === 'active'
-          ? `<form method="post" data-confirm-text="Nonaktifkan ${escape(u.name)}? Sesinya langsung berakhir.">${hidden(csrf)}<input type="hidden" name="action" value="user_status"><input type="hidden" name="id" value="${escape(u.id)}"><input type="hidden" name="status" value="disabled">
-              <button class="um__act" type="submit" ${isMe ? 'disabled title="Tidak bisa menonaktifkan diri sendiri"' : 'title="Nonaktifkan"'}>${svg('ban')}<span>Nonaktifkan</span></button></form>`
+          ? `<form method="post" data-confirm-text="Disable ${escape(u.name)}? Their session ends immediately.">${hidden(csrf)}<input type="hidden" name="action" value="user_status"><input type="hidden" name="id" value="${escape(u.id)}"><input type="hidden" name="status" value="disabled">
+              <button class="um__act" type="submit" ${isMe ? 'disabled title="You cannot disable yourself"' : 'title="Disable"'}>${svg('ban')}<span>Disable</span></button></form>`
           : `<form method="post">${hidden(csrf)}<input type="hidden" name="action" value="user_status"><input type="hidden" name="id" value="${escape(u.id)}"><input type="hidden" name="status" value="active">
-              <button class="um__act um__act--good" type="submit" title="Aktifkan kembali">${svg('check2')}<span>Aktifkan</span></button></form>`,
-      `<form method="post" data-confirm-text="Hapus ${escape(u.name)} (${escape(u.email)})? Riwayat aktivitasnya tetap tersimpan.">${hidden(csrf)}<input type="hidden" name="action" value="user_delete"><input type="hidden" name="id" value="${escape(u.id)}">
-        <button class="um__act um__act--bad" type="submit" ${isMe ? 'disabled title="Tidak bisa menghapus diri sendiri"' : 'title="Hapus pengguna"'}>${svg('trash')}<span>Hapus</span></button></form>`,
+              <button class="um__act um__act--good" type="submit" title="Re-enable">${svg('check2')}<span>Enable</span></button></form>`,
+      `<form method="post" data-confirm-text="Delete ${escape(u.name)} (${escape(u.email)})? Their activity history is kept.">${hidden(csrf)}<input type="hidden" name="action" value="user_delete"><input type="hidden" name="id" value="${escape(u.id)}">
+        <button class="um__act um__act--bad" type="submit" ${isMe ? 'disabled title="You cannot delete yourself"' : 'title="Delete user"'}>${svg('trash')}<span>Delete</span></button></form>`,
     ].join('');
 
   return `<tr class="um__row ${u.status === 'disabled' ? 'is-off' : ''}">
@@ -71,7 +71,7 @@ function userRow({ u, me, csrf, now }) {
       <div class="um__who">
         <span class="um__av um__av--${u.status}" aria-hidden="true">${escape(initials(u.name || u.email))}</span>
         <div class="um__id">
-          <a class="um__name um__open" href="?view=activity&amp;actor=${escape(u.id)}&amp;preset=30d" title="Detail dan riwayat aktivitas ${escape(u.name || u.email)}">${escape(u.name)}${isMe ? ' <span class="um__me">Anda</span>' : ''}</a>
+          <a class="um__name um__open" href="?view=activity&amp;actor=${escape(u.id)}&amp;preset=30d" title="Details and activity history of ${escape(u.name || u.email)}">${escape(u.name)}${isMe ? ' <span class="um__me">You</span>' : ''}</a>
           <a class="um__mail" href="mailto:${escape(u.email)}">${escape(u.email)}</a>
         </div>
       </div>
@@ -82,7 +82,7 @@ function userRow({ u, me, csrf, now }) {
       ${statusNote}
     </td>
     <td class="um__meta">
-      ${isOwner ? '<span class="dim">&mdash;</span>' : `<span>${escape(when(u.activatedAt ?? u.invitedAt))}</span><span class="um__note">${u.activatedAt ? 'aktif sejak' : 'diundang'} &middot; oleh ${escape(u.invitedBy?.email ?? '?')}</span>`}
+      ${isOwner ? '<span class="dim">&mdash;</span>' : `<span>${escape(when(u.activatedAt ?? u.invitedAt))}</span><span class="um__note">${u.activatedAt ? 'active since' : 'invited'} &middot; by ${escape(u.invitedBy?.email ?? '?')}</span>`}
     </td>
     <td class="um__acts">${actions}</td>
   </tr>`;
@@ -100,44 +100,44 @@ export function renderUsers({ users, me, smtpReady, csrf, flash, ...common }) {
     disabled: users.filter((u) => u.status === 'disabled').length,
   };
 
-  const kpis = `<section class="strip um__strip" aria-label="Ringkasan pengguna">
-    <span class="stat"><span class="stat__n">${counts.total}</span><span class="stat__l">pengguna</span></span>
-    <span class="stat"><span class="stat__n ok">${counts.active}</span><span class="stat__l">aktif</span></span>
-    <span class="stat"><span class="stat__n ${counts.invited ? 'flag' : ''}">${counts.invited}</span><span class="stat__l">menunggu aktivasi</span></span>
-    <span class="stat"><span class="stat__n ${counts.disabled ? 'stop' : ''}">${counts.disabled}</span><span class="stat__l">nonaktif</span></span>
+  const kpis = `<section class="strip um__strip" aria-label="Users summary">
+    <span class="stat"><span class="stat__n">${counts.total}</span><span class="stat__l">users</span></span>
+    <span class="stat"><span class="stat__n ok">${counts.active}</span><span class="stat__l">active</span></span>
+    <span class="stat"><span class="stat__n ${counts.invited ? 'flag' : ''}">${counts.invited}</span><span class="stat__l">awaiting activation</span></span>
+    <span class="stat"><span class="stat__n ${counts.disabled ? 'stop' : ''}">${counts.disabled}</span><span class="stat__l">disabled</span></span>
     <span class="strip__grow"></span>
-    <span class="um__smtp ${smtpReady ? 'is-ok' : 'is-off'}">${svg(smtpReady ? 'mail' : 'warn')}<span>${smtpReady ? 'Email undangan siap dikirim' : 'SMTP belum disetel: undangan tidak bisa dikirim'}</span></span>
+    <span class="um__smtp ${smtpReady ? 'is-ok' : 'is-off'}">${svg(smtpReady ? 'mail' : 'warn')}<span>${smtpReady ? 'Invitation email ready to send' : 'SMTP not configured: invitations cannot be sent'}</span></span>
   </section>`;
 
   const invite = `<section class="panel um__invite" aria-labelledby="um-invite-h">
     <div class="um__invite-h">
       <span class="um__invite-ico" aria-hidden="true">${svg('userPlus')}</span>
-      <h2 id="um-invite-h">Undang pengguna baru</h2>
+      <h2 id="um-invite-h">Invite a new user</h2>
     </div>
     <form method="post" class="um__form">
       ${hidden(csrf)}<input type="hidden" name="action" value="user_invite">
       <div class="fld">
-        <label for="inv-name">Nama</label>
-        <input id="inv-name" name="name" type="text" required maxlength="80" autocomplete="off" placeholder="mis. Dewi Lestari">
+        <label for="inv-name">Name</label>
+        <input id="inv-name" name="name" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. Dewi Lestari">
       </div>
       <div class="fld">
         <label for="inv-email">Email</label>
-        <input id="inv-email" name="email" type="email" required autocomplete="off" placeholder="nama@treelogy.com">
+        <input id="inv-email" name="email" type="email" required autocomplete="off" placeholder="name@treelogy.com">
       </div>
       <fieldset class="um__roles">
-        <legend>Peran</legend>
+        <legend>Role</legend>
         ${ASSIGNABLE_ROLES.map((r, i) => `<label class="um__opt">
           <input type="radio" name="role" value="${r}" ${i === 1 ? 'checked' : ''}>
           <span class="um__opt-b"><b>${escape(ROLES[r].label)}</b><small>${escape(ROLES[r].desc)}</small></span>
         </label>`).join('')}
       </fieldset>
-      <button class="um__go" type="submit">${svg('send')}Kirim undangan</button>
+      <button class="um__go" type="submit">${svg('send')}Send invitation</button>
     </form>
   </section>`;
 
-  const table = `<section class="panel um__list" aria-label="Daftar pengguna">
+  const table = `<section class="panel um__list" aria-label="User list">
     <div class="scroll"><table>
-      <thead><tr><th>Pengguna</th><th>Peran</th><th>Status</th><th>Sejak</th><th class="num">Tindakan</th></tr></thead>
+      <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Since</th><th class="num">Actions</th></tr></thead>
       <tbody>${users.map((u) => userRow({ u, me, csrf, now })).join('')}</tbody>
     </table></div>
   </section>`;

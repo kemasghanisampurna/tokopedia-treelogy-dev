@@ -57,7 +57,7 @@ export const AGENT_ZONE = 'Asia/Makassar';
 export const KINDS = {
   promos: { label: 'Promo', one: 'promo' },
   vouchers: { label: 'Voucher', one: 'voucher' },
-  gifts: { label: 'Hadiah', one: 'hadiah' },
+  gifts: { label: 'Gift', one: 'gift' },
 };
 
 export const normalizeTitle = (title) => String(title ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -131,36 +131,36 @@ export function slugId(name) {
  * @param {'promos'|'vouchers'|'gifts'} kind
  */
 export function cleanItem(kind, raw) {
-  if (!Object.hasOwn(KINDS, kind)) throw new Error('jenis penawaran tidak dikenal');
+  if (!Object.hasOwn(KINDS, kind)) throw new Error('unknown offer type');
   const id = String(raw?.id ?? '').trim();
-  if (!ID.test(id)) throw new Error('id hanya huruf kecil, angka dan garis bawah, 2-48 karakter');
+  if (!ID.test(id)) throw new Error('id may only contain lowercase letters, digits and underscores, 2-48 characters');
   const name = text(raw?.name, 80);
-  if (!name) throw new Error('nama wajib diisi, maksimal 80 karakter');
+  if (!name) throw new Error('name is required, 80 characters at most');
   const detail = text(raw?.detail, 600);
-  if (!detail) throw new Error('keterangan wajib diisi, maksimal 600 karakter');
+  if (!detail) throw new Error('description is required, 600 characters at most');
 
   const dates = {};
   for (const field of ['starts_at', 'ends_at']) {
     const value = String(raw?.[field] ?? '').trim();
     if (!value) { dates[field] = null; continue; }
-    if (!isRealDate(value)) throw new Error(`${field === 'starts_at' ? 'tanggal mulai' : 'tanggal berakhir'} harus berformat YYYY-MM-DD`);
+    if (!isRealDate(value)) throw new Error(`${field === 'starts_at' ? 'start date' : 'end date'} must be in YYYY-MM-DD format`);
     dates[field] = value;
   }
   if (dates.starts_at && dates.ends_at && dates.starts_at > dates.ends_at) {
-    throw new Error('tanggal mulai tidak boleh setelah tanggal berakhir');
+    throw new Error('start date cannot be after the end date');
   }
 
   const rawCode = String(raw?.code ?? '').trim().toUpperCase();
-  if (rawCode && !CODE.test(rawCode)) throw new Error('kode hanya huruf besar, angka, - dan _, 2-40 karakter');
+  if (rawCode && !CODE.test(rawCode)) throw new Error('code may only contain capital letters, digits, - and _, 2-40 characters');
   const code = rawCode || null;
-  if (kind === 'vouchers' && !code) throw new Error('voucher wajib punya kode');
+  if (kind === 'vouchers' && !code) throw new Error('a voucher must have a code');
 
   if (kind === 'gifts') {
     const appliesTo = [...new Set((Array.isArray(raw?.applies_to) ? raw.applies_to : []).map(String))];
     const unknown = appliesTo.filter((key) => !PRODUCT_KEYS.includes(key));
-    if (unknown.length) throw new Error(`produk tidak dikenal: ${unknown.join(', ')}`);
+    if (unknown.length) throw new Error(`unknown products: ${unknown.join(', ')}`);
     const url = String(raw?.url ?? '').trim();
-    if (url && !/^https:\/\/(www\.)?treelogy\.com\/[^\s]*$/.test(url)) throw new Error('tautan hadiah harus diawali https://treelogy.com/');
+    if (url && !/^https:\/\/(www\.)?treelogy\.com\/[^\s]*$/.test(url)) throw new Error('the gift link must start with https://treelogy.com/');
     return { id, name, detail, applies_to: PRODUCT_KEYS.filter((key) => appliesTo.includes(key)), url: url || null, ...dates };
   }
   if (kind === 'promos') return { id, name, detail, code, ...dates };
@@ -169,9 +169,9 @@ export function cleanItem(kind, raw) {
 
 export function cleanShipping(raw) {
   const amount = Number(String(raw?.min_amount ?? '').replace(/[^\d-]/g, ''));
-  if (!Number.isInteger(amount) || amount < 0 || amount > 100_000_000) throw new Error('batas gratis ongkir harus angka rupiah 0 - 100.000.000');
+  if (!Number.isInteger(amount) || amount < 0 || amount > 100_000_000) throw new Error('the free shipping threshold must be a rupiah amount from 0 to 100,000,000');
   const scope = text(raw?.scope, 200);
-  if (!scope) throw new Error('cakupan gratis ongkir wajib diisi, maksimal 200 karakter');
+  if (!scope) throw new Error('the free shipping scope is required, 200 characters at most');
   return { min_amount: amount, scope };
 }
 
@@ -180,14 +180,14 @@ export function cleanShipping(raw) {
  * stored can be trusted at all - anything that fails here is replaced by the defaults.
  */
 export function validateConfig(raw) {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('config bukan objek JSON');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('config is not a JSON object');
   const config = { free_shipping: cleanShipping(raw.free_shipping) };
   for (const kind of Object.keys(KINDS)) {
-    if (raw[kind] !== undefined && !Array.isArray(raw[kind])) throw new Error(`${kind} harus berupa daftar`);
+    if (raw[kind] !== undefined && !Array.isArray(raw[kind])) throw new Error(`${kind} must be a list`);
     const items = (raw[kind] ?? []).map((item) => cleanItem(kind, item));
     const ids = new Set();
     for (const item of items) {
-      if (ids.has(item.id)) throw new Error(`id ${item.id} dipakai dua kali di ${kind}`);
+      if (ids.has(item.id)) throw new Error(`id ${item.id} is used twice in ${kind}`);
       ids.add(item.id);
     }
     config[kind] = items;

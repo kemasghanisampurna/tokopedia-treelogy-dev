@@ -28,33 +28,33 @@ const ico = (name, cls = '') =>
   `<svg class="ico ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
 
 const KIND_COPY = {
-  promos: { title: 'Promo', hint: 'Potongan yang tidak butuh kode khusus, mis. diskon pembelian pertama.', empty: 'Belum ada promo. Bot menjawab tidak ada promo yang berjalan.' },
-  vouchers: { title: 'Voucher', hint: 'Kode yang diketik pembeli di kolom discount saat checkout.', empty: 'Belum ada voucher. Bot tidak menyebut kode apa pun.' },
-  gifts: { title: 'Hadiah', hint: 'Bonus barang untuk pembelian tertentu. Bot menyebut produk yang berlaku.', empty: 'Belum ada hadiah. Bot menjawab tidak ada hadiah yang berjalan.' },
+  promos: { title: 'Promo', hint: 'Discounts that need no special code, e.g. a first-purchase discount.', empty: 'No promos yet. The bot answers that no promo is running.' },
+  vouchers: { title: 'Voucher', hint: 'Codes the buyer types into the discount field at checkout.', empty: 'No vouchers yet. The bot mentions no codes.' },
+  gifts: { title: 'Gifts', hint: 'Free items with certain purchases. The bot names the products they apply to.', empty: 'No gifts yet. The bot answers that no gift is running.' },
 };
 
 const PRODUCT_NAME = Object.fromEntries(VARIANT_MAP.map((row) => [row.key, row.name]));
 
 /** "2026-11-30" → "30 Nov 2026". Read as a calendar date, never shifted by a zone. */
 const day = (value) => (value
-  ? new Date(`${value}T00:00:00Z`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+  ? new Date(`${value}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
   : '');
 
 const when = (epochSeconds) => (epochSeconds
-  ? new Date(epochSeconds * 1000).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' })
+  ? new Date(epochSeconds * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Makassar' })
   : '');
 
 function period(item) {
   if (item.starts_at && item.ends_at) return `${day(item.starts_at)} – ${day(item.ends_at)}`;
-  if (item.ends_at) return `s/d ${day(item.ends_at)}`;
-  if (item.starts_at) return `mulai ${day(item.starts_at)}`;
+  if (item.ends_at) return `until ${day(item.ends_at)}`;
+  if (item.starts_at) return `from ${day(item.starts_at)}`;
   return 'tanpa batas waktu';
 }
 
 const STATUS = {
-  active: { tone: 'good', label: 'Aktif', note: 'dikirim ke bot' },
-  scheduled: { tone: 'info', label: 'Terjadwal', note: 'belum dikirim' },
-  expired: { tone: 'off', label: 'Berakhir', note: 'tidak dikirim' },
+  active: { tone: 'good', label: 'Active', note: 'sent to the bot' },
+  scheduled: { tone: 'info', label: 'Scheduled', note: 'not sent yet' },
+  expired: { tone: 'off', label: 'Ended', note: 'not sent' },
 };
 
 const hidden = (csrf, action) =>
@@ -65,16 +65,16 @@ function itemCard({ kind, item, today, csrf, editable }) {
   const s = STATUS[status];
   const one = KINDS[kind].one;
   const products = kind === 'gifts' && item.applies_to?.length
-    ? `<p class="ag-it__meta">${ico('gifts')}<span>Untuk: ${item.applies_to.map((key) => escape(PRODUCT_NAME[key] ?? key)).join(', ')}</span></p>`
-    : kind === 'gifts' ? `<p class="ag-it__meta">${ico('gifts')}<span>Untuk semua produk</span></p>` : '';
+    ? `<p class="ag-it__meta">${ico('gifts')}<span>For: ${item.applies_to.map((key) => escape(PRODUCT_NAME[key] ?? key)).join(', ')}</span></p>`
+    : kind === 'gifts' ? `<p class="ag-it__meta">${ico('gifts')}<span>For all products</span></p>` : '';
   const link = item.url
     ? `<p class="ag-it__meta">${ico('link')}<a href="${escape(item.url)}" target="_blank" rel="noopener noreferrer">${escape(item.url.replace(/^https:\/\//, ''))}</a></p>`
     : '';
   const actions = editable ? `<div class="ag-it__acts">
-      <button class="ag-btn" type="button" data-ag-edit data-kind="${kind}" data-item="${escape(JSON.stringify(item))}" aria-label="Ubah ${escape(one)} ${escape(item.name)}">${svg('pencil')}<span>Ubah</span></button>
-      <form method="post" data-confirm-text="Hapus ${escape(one)} &quot;${escape(item.name)}&quot;? ${status === 'active' ? 'Bot langsung berhenti menyebutnya di jawaban berikutnya.' : 'Saat ini tidak dikirim ke bot.'}">
+      <button class="ag-btn" type="button" data-ag-edit data-kind="${kind}" data-item="${escape(JSON.stringify(item))}" aria-label="Edit ${escape(one)} ${escape(item.name)}">${svg('pencil')}<span>Edit</span></button>
+      <form method="post" data-confirm-text="Delete ${escape(one)} &quot;${escape(item.name)}&quot;? ${status === 'active' ? 'The bot stops mentioning it from its next answer.' : 'It is not being sent to the bot right now.'}">
         ${hidden(csrf, 'agent_item_delete')}<input type="hidden" name="kind" value="${kind}"><input type="hidden" name="id" value="${escape(item.id)}">
-        <button class="ag-btn ag-btn--bad um__act--bad" type="submit" aria-label="Hapus ${escape(one)} ${escape(item.name)}">${svg('trash')}<span>Hapus</span></button>
+        <button class="ag-btn ag-btn--bad um__act--bad" type="submit" aria-label="Delete ${escape(one)} ${escape(item.name)}">${svg('trash')}<span>Delete</span></button>
       </form>
     </div>` : '';
   return `<li class="ag-it ag-it--${status}">
@@ -83,7 +83,7 @@ function itemCard({ kind, item, today, csrf, editable }) {
       <span class="ag-st ag-st--${s.tone}"><i aria-hidden="true"></i>${s.label}<span class="ag-st__n">· ${s.note}</span></span>
     </div>
     <div class="ag-it__row">
-      ${item.code ? `<code class="ag-code">${escape(item.code)}</code>` : '<span class="ag-code ag-code--none">tanpa kode</span>'}
+      ${item.code ? `<code class="ag-code">${escape(item.code)}</code>` : '<span class="ag-code ag-code--none">no code</span>'}
       <span class="ag-it__when">${escape(period(item))}</span>
     </div>
     <p class="ag-it__detail">${escape(item.detail)}</p>
@@ -99,10 +99,10 @@ function kindSection({ kind, items, today, csrf, editable }) {
     <header class="ag-sec__head">
       <span class="ag-sec__ico" aria-hidden="true">${ico(kind)}</span>
       <div class="ag-sec__t">
-        <h3 id="ag-h-${kind}">${copy.title} <span class="ag-sec__count">${active} aktif dari ${items.length}</span></h3>
+        <h3 id="ag-h-${kind}">${copy.title} <span class="ag-sec__count">${active} active of ${items.length}</span></h3>
         <p>${escape(copy.hint)}</p>
       </div>
-      ${editable ? `<button class="ag-btn ag-btn--add" type="button" data-ag-new="${kind}">${svg('plus')}<span>Tambah ${escape(KINDS[kind].one)}</span></button>` : ''}
+      ${editable ? `<button class="ag-btn ag-btn--add" type="button" data-ag-new="${kind}">${svg('plus')}<span>Add ${escape(KINDS[kind].one)}</span></button>` : ''}
     </header>
     ${items.length
       ? `<ul class="ag-list">${items.map((item) => itemCard({ kind, item, today, csrf, editable })).join('')}</ul>`
@@ -115,22 +115,22 @@ function shippingCard({ shipping, csrf, editable }) {
     <header class="ag-sec__head">
       <span class="ag-sec__ico" aria-hidden="true">${ico('truck')}</span>
       <div class="ag-sec__t">
-        <h3 id="ag-h-ship">Gratis ongkir</h3>
-        <p>Batas belanja yang disebut bot saat pembeli bertanya ongkir.</p>
+        <h3 id="ag-h-ship">Free shipping</h3>
+        <p>The spend threshold the bot quotes when a buyer asks about shipping.</p>
       </div>
       <span class="ag-ship__now mono">${escape(rupiahText(shipping.min_amount))}</span>
     </header>
-    ${editable ? `<form method="post" class="ag-ship__form" id="ag-ship" data-confirm="Simpan gratis ongkir?" data-was="${shipping.min_amount}">
+    ${editable ? `<form method="post" class="ag-ship__form" id="ag-ship" data-confirm="Save free shipping?" data-was="${shipping.min_amount}">
       ${hidden(csrf, 'agent_shipping')}
       <div class="fld">
-        <label for="ag-min">Minimal belanja</label>
+        <label for="ag-min">Minimum spend</label>
         <div class="ag-rp"><span aria-hidden="true">Rp</span><input id="ag-min" name="min_amount" type="number" inputmode="numeric" min="0" max="100000000" step="1000" required value="${shipping.min_amount}"></div>
       </div>
       <div class="fld ag-ship__scope">
-        <label for="ag-scope">Berlaku untuk</label>
+        <label for="ag-scope">Applies to</label>
         <input id="ag-scope" name="scope" type="text" required maxlength="200" value="${escape(shipping.scope)}">
       </div>
-      <button class="ag-go" type="submit">${svg('check')}<span>Simpan</span></button>
+      <button class="ag-go" type="submit">${svg('check')}<span>Save</span></button>
     </form>` : `<p class="ag-empty">${escape(shipping.scope)}</p>`}
   </section>`;
 }
@@ -148,11 +148,11 @@ function rowGifts({ key, name, gifts, today, editable }) {
     const label = `<span class="ag-gift__ico">${ico('gifts')}</span><span class="ag-gift__t">${escape(g.name)}</span>${status === 'active' ? '' : `<span class="ag-gift__st">${s.label}</span>`}`;
     return editable
       ? `<button type="button" class="ag-gift ag-gift--${status}" data-ag-edit data-kind="gifts" data-item="${escape(JSON.stringify(g))}" data-for="${key}" data-variant="${escape(name)}"
-          title="${escape(`${s.label} - ${s.note}${when}`)}" aria-label="Ubah hadiah ${escape(g.name)} untuk ${escape(name)}">${label}${svg('pencil')}</button>`
+          title="${escape(`${s.label} - ${s.note}${when}`)}" aria-label="Edit gift ${escape(g.name)} for ${escape(name)}">${label}${svg('pencil')}</button>`
       : `<span class="ag-gift ag-gift--${status}" title="${escape(`${s.label} - ${s.note}${when}`)}">${label}</span>`;
   }).join('');
   const add = editable
-    ? `<button type="button" class="ag-gift ag-gift--add" data-ag-new="gifts" data-for="${key}" data-variant="${escape(name)}" aria-label="Tambah hadiah untuk ${escape(name)}">${svg('plus')}<span>Hadiah</span></button>`
+    ? `<button type="button" class="ag-gift ag-gift--add" data-ag-new="gifts" data-for="${key}" data-variant="${escape(name)}" aria-label="Add gift for ${escape(name)}">${svg('plus')}<span>Gift</span></button>`
     : '';
   return chips || add ? `<span class="ag-gifts">${chips}${own.length ? '' : add}</span>` : '';
 }
@@ -160,11 +160,11 @@ function rowGifts({ key, name, gifts, today, editable }) {
 function previewPanel({ catalog, warnings, endpoint, keyed, today, gifts, editable }) {
   if (catalog.status !== 200) {
     return `<section class="panel ag-bot" aria-labelledby="ag-h-bot">
-      <header class="ag-bot__head"><h3 id="ag-h-bot">${ico('bot')}Yang dibaca bot</h3></header>
-      <div class="alert">${svg('warn')}<span>treelogy.com/products.json tidak terjangkau. Bot saat ini menerima <code>catalog_unavailable</code> dan diarahkan untuk tidak menebak harga.</span>
-        <a class="alert__btn" href="?view=agent&amp;fresh=1">${svg('refresh')}Coba lagi</a></div>
+      <header class="ag-bot__head"><h3 id="ag-h-bot">${ico('bot')}What the bot reads</h3></header>
+      <div class="alert">${svg('warn')}<span>treelogy.com/products.json is unreachable. The bot currently receives <code>catalog_unavailable</code> and is told not to guess prices.</span>
+        <a class="alert__btn" href="?view=agent&amp;fresh=1">${svg('refresh')}Try again</a></div>
       <div class="ag-bot__scroll"><table class="ag-p">
-        <thead><tr><th>Produk &amp; hadiah</th></tr></thead>
+        <thead><tr><th>Products &amp; gifts</th></tr></thead>
         <tbody>${VARIANT_MAP.map((row) => `<tr><td><span class="ag-p__n">${escape(row.name)}</span><span class="ag-p__k mono">${escape(row.key)}</span>${rowGifts({ key: row.key, name: row.name, gifts, today, editable })}</td></tr>`).join('')}</tbody>
       </table></div>
     </section>`;
@@ -174,45 +174,45 @@ function previewPanel({ catalog, warnings, endpoint, keyed, today, gifts, editab
   const size = Buffer.byteLength(JSON.stringify(body));
   const rows = body.products.map((p) => `<tr class="${p.available ? '' : 'is-off'}">
       <td><span class="ag-p__n">${escape(p.name)}</span><span class="ag-p__k mono">${escape(p.key)}</span>${rowGifts({ key: p.key, name: p.name, gifts, today, editable })}</td>
-      <td class="num nowrap"><span class="ag-p__price mono">${p.price_text ? escape(p.price_text) : '—'}</span>${p.compare_at_price_text ? `<s class="ag-p__was mono" aria-label="harga coret">${escape(p.compare_at_price_text)}</s>` : ''}</td>
-      <td class="num"><span class="ag-st ag-st--${p.available ? 'good' : 'bad'}"><i aria-hidden="true"></i>${p.available ? 'Tersedia' : 'Habis'}</span></td>
+      <td class="num nowrap"><span class="ag-p__price mono">${p.price_text ? escape(p.price_text) : '—'}</span>${p.compare_at_price_text ? `<s class="ag-p__was mono" aria-label="original price">${escape(p.compare_at_price_text)}</s>` : ''}</td>
+      <td class="num"><span class="ag-st ag-st--${p.available ? 'good' : 'bad'}"><i aria-hidden="true"></i>${p.available ? 'In stock' : 'Sold out'}</span></td>
     </tr>`).join('');
   const warn = warnings.length
-    ? `<div class="alert alert--soft">${svg('warn')}<span>${warnings.length} varian tidak cocok lewat ID yang dipin (${warnings.map((w) => escape(w.key)).join(', ')}). ${warnings.some((w) => w.how !== 'title') ? 'Yang tidak ditemukan dikirim sebagai habis tanpa harga.' : 'Dicocokkan lewat judul; perbarui VARIANT_MAP.'}</span></div>`
+    ? `<div class="alert alert--soft">${svg('warn')}<span>${warnings.length} variants did not match by pinned ID (${warnings.map((w) => escape(w.key)).join(', ')}). ${warnings.some((w) => w.how !== 'title') ? 'Those not found are sent as sold out with no price.' : 'Matched by title; update VARIANT_MAP.'}</span></div>`
     : '';
   const curl = `curl -s ${endpoint}${keyed ? ' \\\n  -H "x-api-key: $CATALOG_API_KEY"' : ''}`;
   return `<section class="panel ag-bot" aria-labelledby="ag-h-bot">
     <header class="ag-bot__head">
       <div>
-        <h3 id="ag-h-bot">${ico('bot')}Yang dibaca bot sekarang</h3>
-        <p>Hari ini ${escape(day(today))} (WITA) &middot; harga dari treelogy.com, diperbarui tiap menit &middot; hadiah dipasang per varian di tabel ini</p>
+        <h3 id="ag-h-bot">${ico('bot')}What the bot reads now</h3>
+        <p>Today ${escape(day(today))} (WITA) &middot; prices from treelogy.com, refreshed every minute &middot; gifts are attached per variant in this table</p>
       </div>
-      <a class="ag-btn" href="?view=agent&amp;fresh=1" title="Ambil ulang harga dari treelogy.com">${svg('refresh')}<span>Ambil harga</span></a>
+      <a class="ag-btn" href="?view=agent&amp;fresh=1" title="Re-fetch prices from treelogy.com">${svg('refresh')}<span>Fetch prices</span></a>
     </header>
     ${warn}
     <div class="ag-bot__scroll"><table class="ag-p">
-      <thead><tr><th>Produk</th><th class="num">Harga</th><th class="num">Stok</th></tr></thead>
+      <thead><tr><th>Product</th><th class="num">Price</th><th class="num">Stock</th></tr></thead>
       <tbody>${rows}</tbody>
     </table></div>
     <details class="ag-json">
       <summary><span>Payload JSON</span><span class="ag-json__size mono">${(size / 1024).toFixed(1)} KB</span></summary>
       <div class="ag-json__box">
-        <button class="ag-copy" type="button" data-copy="#ag-json-pre" aria-label="Salin payload JSON">${ico('copy')}<span>Salin</span></button>
+        <button class="ag-copy" type="button" data-copy="#ag-json-pre" aria-label="Copy JSON payload">${ico('copy')}<span>Copy</span></button>
         <pre id="ag-json-pre" class="mono" tabindex="0">${escape(json)}</pre>
       </div>
     </details>
   </section>
   <section class="panel ag-qontak" aria-labelledby="ag-h-qontak">
-    <h3 id="ag-h-qontak">${ico('link')}Sambungan ke Qontak</h3>
+    <h3 id="ag-h-qontak">${ico('link')}Qontak connection</h3>
     <dl class="ag-kv">
-      <div><dt>Action</dt><dd><code>get_catalog</code> &middot; GET, tanpa parameter</dd></div>
-      <div><dt>URL</dt><dd class="ag-kv__copy"><code id="ag-url">${escape(endpoint)}</code><button class="ag-copy ag-copy--sm" type="button" data-copy="#ag-url" aria-label="Salin URL endpoint">${ico('copy')}</button></dd></div>
-      <div><dt>Kunci</dt><dd>${keyed
-        ? `<span class="ag-st ag-st--good"><i aria-hidden="true"></i>Terkunci</span> header <code>x-api-key</code> wajib`
-        : '<span class="ag-st ag-st--warn"><i aria-hidden="true"></i>Terbuka</span> <code>CATALOG_API_KEY</code> belum disetel di server'}</dd></div>
+      <div><dt>Action</dt><dd><code>get_catalog</code> &middot; GET, no parameters</dd></div>
+      <div><dt>URL</dt><dd class="ag-kv__copy"><code id="ag-url">${escape(endpoint)}</code><button class="ag-copy ag-copy--sm" type="button" data-copy="#ag-url" aria-label="Copy endpoint URL">${ico('copy')}</button></dd></div>
+      <div><dt>Key</dt><dd>${keyed
+        ? `<span class="ag-st ag-st--good"><i aria-hidden="true"></i>Locked</span> <code>x-api-key</code> header required`
+        : '<span class="ag-st ag-st--warn"><i aria-hidden="true"></i>Open</span> <code>CATALOG_API_KEY</code> is not set on the server'}</dd></div>
     </dl>
     <div class="ag-json__box ag-curl">
-      <button class="ag-copy" type="button" data-copy="#ag-curl" aria-label="Salin perintah curl">${ico('copy')}<span>Salin</span></button>
+      <button class="ag-copy" type="button" data-copy="#ag-curl" aria-label="Copy curl command">${ico('copy')}<span>Copy</span></button>
       <pre id="ag-curl" class="mono">${escape(curl)}</pre>
     </div>
   </section>`;
@@ -220,52 +220,52 @@ function previewPanel({ catalog, warnings, endpoint, keyed, today, gifts, editab
 
 function editorDialog(csrf) {
   return `<dialog class="ag-ed" id="ag-ed" aria-labelledby="ag-ed-title">
-    <form method="post" class="ag-ed__form" id="ag-ed-form" data-confirm="Simpan?">
+    <form method="post" class="ag-ed__form" id="ag-ed-form" data-confirm="Save?">
       ${hidden(csrf, 'agent_item_save')}
       <input type="hidden" name="kind" id="ag-ed-kind" value="promos">
       <input type="hidden" name="original_id" id="ag-ed-orig" value="">
       <header class="ag-ed__head">
         <span class="ag-sec__ico" id="ag-ed-ico" aria-hidden="true"></span>
-        <div><h2 id="ag-ed-title">Tambah promo</h2><p id="ag-ed-sub">Bot memakai data ini di jawaban berikutnya setelah disimpan.</p></div>
-        <button class="ag-x" type="button" data-ag-close aria-label="Tutup">${svg('close')}</button>
+        <div><h2 id="ag-ed-title">Add promo</h2><p id="ag-ed-sub">The bot uses this in its next answer once saved.</p></div>
+        <button class="ag-x" type="button" data-ag-close aria-label="Close">${svg('close')}</button>
       </header>
       <div class="ag-ed__body">
         <div class="fld">
-          <label for="ag-f-name">Nama</label>
-          <input id="ag-f-name" name="name" type="text" required maxlength="80" autocomplete="off" placeholder="mis. Voucher harga lama">
+          <label for="ag-f-name">Name</label>
+          <input id="ag-f-name" name="name" type="text" required maxlength="80" autocomplete="off" placeholder="e.g. Old price voucher">
         </div>
         <div class="fld fld--mono" id="ag-f-code-wrap">
-          <label for="ag-f-code">Kode <span class="dim" id="ag-f-code-opt">(opsional)</span></label>
+          <label for="ag-f-code">Code <span class="dim" id="ag-f-code-opt">(optional)</span></label>
           <input id="ag-f-code" name="code" type="text" maxlength="40" autocomplete="off" spellcheck="false" pattern="[A-Za-z0-9][A-Za-z0-9_\\-]{1,39}" placeholder="HARGATETAP">
-          <span class="fld__hint">Huruf besar, angka, - dan _. Disimpan dalam huruf besar.</span>
+          <span class="fld__hint">Letters, digits, - and _. Saved in capitals.</span>
         </div>
         <div class="fld">
-          <label for="ag-f-detail">Keterangan untuk bot</label>
-          <textarea id="ag-f-detail" name="detail" required maxlength="600" rows="4" placeholder="Siapa yang berhak, berapa kali, cara memakainya."></textarea>
-          <span class="fld__hint"><span id="ag-f-count">0</span>/600 &middot; ditulis seperti yang akan dibacakan ke pembeli</span>
+          <label for="ag-f-detail">Description for the bot</label>
+          <textarea id="ag-f-detail" name="detail" required maxlength="600" rows="4" placeholder="Who qualifies, how many times, how to use it."></textarea>
+          <span class="fld__hint"><span id="ag-f-count">0</span>/600 &middot; written the way it will be read out to the buyer</span>
         </div>
         <div class="ag-ed__dates">
-          <div class="fld"><label for="ag-f-start">Mulai</label><input id="ag-f-start" name="starts_at" type="date"></div>
-          <div class="fld"><label for="ag-f-end">Berakhir</label><input id="ag-f-end" name="ends_at" type="date"></div>
+          <div class="fld"><label for="ag-f-start">Starts</label><input id="ag-f-start" name="starts_at" type="date"></div>
+          <div class="fld"><label for="ag-f-end">Ends</label><input id="ag-f-end" name="ends_at" type="date"></div>
         </div>
-        <p class="fld__hint ag-ed__note">Kosong berarti tanpa batas. Tanggal dibaca dalam WITA dan ikut dihitung: berakhir 30 Nov masih tampil sepanjang 30 Nov.</p>
+        <p class="fld__hint ag-ed__note">Empty means no limit. Dates are read in WITA and inclusive: ending 30 Nov still shows all through 30 Nov.</p>
         <fieldset class="ag-ed__gift" id="ag-f-gift">
-          <legend>Menempel ke varian</legend>
+          <legend>Attached to variant</legend>
           <p class="ag-ed__variant" id="ag-f-variant"></p>
           <span id="ag-f-applies"></span>
           <div class="fld">
-            <label for="ag-f-url">Tautan halaman promo <span class="dim">(opsional)</span></label>
+            <label for="ag-f-url">Promo page link <span class="dim">(optional)</span></label>
             <input id="ag-f-url" name="url" type="url" maxlength="300" placeholder="https://treelogy.com/pages/...">
           </div>
         </fieldset>
       </div>
       <footer class="ag-ed__foot">
-        <button class="ag-btn ag-btn--bad um__act--bad ag-ed__del" type="submit" form="ag-ed-del" id="ag-ed-delbtn" hidden>${svg('trash')}<span>Hapus hadiah</span></button>
-        <button class="ag-btn" type="button" data-ag-close>Batal</button>
-        <button class="ag-go" type="submit">${svg('check')}<span id="ag-ed-go">Simpan</span></button>
+        <button class="ag-btn ag-btn--bad um__act--bad ag-ed__del" type="submit" form="ag-ed-del" id="ag-ed-delbtn" hidden>${svg('trash')}<span>Delete gift</span></button>
+        <button class="ag-btn" type="button" data-ag-close>Cancel</button>
+        <button class="ag-go" type="submit">${svg('check')}<span id="ag-ed-go">Save</span></button>
       </footer>
     </form>
-    <form method="post" id="ag-ed-del" data-confirm-text="Hapus hadiah ini?">
+    <form method="post" id="ag-ed-del" data-confirm-text="Delete this gift?">
       ${hidden(csrf, 'agent_item_delete')}<input type="hidden" name="kind" value="gifts"><input type="hidden" name="id" id="ag-ed-del-id" value="">
     </form>
   </dialog>`;
@@ -282,20 +282,20 @@ export function renderAgent({ catalog, meta, endpoint, keyed, today, user, csrf,
   const available = products.filter((p) => p.available).length;
 
   const sourceChip = meta.source === 'dashboard'
-    ? `<span class="ag-chip ag-chip--good">${svg('check2')}<span>Data dari dashboard${meta.updatedBy?.name ? ` &middot; ${escape(meta.updatedBy.name)}, ${escape(when(meta.updatedAt))}` : ''}</span></span>`
-    : `<span class="ag-chip ag-chip--warn" title="${escape(meta.problem ?? '')}">${svg('warn')}<span>Memakai default repo &middot; ${escape(meta.problem ?? 'belum disimpan')}</span></span>`;
+    ? `<span class="ag-chip ag-chip--good">${svg('check2')}<span>Data from the dashboard${meta.updatedBy?.name ? ` &middot; ${escape(meta.updatedBy.name)}, ${escape(when(meta.updatedAt))}` : ''}</span></span>`
+    : `<span class="ag-chip ag-chip--warn" title="${escape(meta.problem ?? '')}">${svg('warn')}<span>Using repo defaults &middot; ${escape(meta.problem ?? 'not saved yet')}</span></span>`;
 
-  const kpis = `<section class="strip ag-strip" aria-label="Ringkasan data bot">
-    <span class="stat"><span class="stat__n ${catalog.status === 200 && available === products.length ? 'ok' : 'stop'}">${catalog.status === 200 ? `${available}/${products.length}` : '—'}</span><span class="stat__l">produk tersedia</span></span>
-    <span class="stat"><span class="stat__n">${escape(rupiahText(config.free_shipping.min_amount).replace('Rp ', 'Rp'))}</span><span class="stat__l">gratis ongkir</span></span>
-    <span class="stat"><span class="stat__n">${activeCount('promos')}</span><span class="stat__l">promo aktif</span></span>
-    <span class="stat"><span class="stat__n">${activeCount('vouchers')}</span><span class="stat__l">voucher aktif</span></span>
-    <span class="stat"><span class="stat__n">${activeCount('gifts')}</span><span class="stat__l">hadiah aktif</span></span>
+  const kpis = `<section class="strip ag-strip" aria-label="Bot data summary">
+    <span class="stat"><span class="stat__n ${catalog.status === 200 && available === products.length ? 'ok' : 'stop'}">${catalog.status === 200 ? `${available}/${products.length}` : '—'}</span><span class="stat__l">products in stock</span></span>
+    <span class="stat"><span class="stat__n">${escape(rupiahText(config.free_shipping.min_amount).replace('Rp ', 'Rp'))}</span><span class="stat__l">free shipping</span></span>
+    <span class="stat"><span class="stat__n">${activeCount('promos')}</span><span class="stat__l">active promos</span></span>
+    <span class="stat"><span class="stat__n">${activeCount('vouchers')}</span><span class="stat__l">active vouchers</span></span>
+    <span class="stat"><span class="stat__n">${activeCount('gifts')}</span><span class="stat__l">active gifts</span></span>
     <span class="strip__grow"></span>
     ${sourceChip}
   </section>`;
 
-  const readOnly = editable ? '' : `<div class="alert alert--soft">${svg('info')}<span>Peran Anda hanya bisa melihat. Perubahan dilakukan oleh admin atau operator.</span></div>`;
+  const readOnly = editable ? '' : `<div class="alert alert--soft">${svg('info')}<span>Your role is view-only. Changes are made by an admin or operator.</span></div>`;
 
   const body = `${readOnly}<div class="ag">
     <div class="ag__main">
@@ -309,7 +309,7 @@ export function renderAgent({ catalog, meta, endpoint, keyed, today, user, csrf,
 
   return shell({
     ...common, csrf, flash, title: 'AI Agent', view: 'agent', kpis, body, hideRangeControls: true, user,
-    scope: 'data harga & promo untuk bot WhatsApp Qontak', style: STYLE, script: SCRIPT,
+    scope: 'price & promo data for the Qontak WhatsApp bot', style: STYLE, script: SCRIPT,
   });
 }
 
@@ -493,8 +493,8 @@ const SCRIPT = `
     ship.addEventListener('submit', function () {
       var was = Number(ship.dataset.was);
       var now = Number(ship.querySelector('[name=min_amount]').value);
-      ship.dataset.confirm = (was === now ? 'Simpan gratis ongkir (minimal ' + rupiah(now) + ')?' : 'Ubah batas gratis ongkir dari ' + rupiah(was) + ' menjadi ' + rupiah(now) + '?')
-        + ' Bot WhatsApp langsung memakai data ini di jawaban berikutnya.';
+      ship.dataset.confirm = (was === now ? 'Save free shipping (minimum ' + rupiah(now) + ')?' : 'Change the free shipping threshold from ' + rupiah(was) + ' to ' + rupiah(now) + '?')
+        + ' The WhatsApp bot uses this in its next answer.';
     });
   }
 
@@ -504,7 +504,7 @@ const SCRIPT = `
     var form = document.getElementById('ag-ed-form');
     var icons = {};
     try { icons = JSON.parse(document.getElementById('ag-icons').textContent); } catch (e) {}
-    var LABEL = { promos: 'promo', vouchers: 'voucher', gifts: 'hadiah' };
+    var LABEL = { promos: 'promo', vouchers: 'voucher', gifts: 'gift' };
     var $ = function (id) { return document.getElementById(id); };
     var detail = $('ag-f-detail');
     var count = function () { $('ag-f-count').textContent = detail.value.length; };
@@ -515,10 +515,10 @@ const SCRIPT = `
       $('ag-ed-kind').value = kind;
       $('ag-ed-orig').value = item ? item.id : '';
       $('ag-ed-ico').innerHTML = icons[kind] || '';
-      $('ag-ed-title').textContent = (item ? 'Ubah ' : 'Tambah ') + LABEL[kind];
-      $('ag-ed-go').textContent = item ? 'Simpan perubahan' : 'Tambahkan';
+      $('ag-ed-title').textContent = (item ? 'Edit ' : 'Add ') + LABEL[kind];
+      $('ag-ed-go').textContent = item ? 'Save changes' : 'Add';
       $('ag-f-name').value = item ? item.name : '';
-      $('ag-f-name').placeholder = { promos: 'mis. Potongan pembelian pertama', vouchers: 'mis. Voucher harga lama', gifts: 'mis. Mystery Gift + Travel Pouch' }[kind];
+      $('ag-f-name').placeholder = { promos: 'e.g. First-purchase discount', vouchers: 'e.g. Old price voucher', gifts: 'e.g. Mystery Gift + Travel Pouch' }[kind];
       $('ag-f-code').value = item && item.code ? item.code : '';
       detail.value = item ? item.detail : '';
       $('ag-f-start').value = item && item.starts_at ? item.starts_at : '';
@@ -528,18 +528,18 @@ const SCRIPT = `
       // several variants keeps all of them.
       var applies = item ? (item.applies_to || []) : (forKey ? [forKey] : []);
       $('ag-f-applies').innerHTML = applies.map(function (k) { return '<input type="hidden" name="applies_to" value="' + k.replace(/[^a-z0-9_]/g, '') + '">'; }).join('');
-      $('ag-f-variant').textContent = !applies.length ? 'Semua produk' : applies.length > 1 ? (forName + ' dan ' + (applies.length - 1) + ' varian lain') : (forName || applies[0]);
+      $('ag-f-variant').textContent = !applies.length ? 'All products' : applies.length > 1 ? (forName + ' and ' + (applies.length - 1) + ' other variants') : (forName || applies[0]);
       form.dataset.variant = forName || '';
-      if (kind === 'gifts') $('ag-ed-title').textContent = (item ? 'Ubah hadiah' : 'Tambah hadiah') + (forName ? ' · ' + forName : '');
+      if (kind === 'gifts') $('ag-ed-title').textContent = (item ? 'Edit gift' : 'Add gift') + (forName ? ' · ' + forName : '');
       var del = $('ag-ed-delbtn');
       del.hidden = !(item && kind === 'gifts');
       if (item && kind === 'gifts') {
         $('ag-ed-del-id').value = item.id;
-        $('ag-ed-del').dataset.confirmText = 'Hapus hadiah "' + item.name + '"' + (forName ? ' dari ' + forName : '') + '? Bot langsung berhenti menyebutnya di jawaban berikutnya.';
+        $('ag-ed-del').dataset.confirmText = 'Delete gift "' + item.name + '"' + (forName ? ' from ' + forName : '') + '? The bot stops mentioning it from its next answer.';
       }
       var voucher = kind === 'vouchers';
       $('ag-f-code').required = voucher;
-      $('ag-f-code-opt').textContent = voucher ? '(wajib)' : '(opsional)';
+      $('ag-f-code-opt').textContent = voucher ? '(required)' : '(optional)';
       $('ag-f-code-wrap').hidden = kind === 'gifts';
       $('ag-f-gift').hidden = kind !== 'gifts';
       count();
@@ -567,10 +567,10 @@ const SCRIPT = `
       var name = $('ag-f-name').value.trim();
       var isNew = !$('ag-ed-orig').value;
       var end = $('ag-f-end').value;
-      var endText = end ? new Date(end + 'T00:00:00Z').toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
-      form.dataset.confirm = (isNew ? 'Tambahkan ' : 'Simpan perubahan ') + LABEL[kind] + ' "' + name + '"'
-        + (kind === 'gifts' && form.dataset.variant ? ' untuk ' + form.dataset.variant : '')
-        + (end ? ', berlaku sampai ' + endText : ', tanpa batas waktu') + '? Bot WhatsApp langsung memakai data ini di jawaban berikutnya.';
+      var endText = end ? new Date(end + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }) : '';
+      form.dataset.confirm = (isNew ? 'Add ' : 'Save changes to ') + LABEL[kind] + ' "' + name + '"'
+        + (kind === 'gifts' && form.dataset.variant ? ' for ' + form.dataset.variant : '')
+        + (end ? ', valid until ' + endText : ', with no end date') + '? The WhatsApp bot uses this in its next answer.';
     });
   }
 
@@ -584,7 +584,7 @@ const SCRIPT = `
       var label = btn.querySelector('span');
       var was = label ? label.textContent : '';
       btn.classList.add('is-done');
-      if (label) label.textContent = 'Tersalin';
+      if (label) label.textContent = 'Copied';
       window.setTimeout(function () { btn.classList.remove('is-done'); if (label) label.textContent = was; }, 1600);
     });
   });

@@ -354,7 +354,7 @@ test('the name typed once is both the contact billed and the name on the parcel'
   // The invoice has no phone field, so the number rides in the memo where it can be read.
   assert.match(invoice.memo, /Telp 081234567890/);
 
-  assert.throws(() => buildManualOrder(manual({ buyerEmail: 'bukan-email' })), /email .* tidak valid/);
+  assert.throws(() => buildManualOrder(manual({ buyerEmail: 'bukan-email' })), /email .* is not valid/);
   assert.ok(!buildInvoice({ order: buildManualOrder(manual()) }).sales_invoice.memo.includes('Telp'), 'tanpa telepon, memo tidak menyebutnya');
 });
 
@@ -395,9 +395,9 @@ test('every online prefix is refused as a manual source', () => {
 });
 
 test('a code that does not match its source is refused', () => {
-  assert.throws(() => buildManualOrder(manual({ source: 'CS', code: 'DW-260911-001' })), /tidak cocok/);
-  assert.throws(() => buildManualOrder(manual({ code: 'sembarangan' })), /tidak berbentuk/);
-  assert.throws(() => buildManualOrder(manual({ code: '' })), /tidak berbentuk/);
+  assert.throws(() => buildManualOrder(manual({ source: 'CS', code: 'DW-260911-001' })), /does not match/);
+  assert.throws(() => buildManualOrder(manual({ code: 'sembarangan' })), /is not in the PREFIX-xxxx form/);
+  assert.throws(() => buildManualOrder(manual({ code: '' })), /is not in the PREFIX-xxxx form/);
 });
 
 test("a sale dated today is stamped when it was typed, whatever o'clock that is", () => {
@@ -447,14 +447,14 @@ test('a date that is still the future in Bali is refused', () => {
   // legitimate entry - but the 25th is not, on anybody's clock.
   const lateOn23rdWib = Date.parse('2026-09-23T16:30:00Z');
   assert.ok(buildManualOrder(manual({ date: '2026-09-24', now: lateOn23rdWib })));
-  assert.throws(() => buildManualOrder(manual({ date: '2026-09-25', now: lateOn23rdWib })), /masa depan/);
+  assert.throws(() => buildManualOrder(manual({ date: '2026-09-25', now: lateOn23rdWib })), /in the future/);
 });
 
 test('a transaction cannot be dated into the future', () => {
   const tomorrow = new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 10);
-  assert.throws(() => buildManualOrder(manual({ date: tomorrow })), /masa depan/);
-  assert.throws(() => buildManualOrder(manual({ date: '2026-02-31' })), /tanggal tidak valid/);
-  assert.throws(() => buildManualOrder(manual({ date: '' })), /tanggal tidak valid/);
+  assert.throws(() => buildManualOrder(manual({ date: tomorrow })), /in the future/);
+  assert.throws(() => buildManualOrder(manual({ date: '2026-02-31' })), /invalid date/);
+  assert.throws(() => buildManualOrder(manual({ date: '' })), /invalid date/);
 });
 
 test('money that is not money never becomes a line', () => {
@@ -1515,8 +1515,8 @@ test('a manual sale can carry who the parcel goes to, and how', () => {
   assert.equal(bare.carrier, '');
 
   // A courier spelled by hand is refused, because three spellings are three couriers.
-  assert.throws(() => buildManualOrder(manual({ carrier: 'jne reguler' })), /tidak ada di daftar/);
-  assert.throws(() => buildManualOrder(manual({ shipTo: 'x'.repeat(401) })), /alamat terlalu panjang/);
+  assert.throws(() => buildManualOrder(manual({ carrier: 'jne reguler' })), /is not in the list/);
+  assert.throws(() => buildManualOrder(manual({ shipTo: 'x'.repeat(401) })), /address is too long/);
   assert.ok(MANUAL_CARRIERS.includes('Grab Express Instant'));
   assert.ok(MANUAL_CARRIERS.includes('DHL Express'));
 });
@@ -1539,8 +1539,8 @@ test('a discount can be given as a percentage, and the server is what turns it i
   const odd = buildManualOrder(manual({ lines: [line({ unitPrice: 625000, unitDiscount: 7.5, discountMode: 'pct' })] }));
   assert.equal(odd.finance.lines[0].unitDiscount, 46875);
 
-  assert.throws(() => buildManualOrder(manual({ lines: [line({ unitDiscount: 101, discountMode: 'pct' })] })), /0 dan 100 persen/);
-  assert.throws(() => buildManualOrder(manual({ lines: [line({ unitDiscount: -5, discountMode: 'pct' })] })), /0 dan 100 persen/);
+  assert.throws(() => buildManualOrder(manual({ lines: [line({ unitDiscount: 101, discountMode: 'pct' })] })), /between 0 and 100 percent/);
+  assert.throws(() => buildManualOrder(manual({ lines: [line({ unitDiscount: -5, discountMode: 'pct' })] })), /between 0 and 100 percent/);
   // 100% is a giveaway, not an error: the line is free and the invoice still balances.
   assert.equal(buildManualOrder(manual({ lines: [line({ unitDiscount: 100, discountMode: 'pct' })] })).total, 0);
 });

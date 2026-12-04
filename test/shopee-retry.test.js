@@ -90,7 +90,7 @@ test('the Label tab offers the new waybill, and a label printed before the re-ar
   assert.equal(labelReadiness(o, {}).state, 'needsPrint');
   const old = labelReadiness(o, { 'shopee:261013GVQ7G0ND': { at: 1791946615, first: 1791946615 } });
   assert.equal(old.state, 'needsPrint');
-  assert.match(old.note, /cetak label baru/);
+  assert.match(old.note, /print a new label/);
   assert.equal(labelReadiness(o, { 'shopee:261013GVQ7G0ND': { at: at + 60, first: 1791946615 } }).state, 'reprint');
   assert.equal(labelReadiness(retry, {}).state, 'waiting', 'not re-arranged yet: no waybill to print');
 });

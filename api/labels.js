@@ -74,23 +74,23 @@ export default async function handler(req, res) {
   };
 
   if (req.method !== 'POST') {
-    fail(405, 'Metode tidak didukung', 'Halaman ini hanya menerima POST dari formulir cetak.');
+    fail(405, 'Method not supported', 'This page only accepts POST from the print form.');
     return;
   }
   if (!isConfigured()) {
-    fail(500, 'Dashboard belum dikonfigurasi', 'Kredensial login belum disetel.');
+    fail(500, 'Dashboard not configured', 'Login credentials are not set.');
     return;
   }
 
   const session = parseCookies(req.headers.cookie)[COOKIE_NAME];
   const user = await authenticate(session);
   if (!user) {
-    fail(401, 'Sesi berakhir', 'Masuk kembali lewat dashboard, lalu ulangi pencetakan.');
+    fail(401, 'Session expired', 'Sign in again through the dashboard, then print again.');
     return;
   }
   // A role held to the stock and forecast menus never sees an order, a buyer or a label.
   if (!can(user, 'orders')) {
-    fail(403, 'Tidak berwenang', 'Peran ini tidak bisa mencetak label.');
+    fail(403, 'Not authorised', 'This role cannot print labels.');
     return;
   }
 
@@ -100,11 +100,11 @@ export default async function handler(req, res) {
     form = await readFormBody(req, 16384);
     wantsJson = ['json', 'queue', 'tspl', 'confirm'].includes(form.get('format'));
   } catch {
-    fail(400, 'Permintaan terlalu besar', 'Pilih lebih sedikit pesanan sekaligus.');
+    fail(400, 'Request too large', 'Select fewer orders at once.');
     return;
   }
   if (!csrfValid(session, form.get('csrf'))) {
-    fail(403, 'Permintaan ditolak', 'Token formulir tidak cocok. Muat ulang halaman dan coba lagi.');
+    fail(403, 'Request rejected', 'The form token does not match. Reload the page and try again.');
     return;
   }
 
@@ -122,12 +122,12 @@ export default async function handler(req, res) {
   // packer is printed by that packer and nobody else, and a packer prints only theirs.
   // Refused whole, by name, rather than quietly printed short.
   const handed = await loadAssignments().catch(() => null);
-  if (!handed) { fail(503, 'Daftar tugas tidak terbaca', 'Coba lagi sebentar.'); return; }
+  if (!handed) { fail(503, 'Assignment list unreadable', 'Try again in a moment.'); return; }
   // A parcel already printed reprints freely: the hand-out holds only its first print.
   const ledger = await printedLabels().catch(() => ({}));
   const { held } = splitPrintable(handed, [...selected].map(([id, channel]) => `${channel}:${id}`), user, ledger);
   if (held.length) {
-    fail(403, user.role === 'packer' ? 'Bukan tugasmu' : 'Sudah ditugaskan ke packer', heldText(held, user));
+    fail(403, user.role === 'packer' ? 'Not your task' : 'Already assigned to a packer', heldText(held, user));
     return;
   }
   // A packer prints each parcel once. Their page has no reprint; a press on a parcel the
@@ -143,18 +143,18 @@ export default async function handler(req, res) {
       // An order that cannot be read is not refused on a guess: the label may be the stale one.
       again = now ? printedKeys.filter((k) => byKey.has(k) && !labelOutdated(ledger[k], byKey.get(k))) : [];
     }
-    if (again.length) { fail(409, 'Sudah dicetak', alreadyPrintedText(again, ledger)); return; }
+    if (again.length) { fail(409, 'Already printed', alreadyPrintedText(again, ledger)); return; }
   }
   // Goods that are not on the shelf cannot be packed: nobody prints their label.
   const short = await shelfShortages([...selected].map(([id, channel]) => `${channel}:${id}`)).catch(() => null);
-  if (!short) { fail(503, 'Stok rak tidak terbaca', 'Coba lagi sebentar.'); return; }
-  if (short.length) { fail(409, 'Stok di rak kurang', shortRefusal(short)); return; }
+  if (!short) { fail(503, 'Rack stock unreadable', 'Try again in a moment.'); return; }
+  if (short.length) { fail(409, 'Not enough stock on the rack', shortRefusal(short)); return; }
   if (selected.size === 0) {
-    fail(400, 'Tidak ada yang dipilih', 'Centang minimal satu pesanan sebelum mencetak.');
+    fail(400, 'Nothing selected', 'Tick at least one order before printing.');
     return;
   }
   if (selected.size > MAX_LABELS) {
-    fail(400, 'Terlalu banyak label', `Maksimal ${MAX_LABELS} label sekali cetak. Bagi menjadi beberapa batch.`);
+    fail(400, 'Too many labels', `At most ${MAX_LABELS} labels per print. Split into several batches.`);
     return;
   }
 
@@ -171,7 +171,7 @@ export default async function handler(req, res) {
     const holds = picked.some((o) => o.channel === 'shopify') ? await heldOrders().catch(() => ({})) : {};
     const chosen = picked.filter((o) => !activeHold(holds, o));
     if (chosen.length === 0) {
-      fail(409, 'Pembeli sedang mengubah pesanan', 'Pesanan yang dipilih sedang diubah dan dibayar oleh pembeli. Tunggu beberapa menit lalu muat ulang.');
+      fail(409, 'Buyer is editing the order', 'The selected order is being edited and paid for by the buyer. Wait a few minutes, then reload.');
       return;
     }
 
@@ -215,8 +215,8 @@ export default async function handler(req, res) {
     // parcels, and when" is exactly the question asked when a parcel goes missing.
     if (!deferred) await recordActivity({
       actor: user, ip: callerIp(req), menu: 'labels', action: 'print_labels', verb: 'print',
-      target: `${chosen.length} pesanan`,
-      summary: `Mencetak ${sheet.pageCount} label (${size}) untuk ${chosen.length} pesanan${sheet.failures.length ? `, ${sheet.failures.length} gagal` : ''}`,
+      target: `${chosen.length} orders`,
+      summary: `Printed ${sheet.pageCount} labels (${size}) for ${chosen.length} orders${sheet.failures.length ? `, ${sheet.failures.length} failed` : ''}`,
       changes: [
         ...chosen.map((o) => ({ field: `${o.channel} ${o.id}`, to: 'dicetak' })).filter((c) => !sheet.failures.some((f) => c.field.endsWith(f.id))),
         ...sheet.failures.map((f) => ({ field: `${f.channel} ${f.id}`, to: 'gagal', note: f.reason })),
@@ -301,7 +301,7 @@ export default async function handler(req, res) {
     }));
   } catch (error) {
     console.error(`labels: ${error.message}`);
-    fail(502, 'Gagal menyiapkan label', error.message);
+    fail(502, 'Could not prepare labels', error.message);
   }
 }
 
@@ -320,7 +320,7 @@ export async function recordBenchJob(job, { ok, error = null, ip = null } = {}) 
   const r = job?.record;
   if (!r || !Array.isArray(r.keys) || !r.keys.length) return;
   const actor = { email: r.by, name: r.name, role: r.role };
-  const reason = String(error ?? '').slice(0, 200) || 'printer gudang tidak mencetak';
+  const reason = String(error ?? '').slice(0, 200) || 'the warehouse printer did not print';
   if (ok) {
     await markPrinted(r.keys, { by: r.by, sigs: r.sigs ?? {} });
     void warehouseSweep();
@@ -328,8 +328,8 @@ export async function recordBenchJob(job, { ok, error = null, ip = null } = {}) 
   console.log(`labels: printer gudang ${ok ? 'mencetak' : 'gagal mencetak'} ${r.keys.length} label (${job.id})${ok ? '' : ` - ${reason}`}`);
   await recordActivity({
     actor, ip, menu: 'labels', action: 'print_labels', verb: 'print',
-    target: `${r.keys.length} pesanan`,
-    summary: ok ? `Mencetak ${r.keys.length} label di printer gudang` : `Gagal mencetak ${r.keys.length} label di printer gudang: ${reason}`,
+    target: `${r.keys.length} orders`,
+    summary: ok ? `Printed ${r.keys.length} labels on the warehouse printer` : `Failed to print ${r.keys.length} labels on the warehouse printer: ${reason}`,
     changes: [
       ...r.keys.map((k) => ({ field: k.replace(':', ' '), to: ok ? 'dicetak' : 'gagal', ...(ok ? {} : { note: reason }) })),
       ...(r.failures ?? []).map((f) => ({ field: `${f.channel} ${f.id}`, to: 'gagal', note: f.reason })),
@@ -358,15 +358,15 @@ async function confirmPrint(form, user, req, res, fail) {
   // The printer itself said it finished (its status, asked after the last byte), or only
   // the delivery is known - a printer that does not answer the status question.
   const verified = form.get('verified') === '1';
-  const reason = String(form.get('error') ?? '').slice(0, 200) || 'printer tidak mencetak';
+  const reason = String(form.get('error') ?? '').slice(0, 200) || 'the printer did not print';
   const ticket = tickets.get(String(form.get('ticket') ?? ''));
-  if (ticket && ticket.by !== user.email) { fail(403, 'Bukan cetakanmu', 'Tiket cetak ini milik orang lain.'); return; }
+  if (ticket && ticket.by !== user.email) { fail(403, 'Not your print', 'This print ticket belongs to someone else.'); return; }
   let keys = ticket?.keys ?? [];
   if (!ticket) {
     // Outlived a restart: the keys the page carries, held to what this person may print.
     keys = splitPrintable(await loadAssignments(), form.getAll('order').map(String).filter((v) => SELECTION.test(v)), user, await printedLabels().catch(() => ({}))).mine;
   }
-  if (keys.length === 0) { fail(400, 'Tidak ada yang dicatat', 'Tiket cetak tidak dikenal.'); return; }
+  if (keys.length === 0) { fail(400, 'Nothing to record', 'Unknown print ticket.'); return; }
   tickets.delete(String(form.get('ticket') ?? ''));
   const failed = new Set((ticket?.failures ?? []).map((f) => `${f.channel}:${f.id}`));
   let unrecorded = '';
@@ -375,14 +375,14 @@ async function confirmPrint(form, user, req, res, fail) {
       console.warn(`labels: gagal mencatat cetakan - ${error.message}`);
       unrecorded = error.message;
     });
-    if (unrecorded) { fail(502, 'Label tercetak, tapi gagal dicatat', unrecorded); return; }
+    if (unrecorded) { fail(502, 'Labels printed, but could not be recorded', unrecorded); return; }
     void warehouseSweep();
   }
   console.log(`labels: HP ${user.email} ${ok ? 'mencetak' : 'gagal mencetak'} ${keys.length} label${linkNote(form.get('link'))}${ok ? '' : ` - ${reason}`}`);
   await recordActivity({
     actor: user, ip: callerIp(req), menu: 'labels', action: 'print_labels', verb: 'print',
-    target: `${keys.length} pesanan`,
-    summary: ok ? `Mencetak ${keys.length} label ke printer HP${verified ? ' (dikonfirmasi printer)' : ' (terkirim, belum dikonfirmasi printer)'}` : `Gagal mencetak ${keys.length} label ke printer HP: ${reason}`,
+    target: `${keys.length} orders`,
+    summary: ok ? `Printed ${keys.length} labels to the phone printer${verified ? ' (confirmed by printer)' : ' (sent, not yet confirmed by printer)'}` : `Failed to print ${keys.length} labels to the phone printer: ${reason}`,
     changes: [
       ...keys.map((k) => ({ field: k.replace(':', ' '), to: ok ? 'dicetak' : 'gagal', ...(ok ? {} : { note: reason }) })),
       ...[...failed].map((k) => ({ field: k.replace(':', ' '), to: 'gagal', note: (ticket.failures.find((f) => `${f.channel}:${f.id}` === k) || {}).reason })),

@@ -127,7 +127,7 @@ export const SEQUENCE_LENGTH = 6;
 export const SEQUENCE_MAX = 32 ** SEQUENCE_LENGTH - 1; // 1,073,741,823
 
 export function encodeSequence(n) {
-  if (!Number.isInteger(n) || n < 1 || n > SEQUENCE_MAX) throw new InvoiceError(`nomor urut ${n} di luar jangkauan`);
+  if (!Number.isInteger(n) || n < 1 || n > SEQUENCE_MAX) throw new InvoiceError(`sequence number ${n} is out of range`);
   let value = n;
   let out = '';
   while (value > 0) {
@@ -167,9 +167,9 @@ const CODE_PATTERN = /^[A-Z]{2}-[A-Za-z0-9-]{1,40}$/;
 
 const money = (value, field) => {
   const n = Number(value);
-  if (!Number.isFinite(n)) throw new InvoiceError(`${field} bukan angka`);
-  if (n < 0) throw new InvoiceError(`${field} tidak boleh negatif`);
-  if (!Number.isInteger(n)) throw new InvoiceError(`${field} harus bilangan bulat rupiah`);
+  if (!Number.isFinite(n)) throw new InvoiceError(`${field} is not a number`);
+  if (n < 0) throw new InvoiceError(`${field} cannot be negative`);
+  if (!Number.isInteger(n)) throw new InvoiceError(`${field} must be a whole number of rupiah`);
   return n;
 };
 
@@ -207,17 +207,17 @@ export const MANUAL_CARRIERS = [
 
 export function buildManualOrder(input) {
   const source = String(input.source ?? '').trim().toUpperCase();
-  if (!isManualSource(source)) throw new InvoiceError(`sumber "${source}" bukan sumber manual`);
+  if (!isManualSource(source)) throw new InvoiceError(`source "${source}" is not a manual source`);
 
   const code = String(input.code ?? '').trim().toUpperCase();
-  if (!CODE_PATTERN.test(code)) throw new InvoiceError(`kode "${code}" tidak berbentuk PREFIX-xxxx`);
-  if (!code.startsWith(`${source}-`)) throw new InvoiceError(`kode ${code} tidak cocok dengan sumber ${source}`);
+  if (!CODE_PATTERN.test(code)) throw new InvoiceError(`code "${code}" is not in the PREFIX-xxxx form`);
+  if (!code.startsWith(`${source}-`)) throw new InvoiceError(`code ${code} does not match source ${source}`);
 
   const dayStart = channelDayStart(String(input.date ?? ''), 'manual');
-  if (dayStart === null) throw new InvoiceError('tanggal tidak valid');
+  if (dayStart === null) throw new InvoiceError('invalid date');
   const now = Math.floor((input.now ?? Date.now()) / 1000);
   const todayStart = channelDayStart(channelDate(now, 'manual'), 'manual');
-  if (dayStart > todayStart) throw new InvoiceError('tanggal ada di masa depan');
+  if (dayStart > todayStart) throw new InvoiceError('the date is in the future');
   /**
    * A sale dated today is stamped the moment it was typed. A back-dated one is stamped
    * midday of the day it names.
@@ -239,30 +239,30 @@ export function buildManualOrder(input) {
   const createdAt = dayStart === todayStart ? now : dayStart + 12 * 3600;
 
   const rows = (input.lines ?? []).filter((l) => l && l.sku);
-  if (rows.length === 0) throw new InvoiceError('belum ada baris produk');
-  if (rows.length > MAX_LINES) throw new InvoiceError(`maksimal ${MAX_LINES} baris`);
+  if (rows.length === 0) throw new InvoiceError('no product lines yet');
+  if (rows.length > MAX_LINES) throw new InvoiceError(`at most ${MAX_LINES} lines`);
 
   const lines = rows.map((line, index) => {
     const sku = String(line.sku).trim();
     const product = findProduct(sku);
-    if (!product) throw new InvoiceError(`SKU ${sku} tidak ada di data master`);
+    if (!product) throw new InvoiceError(`SKU ${sku} is not in the master data`);
 
     const qty = Number(line.qty);
-    if (!Number.isInteger(qty) || qty <= 0) throw new InvoiceError(`kuantitas baris ${index + 1} tidak valid`);
+    if (!Number.isInteger(qty) || qty <= 0) throw new InvoiceError(`quantity of line ${index + 1} is invalid`);
 
-    const unitPrice = money(line.unitPrice, `harga baris ${index + 1}`);
+    const unitPrice = money(line.unitPrice, `price of line ${index + 1}`);
     // A discount can be typed either way round. A percentage is only ever a way of saying
     // an amount, so it becomes one here - on the side that decides - and everything
     // downstream keeps dealing in rupiah exactly as before.
     const percent = String(line.discountMode ?? 'rp') === 'pct';
     const typed = Number(line.unitDiscount ?? 0);
     if (percent && (!Number.isFinite(typed) || typed < 0 || typed > 100)) {
-      throw new InvoiceError(`diskon baris ${index + 1} harus antara 0 dan 100 persen`);
+      throw new InvoiceError(`discount of line ${index + 1} must be between 0 and 100 percent`);
     }
     const unitDiscount = percent
       ? Math.round((unitPrice * typed) / 100)
-      : money(line.unitDiscount ?? 0, `diskon baris ${index + 1}`);
-    if (unitDiscount > unitPrice) throw new InvoiceError(`diskon baris ${index + 1} melebihi harganya`);
+      : money(line.unitDiscount ?? 0, `discount of line ${index + 1}`);
+    if (unitDiscount > unitPrice) throw new InvoiceError(`discount of line ${index + 1} exceeds its price`);
 
     return {
       sku: product.sku,
@@ -277,7 +277,7 @@ export function buildManualOrder(input) {
     };
   });
 
-  const shipping = money(input.shipping ?? 0, 'ongkir');
+  const shipping = money(input.shipping ?? 0, 'shipping');
 
   /*
    * A consignment slip names the shop it came from, picked from the shops on the
@@ -286,7 +286,7 @@ export function buildManualOrder(input) {
    * the rack's (src/consignment.js). The caller resolves the id to the record.
    */
   const store = input.store ?? null;
-  if (store && source !== 'CS') throw new InvoiceError('toko consignment hanya untuk sumber Consignment');
+  if (store && source !== 'CS') throw new InvoiceError('a consignment shop is only for the Consignment source');
   if (store) {
     input = {
       ...input,
@@ -301,21 +301,21 @@ export function buildManualOrder(input) {
   // Names become a Jurnal contact, and Jurnal refuses an emoji in its free text (a memo
   // with one sank a sale on 24 Sep). The memo was cleaned; the contact name never was.
   const buyer = plainText(withoutEmoji(String(input.buyer ?? ''))).trim();
-  if (buyer.length > 120) throw new InvoiceError('nama pelanggan terlalu panjang');
+  if (buyer.length > 120) throw new InvoiceError('customer name is too long');
   const customer = withoutEmoji(String(input.customer ?? '')).trim() || buyer || PREFIXES[source].label;
-  if (customer.length > 120) throw new InvoiceError('nama pelanggan terlalu panjang');
+  if (customer.length > 120) throw new InvoiceError('customer name is too long');
   // Stored the way the courier label prints it, whatever the paste looked like.
   const buyerPhone = phoneForCourier(input.buyerPhone);
-  if (buyerPhone === null) throw new InvoiceError(`nomor telepon "${plainText(input.buyerPhone).trim()}" tidak valid - contoh: 081234567890`);
+  if (buyerPhone === null) throw new InvoiceError(`phone number "${plainText(input.buyerPhone).trim()}" is not valid - example: 081234567890`);
   const buyerEmail = String(input.buyerEmail ?? '').trim();
-  if (buyerEmail.length > 120) throw new InvoiceError('email terlalu panjang');
+  if (buyerEmail.length > 120) throw new InvoiceError('email is too long');
   // Jurnal validates the email itself and rejects the whole invoice over it, so a typo
   // is caught here where the operator can still fix it.
-  if (buyerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) throw new InvoiceError(`email "${buyerEmail}" tidak valid`);
+  if (buyerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(buyerEmail)) throw new InvoiceError(`email "${buyerEmail}" is not valid`);
   const shipTo = plainText(input.shipTo).trim();
-  if (shipTo.length > 400) throw new InvoiceError('alamat terlalu panjang');
+  if (shipTo.length > 400) throw new InvoiceError('address is too long');
   const carrier = String(input.carrier ?? '').trim();
-  if (carrier && !MANUAL_CARRIERS.includes(carrier)) throw new InvoiceError(`kurir "${carrier}" tidak ada di daftar`);
+  if (carrier && !MANUAL_CARRIERS.includes(carrier)) throw new InvoiceError(`courier "${carrier}" is not in the list`);
 
   return {
     channel: 'manual',
@@ -380,19 +380,19 @@ export function buildManualOrder(input) {
  */
 export function buildResend(input) {
   const source = String(input.source ?? '').trim().toUpperCase();
-  if (source !== 'RS') throw new InvoiceError(`sumber "${source}" bukan kirim ulang`);
+  if (source !== 'RS') throw new InvoiceError(`source "${source}" is not a resend`);
 
   const link = {
     channel: String(input.resendFor?.channel ?? '').trim(),
     id: String(input.resendFor?.id ?? '').trim(),
   };
-  if (!link.channel || !link.id) throw new InvoiceError('kirim ulang harus menyebut pesanan yang salah kirim');
+  if (!link.channel || !link.id) throw new InvoiceError('a resend must name the order that was sent wrong');
   if (link.channel === 'manual' && link.id.startsWith('RS-')) {
-    throw new InvoiceError('kirim ulang tidak bisa menunjuk kirim ulang lain');
+    throw new InvoiceError('a resend cannot point at another resend');
   }
 
   const wrongRows = (input.wrongLines ?? []).filter((l) => l && l.sku);
-  if (wrongRows.length === 0) throw new InvoiceError('sebutkan barang yang terlanjur salah kirim');
+  if (wrongRows.length === 0) throw new InvoiceError('name the goods that were sent wrongly');
 
   // The replacement never carries money. Zeroed here rather than refused, because an
   // operator filling a price in is describing what the goods are worth, not asking to
@@ -405,12 +405,12 @@ export function buildResend(input) {
 
   const wrong = wrongRows.map((line, index) => {
     const product = findProduct(String(line.sku).trim());
-    if (!product) throw new InvoiceError(`SKU ${line.sku} tidak ada di data master`);
+    if (!product) throw new InvoiceError(`SKU ${line.sku} is not in the master data`);
     const qty = Number(line.qty);
-    if (!Number.isInteger(qty) || qty <= 0) throw new InvoiceError(`kuantitas barang salah kirim baris ${index + 1} tidak valid`);
+    if (!Number.isInteger(qty) || qty <= 0) throw new InvoiceError(`quantity of wrongly sent goods on line ${index + 1} is invalid`);
     const unitPrice = Number(line.unitPrice);
     if (!Number.isFinite(unitPrice) || unitPrice < 0 || !Number.isInteger(unitPrice)) {
-      throw new InvoiceError(`nilai barang salah kirim baris ${index + 1} tidak valid`);
+      throw new InvoiceError(`value of wrongly sent goods on line ${index + 1} is invalid`);
     }
     return {
       sku: product.sku,
@@ -423,7 +423,7 @@ export function buildResend(input) {
   });
 
   const value = wrong.reduce((n, l) => n + l.unitPrice * l.qty, 0);
-  if (value <= 0) throw new InvoiceError('nilai barang salah kirim nol - tidak ada yang bisa dibukukan');
+  if (value <= 0) throw new InvoiceError('the value of the wrongly sent goods is zero - nothing to book');
 
   return {
     ...order,
@@ -461,19 +461,19 @@ export function manualOutcome({ status, error = '', id, total, listed = true, li
   const amount = `Rp${Number(total ?? 0).toLocaleString('id-ID')}`;
 
   if (status === 'created' && listed) {
-    return { kind: 'ok', message: `${id} tersimpan di Jurnal senilai ${amount}`, celebrate: 'Tersimpan di Jurnal' };
+    return { kind: 'ok', message: `${id} saved in Jurnal for ${amount}`, celebrate: 'Saved in Jurnal' };
   }
   if (status === 'created') {
     // The books have it, the order list does not. Both halves are said, because
     // "tersimpan" alone is what sends somebody looking for a sale that is not on screen.
-    return { kind: 'error', message: `${id} masuk Jurnal senilai ${amount}, tapi belum masuk daftar pesanan: ${listError}` };
+    return { kind: 'error', message: `${id} reached Jurnal for ${amount}, but not the order list: ${listError}` };
   }
   if (status === 'exists') {
-    return { kind: 'ok', message: `${id} sudah ada di Jurnal, tidak dibuat dua kali` };
+    return { kind: 'ok', message: `${id} is already in Jurnal, not created twice` };
   }
   if (status === 'queued') {
     // Saved, and said to be only that. No celebration: that one means "in the books".
-    return { kind: 'ok', message: `${id} tersimpan di daftar pesanan senilai ${amount}. Jurnal sedang bermasalah, fakturnya dikirim otomatis begitu pulih` };
+    return { kind: 'ok', message: `${id} saved in the order list for ${amount}. Jurnal is having trouble; the invoice is sent automatically once it recovers` };
   }
   if (status === 'mismatch') {
     return { kind: 'error', message: `${id}: ${error}` };
@@ -482,6 +482,6 @@ export function manualOutcome({ status, error = '', id, total, listed = true, li
   // this code has not been taught. Saying so is safer than guessing which way it went.
   return {
     kind: 'error',
-    message: `${id}: Jurnal menjawab "${status}", belum tentu tersimpan - periksa di Jurnal sebelum mengulang`,
+    message: `${id}: Jurnal answered "${status}", it may not be saved - check Jurnal before trying again`,
   };
 }

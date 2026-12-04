@@ -30,7 +30,7 @@ export default async function handler(req, res) {
   };
 
   if (!isConfigured()) {
-    send(500, dashboardError('Dashboard belum dikonfigurasi', 'Kredensial login belum disetel, jadi akun tidak bisa diaktifkan.'));
+    send(500, dashboardError('Dashboard not configured', 'Login credentials are not set, so the account cannot be activated.'));
     return;
   }
 
@@ -43,7 +43,7 @@ export default async function handler(req, res) {
   }
 
   if (req.method !== 'POST') {
-    send(405, dashboardError('Metode tidak didukung', 'Halaman ini hanya menerima GET dan POST.'));
+    send(405, dashboardError('Method not supported', 'This page only accepts GET and POST.'));
     return;
   }
 
@@ -51,7 +51,7 @@ export default async function handler(req, res) {
   try {
     form = await readFormBody(req);
   } catch {
-    send(400, dashboardError('Permintaan tidak valid', 'Data formulir terlalu besar.'));
+    send(400, dashboardError('Invalid request', 'Form data is too large.'));
     return;
   }
   const token = form.get('token') ?? '';
@@ -70,13 +70,13 @@ export default async function handler(req, res) {
   await touchLogin(user.id);
   await recordActivity({
     actor: user, ip: callerIp(req), menu: 'users', action: 'activate', verb: 'activate',
-    target: user.email, summary: `${user.name} mengaktifkan akunnya dan membuat password`,
+    target: user.email, summary: `${user.name} activated their account and set a password`,
     changes: [{ field: 'status', from: 'invited', to: 'active' }],
   });
   console.log(`activate: ${user.email} aktif sebagai ${user.role}`);
 
   res.statusCode = 303;
-  res.setHeader('Location', `${DASHBOARD}?done=${encodeURIComponent(`Selamat datang, ${user.name}. Akun Anda aktif.`)}`);
+  res.setHeader('Location', `${DASHBOARD}?done=${encodeURIComponent(`Welcome, ${user.name}. Your account is active.`)}`);
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Set-Cookie', sessionCookie(issueSession(user)));
   res.end();

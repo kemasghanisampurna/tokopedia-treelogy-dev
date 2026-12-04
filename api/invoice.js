@@ -26,18 +26,18 @@ export default async function handler(req, res) {
     res.end(dashboardError(heading, detail));
   };
 
-  if (req.method !== 'GET') return fail(405, 'Metode tidak didukung', 'Halaman ini hanya menerima GET.');
-  if (!isConfigured()) return fail(500, 'Dashboard belum dikonfigurasi', 'Kredensial login belum disetel.');
+  if (req.method !== 'GET') return fail(405, 'Method not supported', 'This page only accepts GET.');
+  if (!isConfigured()) return fail(500, 'Dashboard not configured', 'Login credentials are not set.');
 
   const user = await authenticate(parseCookies(req.headers.cookie)[COOKIE_NAME]);
-  if (!user) return fail(401, 'Sesi berakhir', 'Masuk kembali lewat dashboard, lalu ulangi pencetakan.');
+  if (!user) return fail(401, 'Session expired', 'Sign in again through the dashboard, then print again.');
   // A role held to the stock and forecast menus never sees an order, a buyer or a label.
-  if (!can(user, 'orders')) return fail(403, 'Tidak berwenang', 'Peran ini tidak bisa mencetak invoice.');
+  if (!can(user, 'orders')) return fail(403, 'Not authorised', 'This role cannot print invoices.');
 
   const channel = String(url.searchParams.get('channel') ?? '');
   const id = String(url.searchParams.get('id') ?? '').trim();
   if (!SELECTION.test(channel) || !id || id.length > 64) {
-    return fail(400, 'Pesanan tidak dikenal', 'Kanal atau nomor pesanan tidak valid.');
+    return fail(400, 'Unknown order', 'Invalid channel or order number.');
   }
 
   try {
@@ -46,15 +46,15 @@ export default async function handler(req, res) {
     const order = orders.find((o) => o.id === id && o.channel === channel);
     if (!order) {
       const reason = Object.values(errors ?? {})[0];
-      return fail(404, 'Pesanan tidak ditemukan', reason ?? `${id} tidak ada di ${channel}.`);
+      return fail(404, 'Order not found', reason ?? `${id} does not exist on ${channel}.`);
     }
 
     const bytes = await buildFaktur(order);
     await recordActivity({
       actor: user, ip: callerIp(req), menu: 'orders', action: 'print_invoice', verb: 'print',
       target: `${channel} ${id}`,
-      summary: `Mencetak faktur ${orderCode(order)} untuk ${order.buyer || order.customer || 'pembeli'}`,
-      changes: [{ field: 'nilai', to: order.total }],
+      summary: `Printed invoice ${orderCode(order)} for ${order.buyer || order.customer || 'buyer'}`,
+      changes: [{ field: 'amount', to: order.total }],
     });
     console.log(`invoice: ${channel}/${id} dicetak oleh ${user.email} dalam ${Date.now() - started}ms (${fromDb ? 'database' : 'platform'})`);
 
@@ -67,6 +67,6 @@ export default async function handler(req, res) {
     res.end(Buffer.from(bytes));
   } catch (error) {
     console.error(`invoice: ${channel}/${id} gagal - ${error.message}`);
-    fail(502, 'Faktur tidak bisa dibuat', error.message);
+    fail(502, 'Invoice could not be created', error.message);
   }
 }

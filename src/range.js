@@ -28,10 +28,10 @@ export const MAX_SPAN_DAYS = 90;
 const DAY = 24 * 3600;
 
 export const PRESETS = {
-  today: { label: 'Hari ini' },
-  yesterday: { label: 'Kemarin' },
-  '7d': { label: '7 hari', days: 7 },
-  '30d': { label: '30 hari', days: 30 },
+  today: { label: 'Today' },
+  yesterday: { label: 'Yesterday' },
+  '7d': { label: '7 days', days: 7 },
+  '30d': { label: '30 days', days: 30 },
 };
 
 /**
@@ -78,7 +78,7 @@ export function resolveRange({ preset, from, to, now = Date.now(), fallback = '7
       preset: null,
       from: wibDate(since),
       to: wibDate(until),
-      label: `${wibDate(since)} s/d ${wibDate(until)}`,
+      label: `${wibDate(since)} to ${wibDate(until)}`,
       clamped: lo < since,
     };
   }

@@ -183,7 +183,7 @@ test('the order sheet carries the sale, and the item sheet carries its lines', (
   assert.equal(orders.rows[0].units, 2);
   assert.equal(orders.rows[0].goods, 550000);
   assert.equal(orders.rows[0].total, 651054);
-  assert.equal(orders.rows[0].stage, 'Selesai', 'status ditulis seperti di layar');
+  assert.equal(orders.rows[0].stage, 'Completed', 'status ditulis seperti di layar');
   assert.equal(typeof orders.rows[0].at.n, 'number');
 
   const items = buildExport({ orders: [order()], dataset: 'item' });

@@ -45,14 +45,14 @@ test('the packer sees one row per parcel with its own print button, and none of 
   assert.match(html, /data-print="shopify:#1"/, 'a print button per row');
   assert.doesNotMatch(html, /type="checkbox" name="order"/, 'nothing to tick, one at a time');
   assert.match(html, /"name":"Moringa Capsules","variant":"90 caps","qty":2,"sku":"OMC-90-001","img":"https:\/\/img.example\/caps90.jpg"/, 'what goes in the box, with its picture');
-  assert.match(html, /Laptop packing siap/);
+  assert.match(html, /Laptop packing ready/);
   assert.match(html, /<dialog class="pq__sheet"/);
   assert.doesNotMatch(html, /Tandai sudah dicetak|Cetak ulang|name="packer"|id="lbq"|class="pagehead"|<div class="strip">/);
   const offline = renderLabels({ ...base, user: packer, isPacker: true, orders: [order('#1', 'Wiwiek')], assignments, packers: [packer], bench: null });
   assert.match(offline, /id="pq-pair"/, 'a phone without a printer is offered to pair one');
   assert.match(offline, /format: format/);
   const none = renderLabels({ ...base, user: packer, isPacker: true, orders: [], assignments, packers: [packer] });
-  assert.match(none, /Belum ada paket yang ditugaskan kepadamu/);
+  assert.match(none, /No parcels assigned to you yet/);
 });
 
 test('the packer reads catalogue names, the same for every channel, on both tabs', () => {
@@ -102,10 +102,10 @@ test('a bundle is taken apart on the sheet, by the recipe the shelf is counted b
 test('whoever may write gets the hand-out tools, the chip on the row and a pile per packer', () => {
   const html = renderLabels({ ...base, user: agas, orders: [order('#1', 'Wiwiek'), order('#2', 'Budi')], assignments, packers: [packer] });
   assert.match(html, /<select class="dr__in" name="packer" id="lb-packer"><option value="budi@treelogy.com">Budi<\/option>/);
-  assert.match(html, /value="label_assign">Tugaskan</);
-  assert.match(html, /value="label_unassign">Lepas</);
+  assert.match(html, /value="label_assign">Assign</);
+  assert.match(html, /value="label_unassign">Release</);
   assert.match(html, /lb-to"[^>]*>.*Budi/, 'the row says who has it');
-  assert.match(html, /packer=none">Belum ditugaskan &middot; 1/);
+  assert.match(html, /packer=none">Not assigned &middot; 1/);
   assert.match(html, /packer=budi%40treelogy.com">Budi &middot; 1/);
   const viewer = renderLabels({ ...base, user: { ...agas, role: 'viewer' }, orders: [order('#1', 'Wiwiek')], assignments, packers: [packer] });
   assert.doesNotMatch(viewer, /value="label_assign"/, 'a viewer hands nothing out');
@@ -115,7 +115,7 @@ test('whoever may write gets the hand-out tools, the chip on the row and a pile 
 
 test('an assigned row can be taken back by itself, without ticking anything', async () => {
   const html = renderLabels({ ...base, user: agas, orders: [order('#1', 'Wiwiek'), order('#2', 'Budi')], assignments, packers: [packer] });
-  assert.match(html, /class="lb-free" type="submit" formaction="\/api\/dashboard" formtarget="_self" formnovalidate name="unassign" value="shopify:#1" data-ask="#1 dari Budi"/);
+  assert.match(html, /class="lb-free" type="submit" formaction="\/api\/dashboard" formtarget="_self" formnovalidate name="unassign" value="shopify:#1" data-ask="#1 from Budi"/);
   assert.equal((html.match(/class="lb-free"/g) ?? []).length, 1, 'only the assigned row has one');
   const viewer = renderLabels({ ...base, user: { ...agas, role: 'viewer' }, orders: [order('#1', 'Wiwiek')], assignments, packers: [packer] });
   assert.doesNotMatch(viewer, /class="lb-free"/, 'a viewer takes nothing back');
@@ -132,15 +132,15 @@ test('a parcel the shelf cannot fill cannot be printed, and says what is missing
   const shelf = { items: { [code]: { name: 'Organic Moringa Capsules 90', qty: 1 } }, orders: {}, recipes: {} };
   const o = order('#1', 'Wiwiek');                                   // 2 x OMC-90-001
   assert.deepEqual(shortagesFor(shelf, o), [{ code, name: 'Moringa Capsules 90 caps', need: 2, have: 1 }]);
-  assert.equal(shortageText(shortagesFor(shelf, o)), 'Stok di rak kurang: Moringa Capsules 90 caps (perlu 2, ada 1)');
+  assert.equal(shortageText(shortagesFor(shelf, o)), 'Not enough stock on the shelf: Moringa Capsules 90 caps (need 2, have 1)');
   assert.deepEqual(shortagesFor({ ...shelf, items: { [code]: { name: 'x', qty: 5 } } }, o), []);
   assert.deepEqual(shortagesFor({ ...shelf, orders: { 'shopify|#1': { picked: 1 } } }, o), [], 'already taken off the shelf');
-  assert.equal(shortageText(shortagesFor({ ...shelf, items: { [code]: { name: 'C90', qty: -143 } } }, o)), 'Stok di rak kurang: Moringa Capsules 90 caps (perlu 2, ada 0)');
+  assert.equal(shortageText(shortagesFor({ ...shelf, items: { [code]: { name: 'C90', qty: -143 } } }, o)), 'Not enough stock on the shelf: Moringa Capsules 90 caps (need 2, have 0)');
   const html = renderLabels({ ...base, user: packer, isPacker: true, orders: [o], assignments, packers: [packer], shelf });
   assert.match(html, /class="pq__row is-short"/);
   assert.match(html, /data-print="shopify:#1" disabled/);
-  assert.match(html, /Stok kosong/);
-  assert.match(html, /pq__short" role="note">.*Stok di rak kurang: Moringa Capsules 90 caps \(perlu 2, ada 1\)/s);
+  assert.match(html, /No stock/);
+  assert.match(html, /pq__short" role="note">.*Not enough stock on the shelf: Moringa Capsules 90 caps \(need 2, have 1\)/s);
   const fine = renderLabels({ ...base, user: packer, isPacker: true, orders: [o], assignments, packers: [packer], shelf: { ...shelf, items: { [code]: { name: 'x', qty: 9 } } } });
   assert.doesNotMatch(fine, /data-print="shopify:#1" disabled/);
   // The page keeps judging after it is drawn: each row carries what it needs, the note
@@ -161,13 +161,13 @@ test('the packer page has two tabs: what is left to print, and what the printer 
   const html = renderLabels({ ...base, user: packer, isPacker: true, orders: [order('#1', 'Wiwiek')], assignments, packers: [packer],
     packerDone: [{ order: printedOne, entry: { at: now, by: packer.email, times: 2 } }] });
   assert.match(html, /role="tablist"/);
-  assert.match(html, /id="pq-t-todo"[^>]*aria-selected="true"[^>]*>Belum dicetak<span class="pq__badge mono" id="pq-n-todo">1</);
-  assert.match(html, /id="pq-t-done"[^>]*>Sudah dicetak<span class="pq__badge mono" id="pq-n-done">1</);
+  assert.match(html, /id="pq-t-todo"[^>]*aria-selected="true"[^>]*>Not printed<span class="pq__badge mono" id="pq-n-todo">1</);
+  assert.match(html, /id="pq-t-done"[^>]*>Printed<span class="pq__badge mono" id="pq-n-done">1</);
   // The printed one sits under today, with its time, opens its contents and cannot be pressed.
   const done = html.slice(html.indexOf('id="pq-done"'), html.indexOf('id="pq-e-done"'));
-  assert.match(done, /Hari ini/);
+  assert.match(done, /Today/);
   assert.match(done, /#2/);
-  assert.match(done, /dicetak 2&times;/);
+  assert.match(done, /printed 2&times;/);
   assert.match(done, /data-view/);
   assert.doesNotMatch(done, /data-print=/);
   const todo = html.slice(html.indexOf('id="pq-todo"'), html.indexOf('id="pq-e-todo"'));
@@ -175,9 +175,9 @@ test('the packer page has two tabs: what is left to print, and what the printer 
   assert.doesNotMatch(todo, /#2/);
   // Nothing handed out at all reads differently from everything printed.
   const none = renderLabels({ ...base, user: packer, isPacker: true, orders: [], assignments, packers: [packer] });
-  assert.match(none, /Belum ada paket yang ditugaskan kepadamu/);
+  assert.match(none, /No parcels assigned to you yet/);
   const all = renderLabels({ ...base, user: packer, isPacker: true, orders: [], assignments, packers: [packer], packerDone: [{ order: printedOne, entry: { at: now, times: 1 } }] });
-  assert.match(all, /Semua paketmu sudah dicetak/);
+  assert.match(all, /All your parcels are printed/);
 });
 
 test('a print to the phone is put on record only when the phone confirms it', async () => {
@@ -189,14 +189,14 @@ test('a print to the phone is put on record only when the phone confirms it', as
   assert.match(src, /if \(ok\) \{\s*await markPrinted/);
   const page = renderLabels({ ...base, user: packer, isPacker: true, orders: [order('#1', 'W')], assignments, packers: [packer] });
   assert.match(page, /format: 'confirm'/);
-  assert.match(page, /printer belum tersambung/, 'not connected is said, not hidden behind a PDF');
+  assert.match(page, /printer is not connected/, 'not connected is said, not hidden behind a PDF');
 });
 
 test('without a connected printer the packer is asked to pick one before anything prints', async () => {
   const page = renderLabels({ ...base, user: packer, isPacker: true, orders: [order('#1', 'W')], assignments, packers: [packer] });
   assert.match(page, /function printerOk\(\) \{ return host \? hostLive/);
   assert.match(page, /if \(!printerOk\(\)\) \{ choosePrinter\(\); return; \}/);
-  assert.match(page, /'Pilih printer'/);
+  assert.match(page, /'Choose printer'/);
   assert.match(page, /type: 'dp:choose'/);
   const { hostScript, directPrinterFor } = await import('../src/direct-print.js');
   assert.match(hostScript(directPrinterFor(packer)), /m\.type === 'dp:choose'/);
@@ -213,7 +213,7 @@ test('a parcel handed to a packer is printed by that packer only - one rule, eve
   const split = splitPrintable(assignments, ['shopify:#1', 'shopify:#9'], agas);
   assert.deepEqual(split.mine, ['shopify:#9']);
   assert.equal(split.held[0].key, 'shopify:#1');
-  assert.match(heldText(split.held, agas), /#1 sudah ditugaskan ke Budi - hanya Budi yang bisa mencetaknya/);
+  assert.match(heldText(split.held, agas), /#1 is already assigned to Budi - only Budi can print it/);
 
   // On Agas's label page: the row stays tickable (for Lepas) but starts unticked, says who
   // prints it, and is never counted or sent with a print.
@@ -221,8 +221,8 @@ test('a parcel handed to a packer is printed by that packer only - one rule, eve
   assert.match(html, /value="shopify:#1"[^>]*data-held="Budi"/);
   assert.doesNotMatch(html, /value="shopify:#1" checked/);
   assert.match(html, /value="shopify:#2" checked/);
-  assert.match(html, /dicetak oleh Budi - lepas tugasnya dulu/);
-  assert.match(html, /Cetak <span id="n">1<\/span> label/);
+  assert.match(html, /printed by Budi - release their task first/);
+  assert.match(html, /Print <span id="n">1<\/span> labels/);
 
   const fs = await import('node:fs');
   const api = fs.readFileSync(new URL('../api/labels.js', import.meta.url), 'utf8');
@@ -234,8 +234,8 @@ test('a parcel handed to a packer is printed by that packer only - one rule, eve
 test('after a print the sheet offers the next parcel, which prints at once; with none left it says Tutup', () => {
   const page = renderLabels({ ...base, user: packer, isPacker: true, orders: [order('#1', 'W')], assignments, packers: [packer] });
   assert.match(page, /id="pq-next" hidden>/);
-  assert.match(page, /<b>Pesanan berikutnya<\/b>/);
-  assert.match(page, /id="pq-x" aria-label="Tutup"/, 'an exit that is always there');
+  assert.match(page, /<b>Next order<\/b>/);
+  assert.match(page, /id="pq-x" aria-label="Close"/, 'an exit that is always there');
   // The next one is the first row that can actually print now, and pressing it prints.
   assert.match(page, /function nextRow\(\) \{\s*if \(!printerOk\(\)\) return null;/);
   assert.match(page, /nextBtn\.addEventListener\('click', function \(\) \{ var r = nextRow\(\); if \(r && !busy\) press\(r\);/);
@@ -249,18 +249,18 @@ test('goods missing from the shelf stop the parcel for everyone: no print, no ha
   const html = renderLabels({ ...base, user: agas, orders: [order('#1', 'W'), order('#2', 'S')], assignments: null, packers: [packer], shelf });
   assert.match(html, /value="shopify:#2"[^>]*data-short="1"/);
   assert.doesNotMatch(html, /value="shopify:#2" checked/);
-  assert.match(html, /lb-short">.*Stok di rak kurang: Moringa Capsules 90 caps \(perlu 2, ada 0\)/s);
-  assert.match(html, /Cetak <span id="n">0<\/span> label/);
+  assert.match(html, /lb-short">.*Not enough stock on the shelf: Moringa Capsules 90 caps \(need 2, have 0\)/s);
+  assert.match(html, /Print <span id="n">0<\/span> labels/);
   const fs = await import('node:fs');
   const api = fs.readFileSync(new URL('../api/labels.js', import.meta.url), 'utf8');
   assert.match(api, /const short = await shelfShortages\(/, 'checked for whoever prints');
   assert.doesNotMatch(api, /if \(user\.role === 'packer'\) \{\s*\/\/ Goods/, 'not only for packers');
   const dash = fs.readFileSync(new URL('../api/dashboard.js', import.meta.url), 'utf8');
   assert.match(dash, /const short = await shelfShortages\(keys, \{ handingOut: true \}\);/);
-  assert.match(dash, /if \(!handed\.length\) throw new Error\(`tidak bisa ditugaskan/);
+  assert.match(dash, /if \(!handed\.length\) throw new Error\(`cannot be assigned/);
   assert.match(dash, /await assignLabels\(handed, packer, user\)/, 'only what the shelf can fill is handed out');
   const { shortRefusal } = await import('../src/shelf-gate.js');
-  assert.equal(shortRefusal([{ id: '#2', short: [{ name: 'Pouch', need: 1, have: 0 }] }, { id: '#3', short: [] }]), '#2: Stok di rak kurang: Pouch (perlu 1, ada 0) (dan 1 pesanan lain)');
+  assert.equal(shortRefusal([{ id: '#2', short: [{ name: 'Pouch', need: 1, have: 0 }] }, { id: '#3', short: [] }]), '#2: Not enough stock on the shelf: Pouch (need 1, have 0) (and 1 more order)');
 });
 
 test("the packer's pile is oldest hand-out first, and a browser with no Bluetooth prints nothing it cannot confirm", async () => {
@@ -271,18 +271,18 @@ test("the packer's pile is oldest hand-out first, and a browser with no Bluetoot
   const keys = [...html.matchAll(/class="pq__row[^"]*"[^>]*data-key="([^"]+)"/g)].map((m) => m[1]);
   assert.deepEqual(keys, ['shopify:#1', 'shopify:#3', 'shopify:#2']);
   assert.doesNotMatch(html, /id="pq-pdf"/, 'no PDF that would count as printed');
-  assert.match(html, /browser ini tidak bisa menyambung ke printer Bluetooth/);
+  assert.match(html, /this browser cannot connect to a Bluetooth printer/);
 });
 
 test('the packer can find a parcel by its order ID, in either tab', () => {
   const html = renderLabels({ ...base, user: packer, isPacker: true, orders: [order('#1', 'W')], assignments, packers: [packer] });
-  assert.match(html, /<input type="search" id="pq-q" placeholder="Cari order ID"/);
+  assert.match(html, /<input type="search" id="pq-q" placeholder="Search order ID"/);
   assert.match(html, /function find\(\)/);
 });
 
 test('handing out asks first, with how many and to whom', () => {
   const html = renderLabels({ ...base, user: agas, orders: [order('#1', 'W')], assignments: null, packers: [packer] });
-  assert.match(html, /'Tugaskan ' \+ n \+ ' pesanan ke ' \+ who \+ '\?'/);
+  assert.match(html, /'Assign ' \+ n \+ ' orders to ' \+ who \+ '\?'/);
 });
 
 test('a parcel handed out earlier holds its goods: the next one on the page is short, for the operator and the packer', async () => {
@@ -297,7 +297,7 @@ test('a parcel handed out earlier holds its goods: the next one on the page is s
   const all = { ...base, arranged: { '#1': 1, '#2': 1, '#3': 1 } };
   const html = renderLabels({ ...all, user: agas, orders, assignments: handed, packers: [packer], shelf, shelfTurn });
   assert.match(html, /value="shopify:#2"[^>]*data-short="1"/, 'nobody handed it, and the shelf is promised already');
-  assert.match(html, /Moringa Capsules 90 caps \(perlu 2, 2 di rak sudah untuk pesanan lain\)/);
+  assert.match(html, /Moringa Capsules 90 caps \(need 2, the 2 on the shelf are already for other orders\)/);
   const page = renderLabels({ ...all, user: packer, isPacker: true, orders: assignedTo(handed, orders, packer.email), assignments: handed, packers: [packer], shelf, shelfTurn });
   assert.match(page, /data-key="shopify:#3" data-printed="0" data-state="short"/, 'the later hand-out waits');
   assert.match(page, /data-key="shopify:#1" data-printed="0" data-state="todo"/, 'the earlier one prints');
@@ -328,8 +328,8 @@ test('every packer chip keeps its count whichever chip is pressed', () => {
   const counts = { all: 5, none: 2, by: { [packer.email]: 3 } };
   // Pressed "Budi": the page holds Budi's rows only, the counts are the whole worklist's.
   const html = renderLabels({ ...base, user: agas, orders: [order('#1', 'W')], assignments: handed, packers: [packer, two], packerFilter: packer.email, packerCounts: counts });
-  assert.match(html, /href="\?view=labels">Semua &middot; 5</);
-  assert.match(html, /Belum ditugaskan &middot; 2</);
+  assert.match(html, /href="\?view=labels">All &middot; 5</);
+  assert.match(html, /Not assigned &middot; 2</);
   assert.match(html, /Budi &middot; 3</);
   assert.match(html, /Cici &middot; 0</);
 });
@@ -339,14 +339,14 @@ test('the label table filters by channel, courier and product from checkbox list
   const orders = [mk('#1', 'shopify', 'JNE REG'), mk('#2', 'shopify', 'J&T Express'), mk('#3', 'shopify', '')];
   const html = renderLabels({ ...base, arranged: { '#1': 1, '#2': 1, '#3': 1 }, user: agas, orders, assignments: null, packers: [packer] });
   assert.match(html, /<tr data-id="#1" data-ch="Shopify" data-carrier="JNE REG"/);
-  for (const [key, word, all] of [['ch', 'Kanal', 'Semua kanal'], ['carrier', 'Kurir', 'Semua kurir'], ['products', 'Produk', 'Semua produk']]) {
+  for (const [key, word, all] of [['ch', 'Channel', 'All channels'], ['carrier', 'Courier', 'All couriers'], ['products', 'Product', 'All products']]) {
     const list = html.match(new RegExp(`<details class="lbf lbm" data-multi="${key}"[\\s\\S]*?</details>`))?.[0] ?? '';
-    assert.match(list, new RegExp(`<summary class="lbf__w" aria-label="Saring ${word.toLowerCase()}">${word}</summary>`), key);
+    assert.match(list, new RegExp(`<summary class="lbf__w" aria-label="Filter by ${word.toLowerCase()}">${word}</summary>`), key);
     assert.match(list, new RegExp(`<button type="button" class="lbm__clr">${all}</button>`), key);
     assert.doesNotMatch(list, /name=/, `${key}: the boxes are never posted with the print form`);
   }
-  assert.match(html, /data-multi="carrier" data-blank="Belum ada kurir"/, 'a parcel with no courier yet can be picked out too');
-  assert.match(html, /data-multi="products" data-blank="Lainnya" data-hint="Isi lebih dari satu produk" data-sort="name"/);
+  assert.match(html, /data-multi="carrier" data-blank="No courier yet"/, 'a parcel with no courier yet can be picked out too');
+  assert.match(html, /data-multi="products" data-blank="Other" data-hint="More than one product" data-sort="name"/);
   assert.doesNotMatch(html, /<select class="lbf__s"/, 'no single-pick dropdowns left');
   // The page combines them: every ticked list must match, each counted against the others.
   assert.match(html, /return multis\.every\(function \(x\) \{ return x === skip \|\| passesOne\(row, x\); \}\);/);
@@ -381,9 +381,9 @@ test('the label size is not asked any more: every print goes out at the default,
 
 test('the label table has its own column for who a parcel was handed to', () => {
   const html = renderLabels({ ...base, user: agas, orders: [order('#1', 'W'), order('#2', 'S')], assignments: applyAssign(null, ['shopify:#1'], packer, agas), packers: [packer] });
-  assert.match(html, /<th>Pembeli<\/th><th>Ditugaskan<\/th><th>Label<\/th>/);
-  assert.match(html, /<td class="nowrap">W<\/td>\s*<td class="nowrap"><span class="lb-to" title="Ditugaskan ke Budi"><span class="lb-to__a" aria-hidden="true">B<\/span>Budi<button class="lb-free"/);
-  assert.match(html, /<td class="nowrap">S<\/td>\s*<td class="nowrap"><span class="lb-none">Belum<\/span><\/td>/);
+  assert.match(html, /<th>Buyer<\/th><th>Assigned<\/th><th>Label<\/th>/);
+  assert.match(html, /<td class="nowrap">W<\/td>\s*<td class="nowrap"><span class="lb-to" title="Assigned to Budi"><span class="lb-to__a" aria-hidden="true">B<\/span>Budi<button class="lb-free"/);
+  assert.match(html, /<td class="nowrap">S<\/td>\s*<td class="nowrap"><span class="lb-none">Not yet<\/span><\/td>/);
 });
 
 test('a yes to "Tugaskan n pesanan ke ...?" sends the hand-out, it does not ask again', () => {
@@ -413,11 +413,11 @@ test('a packer prints each parcel once: the server refuses a second print, and t
   const { alreadyPrintedText } = await import('../src/label-assign.js');
   const now = 1_800_000_000;
   assert.equal(alreadyPrintedText(['shopify:#14087'], { 'shopify:#14087': { at: now - 442 } }, now),
-    '#14087 sudah dicetak 7 menit lalu - label tidak dicetak dua kali. Paket ini ada di Sudah dicetak.');
+    '#14087 was already printed 7 min ago - a label is never printed twice. This parcel is under Printed.');
   const fs = await import('node:fs');
   const api = fs.readFileSync(new URL('../api/labels.js', import.meta.url), 'utf8');
   assert.match(api, /again = now \? printedKeys\.filter\(\(k\) => byKey\.has\(k\) && !labelOutdated\(ledger\[k\], byKey\.get\(k\)\)\) : \[\];/, 'refused only while the label still matches the order');
-  assert.match(api, /if \(again\.length\) \{ fail\(409, 'Sudah dicetak', alreadyPrintedText\(again, ledger\)\); return; \}/);
+  assert.match(api, /if \(again\.length\) \{ fail\(409, 'Already printed', alreadyPrintedText\(again, ledger\)\); return; \}/);
   const dash = fs.readFileSync(new URL('../api/dashboard.js', import.meta.url), 'utf8');
   assert.match(dash, /\{ done: turn \? Object\.fromEntries\(Object\.entries\(turn\.done \?\? \{\}\)\.filter\(\(\[, v\]\) => v\.to === user\.email\)/, 'the pulse tells a packer which of theirs are printed');
   const page = renderLabels({ ...base, user: packer, isPacker: true, orders: [order('#1', 'W')], assignments: applyAssign(null, ['shopify:#1'], packer, agas), packers: [packer] });
@@ -459,11 +459,11 @@ test('a label the order has outgrown asks the packer before it prints again: whi
   const now = { ...old, shipTo: 'Jl Kemang, Komplek Melati No. 1' };
   const printed = { 'shopify:#14087': { at: 1794989725, sig: labelSignature(old), as: labelSnapshot(old) } };
   const page = renderLabels({ ...base, arranged: { '#14087': 1 }, printed, user: packer, isPacker: true, orders: [now], assignments: applyAssign(null, ['shopify:#14087'], packer, agas), packers: [packer] });
-  assert.match(page, /data-key="shopify:#14087" data-printed="1794989725" data-changed="1" data-what="alamat"/);
-  assert.match(page, /data berubah: alamat/);
+  assert.match(page, /data-key="shopify:#14087" data-printed="1794989725" data-changed="1" data-what="address"/);
+  assert.match(page, /data changed: address/);
   assert.match(page, /<dialog class="pq__again" id="pq-again"/);
-  assert.match(page, /Pesanan ini sudah pernah dicetak/);
-  assert.match(page, /buang label lama/);
+  assert.match(page, /This order has been printed before/);
+  assert.match(page, /throw away the old label/);
   assert.match(page, /if \(row\.getAttribute\('data-changed'\) === '1' && !row\._again\) \{ askAgain\(row\); return; \}/, 'every road into a print asks first - a tap, Pesanan berikutnya, the run after a print');
   const fresh = renderLabels({ ...base, arranged: { '#1': 1 }, user: packer, isPacker: true, orders: [order('#1', 'W')], assignments: applyAssign(null, ['shopify:#1'], packer, agas), packers: [packer] });
   assert.doesNotMatch(fresh, /data-changed=/, 'a first print is not asked about');

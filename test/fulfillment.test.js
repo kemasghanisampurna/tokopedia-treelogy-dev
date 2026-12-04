@@ -12,7 +12,7 @@ test('a Shopify order is arranged like any other, and the record of it lives her
   // Not 'shopify_arrange' any more: a typed-in parcel takes the same route, and the name
   // described the one channel rather than what the move is.
   assert.equal(nextAction(waiting).action, 'arrange_local');
-  assert.equal(nextAction(waiting).label, 'Atur pengiriman', 'kata kerjanya sama dengan kanal lain');
+  assert.equal(nextAction(waiting).label, 'Arrange shipping', 'kata kerjanya sama dengan kanal lain');
   assert.equal(nextAction(waiting, { '#10926': { at: 1 } }), null, 'sudah diproses, keluar dari antrean');
   assert.equal(nextAction(order('shopify', 'PAID/FULFILLED', 'completed')), null);
   assert.equal(nextAction(order('shopify', 'PENDING/UNFULFILLED', 'unpaid')), null);
@@ -84,7 +84,7 @@ test('an unknown action is refused rather than guessed at', async () => {
   const { runAction } = await import('../src/fulfillment.js');
   const result = await runAction({ action: 'menghapus_semua', order: order('shopee', 'X', 'to_ship') });
   assert.equal(result.status, 'failed');
-  assert.match(result.error, /tidak dikenal/);
+  assert.match(result.error, /unknown action/);
 });
 
 test('read-only mode blocks every fulfillment action', async () => {
@@ -249,7 +249,7 @@ test('a TikTok package that fails takes only itself down, not the whole selectio
   assert.equal(by.T3.status, 'ok');
   assert.equal(by.T2.status, 'failed');
   assert.equal(by.T4.status, 'failed');
-  assert.match(by.T4.error, /belum punya paket/);
+  assert.match(by.T4.error, /has no package yet/);
   assert.deepEqual(sent.sort(), ['111', '333', '999'], 'satu panggilan per paket');
 });
 
@@ -271,7 +271,7 @@ test('a parcel with no package number is refused by name rather than sent', asyn
     session, call: shopee.call, methods: {}, shipOne: async () => {},
   });
   assert.equal(results[0].status, 'failed');
-  assert.match(results[0].error, /nomor paket/);
+  assert.match(results[0].error, /package number/);
 });
 
 test('a batch brings our copy of everything that moved back into line', async () => {

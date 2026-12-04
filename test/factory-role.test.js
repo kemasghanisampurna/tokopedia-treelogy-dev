@@ -53,7 +53,7 @@ for (const [label, pairs] of [
   ['undang pengguna', [['action', 'user_invite'], ['email', 'x@y.z'], ['role', 'admin']]],
 ]) {
   test(`the factory's ${label} is refused before anything is read`, async () => {
-    await assert.rejects(() => handleWrite(form(pairs), '127.0.0.1', factory, 'csrf'), /hanya bisa melihat|hanya admin/);
+    await assert.rejects(() => handleWrite(form(pairs), '127.0.0.1', factory, 'csrf'), /can only view|only an admin/);
   });
 }
 
@@ -70,8 +70,8 @@ test('the menu shows the factory only Stok and Prakiraan, with no order bell or 
 test('the stock page carries no form for the factory, and keeps them for an operator', () => {
   const html = page(factory);
   assert.doesNotMatch(html, /<form[^>]*method="post"/);
-  assert.doesNotMatch(html, /Tambah stok|Atur isi produk/);
-  assert.match(html, /Riwayat gerakan/);
+  assert.doesNotMatch(html, /Add stock|Set product contents/);
+  assert.match(html, /Movement history/);
   assert.match(page(operator), /name="action" value="wh_move"/);
 });
 

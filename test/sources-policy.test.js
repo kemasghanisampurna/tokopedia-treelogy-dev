@@ -44,7 +44,7 @@ test('which sources are settled by the platform, named the way the business name
   // Kirim ulang is in neither sense a sale - nobody pays for it and nobody is chased for
   // it - but it sits on the chased side because that is what "the platform did not take
   // the money" means, and it never raises an invoice for anybody to read either way.
-  assert.deepEqual(labels(false), ['Consignment', 'Kirim ulang', 'La Brisa', 'Walk in', 'WhatsApp', 'Wholesale']);
+  assert.deepEqual(labels(false), ['Consignment', 'La Brisa', 'Resend', 'Walk in', 'WhatsApp', 'Wholesale']);
 });
 
 test('money already taken and money still owed never share a receivable', () => {

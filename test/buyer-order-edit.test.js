@@ -41,7 +41,7 @@ test('a held order is neither offered for arranging nor for printing', () => {
 
   const arranged = { '#13987': { at: 1 } };
   assert.equal(labelReadiness(held, {}, arranged).state, 'waiting');
-  assert.match(labelReadiness(held, {}, arranged).note, /pembeli sedang mengubah/);
+  assert.match(labelReadiness(held, {}, arranged).note, /the buyer is editing/);
   assert.equal(labelReadiness(shopifyOrder(), {}, arranged).state, 'needsPrint');
   // An expired hold is no hold.
   assert.equal(labelReadiness(shopifyOrder({ heldUntil: 1 }), {}, arranged).state, 'needsPrint');
@@ -137,7 +137,7 @@ test('arranging a batch skips an order whose buyer started paying after the page
   const result = await massArrange(page, { refresh: async () => ({ orders: [] }), waits: [] });
   const byId = Object.fromEntries(result.results.map((r) => [r.id, r]));
   assert.equal(byId['#30001'].status, 'failed');
-  assert.match(byId['#30001'].error, /pembeli sedang mengubah/);
+  assert.match(byId['#30001'].error, /the buyer is editing/);
   assert.equal(byId['#30002'].status, 'ok');
   const arranged = await arrangedOrders();
   assert.equal(arranged['#30001'], undefined);

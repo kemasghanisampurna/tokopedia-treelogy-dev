@@ -14,10 +14,10 @@ import { LOGGED_MENUS } from '../dashboard-page.js';
  */
 
 const clock = (epochSeconds) =>
-  new Date(epochSeconds * 1000).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Jakarta' });
+  new Date(epochSeconds * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Jakarta' });
 
 const dayLabel = (epochSeconds) =>
-  new Date(epochSeconds * 1000).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
+  new Date(epochSeconds * 1000).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
 const dayOf = (epochSeconds) =>
   new Date((epochSeconds + 7 * 3600) * 1000).toISOString().slice(0, 10);
@@ -25,7 +25,7 @@ const dayOf = (epochSeconds) =>
 const show = (value) => {
   if (value === null || value === undefined || value === '') return '<span class="dim">&mdash;</span>';
   if (typeof value === 'number') return `<span class="mono">${escape(value.toLocaleString('id-ID'))}</span>`;
-  if (typeof value === 'boolean') return value ? 'ya' : 'tidak';
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value === 'object') return `<span class="mono">${escape(JSON.stringify(value))}</span>`;
   return escape(value);
 };
@@ -36,14 +36,14 @@ function changesTable(e) {
   const hasTo = e.changes.some((c) => c.to !== undefined);
   const hasNote = e.changes.some((c) => c.note);
   return `<table class="ac__chg">
-    <thead><tr><th>Apa</th>${hasFrom ? '<th>Sebelum</th>' : ''}${hasTo ? '<th>Sesudah</th>' : ''}${hasNote ? '<th>Keterangan</th>' : ''}</tr></thead>
+    <thead><tr><th>What</th>${hasFrom ? '<th>Before</th>' : ''}${hasTo ? '<th>After</th>' : ''}${hasNote ? '<th>Note</th>' : ''}</tr></thead>
     <tbody>${e.changes.map((c) => `<tr>
       <td class="ac__f">${escape(c.field)}</td>
       ${hasFrom ? `<td class="ac__from">${show(c.from)}</td>` : ''}
       ${hasTo ? `<td class="ac__to">${show(c.to)}</td>` : ''}
       ${hasNote ? `<td class="ac__n">${escape(c.note ?? '')}</td>` : ''}
     </tr>`).join('')}</tbody>
-  </table>${e.changesTruncated ? `<p class="ac__more">Menampilkan ${e.changes.length} dari ${e.changesTruncated} perubahan.</p>` : ''}`;
+  </table>${e.changesTruncated ? `<p class="ac__more">Showing ${e.changes.length} of ${e.changesTruncated} changes.</p>` : ''}`;
 }
 
 function entryRow(e) {
@@ -57,13 +57,13 @@ function entryRow(e) {
     <span class="ac__main">
       <span class="ac__line">
         <a class="ac__who" href="?view=activity&actor=${escape(e.actor.id)}" title="${escape(e.actor.email)}">${escape(e.actor.name || e.actor.email)}</a>
-        <span class="pill pill--${failed ? 'bad' : verb.tone}">${failed ? 'Gagal' : escape(verb.label)}</span>
+        <span class="pill pill--${failed ? 'bad' : verb.tone}">${failed ? 'Failed' : escape(verb.label)}</span>
         <a class="ac__menu" href="?view=activity&menu=${escape(e.menu)}">${escape(MENUS[e.menu] ?? e.menu)}</a>
       </span>
       <span class="ac__sum">${escape(e.summary)}${e.target ? ` <span class="ac__target mono">${escape(e.target)}</span>` : ''}</span>
       ${failed && e.error ? `<span class="ac__err">${svg('warn')}${escape(e.error)}</span>` : ''}
     </span>
-    ${hasDetails && details ? `<span class="ac__n-chg">${e.changes.length} ${e.changes.length === 1 ? 'perubahan' : 'perubahan'}</span>` : ''}`;
+    ${hasDetails && details ? `<span class="ac__n-chg">${e.changes.length} ${e.changes.length === 1 ? 'change' : 'changes'}</span>` : ''}`;
 
   if (!details) return `<li class="ac__item ${failed ? 'is-failed' : ''}"><div class="ac__row">${inner}</div></li>`;
   return `<li class="ac__item ${failed ? 'is-failed' : ''}">
@@ -94,10 +94,10 @@ export function renderActivity({ entries, actors, filter, profile = null, paging
     failed: entries.filter((e) => e.status === 'failed').length,
     people: new Set(entries.map((e) => e.actor.id)).size,
   };
-  const kpis = `<section class="strip ac__strip" aria-label="Ringkasan aktivitas">
-    <span class="stat"><span class="stat__n">${entries.length.toLocaleString('id-ID')}</span><span class="stat__l">tindakan</span></span>
-    <span class="stat"><span class="stat__n">${counts.people}</span><span class="stat__l">orang</span></span>
-    <span class="stat"><span class="stat__n ${counts.failed ? 'stop' : 'ok'}">${counts.failed}</span><span class="stat__l">gagal</span></span>
+  const kpis = `<section class="strip ac__strip" aria-label="Activity summary">
+    <span class="stat"><span class="stat__n">${entries.length.toLocaleString('id-ID')}</span><span class="stat__l">actions</span></span>
+    <span class="stat"><span class="stat__n">${counts.people}</span><span class="stat__l">people</span></span>
+    <span class="stat"><span class="stat__n ${counts.failed ? 'stop' : 'ok'}">${counts.failed}</span><span class="stat__l">failed</span></span>
     <span class="strip__grow"></span>
     <form method="get" class="ac__search" role="search">
       <input type="hidden" name="view" value="activity">
@@ -105,11 +105,11 @@ export function renderActivity({ entries, actors, filter, profile = null, paging
       ${filter.actor ? `<input type="hidden" name="actor" value="${escape(filter.actor)}">` : ''}
       ${filter.menu ? `<input type="hidden" name="menu" value="${escape(filter.menu)}">` : ''}
       ${filter.status ? `<input type="hidden" name="status" value="${escape(filter.status)}">` : ''}
-      <label class="visually-hidden" for="ac-q">Cari aktivitas</label>
+      <label class="visually-hidden" for="ac-q">Search activity</label>
       ${svg('search', 'ac__search-ico')}
       <input class="search" id="ac-q" name="q" type="search" value="${escape(filter.q)}"
              autocomplete="off" spellcheck="false"
-             placeholder="Cari order ID, SKU, nama…">
+             placeholder="Search order ID, SKU, name…">
     </form>
   </section>`;
 
@@ -117,18 +117,18 @@ export function renderActivity({ entries, actors, filter, profile = null, paging
   // says so; the menu chips only appear when the log was opened for everything at once.
   const locked = filter.menu && LOGGED_MENUS.has(filter.menu) ? filter.menu : '';
   const menuChips = locked ? '' : ['', ...Object.keys(MENUS).filter((m) => m !== 'activity')].map((m) =>
-    `<a class="chip ${filter.menu === m ? 'is-on' : ''}" href="${escape(keep({ menu: m, page: '' }))}">${m ? escape(MENUS[m]) : 'Semua menu'}</a>`).join('');
+    `<a class="chip ${filter.menu === m ? 'is-on' : ''}" href="${escape(keep({ menu: m, page: '' }))}">${m ? escape(MENUS[m]) : 'All menus'}</a>`).join('');
   const backHref = locked === 'products' || locked === 'users' || locked === 'jurnal'
     ? `?view=${locked}`
     : `?view=${locked}${common.range?.preset ? `&preset=${common.range.preset}` : `&from=${common.range?.from ?? ''}&to=${common.range?.to ?? ''}`}`;
   const heading = locked
     ? `<div class="ac__head">
-        <a class="ac__back" href="${escape(backHref)}">${svg('chevL')}<span>Kembali ke ${escape(MENUS[locked])}</span></a>
+        <a class="ac__back" href="${escape(backHref)}">${svg('chevL')}<span>Back to ${escape(MENUS[locked])}</span></a>
       </div>`
     : '';
-  const actorOptions = [['', 'Semua orang'], ...actors.map((a) => [a.id, a.name || a.email])].map(([v, label]) =>
+  const actorOptions = [['', 'Everyone'], ...actors.map((a) => [a.id, a.name || a.email])].map(([v, label]) =>
     `<option value="${escape(v)}" ${filter.actor === v ? 'selected' : ''}>${escape(label)}</option>`).join('');
-  const statusChips = [['', 'Semua'], ['ok', 'Berhasil'], ['failed', 'Gagal']].map(([v, label]) =>
+  const statusChips = [['', 'All'], ['ok', 'Succeeded'], ['failed', 'Failed']].map(([v, label]) =>
     `<a class="chip ${filter.status === v ? 'is-on' : ''}" href="${escape(keep({ status: v, page: '' }))}">${label}</a>`).join('');
 
   const filters = `<div class="filters ac__filters">
@@ -138,10 +138,10 @@ export function renderActivity({ entries, actors, filter, profile = null, paging
       ${filter.menu ? `<input type="hidden" name="menu" value="${escape(filter.menu)}">` : ''}
       ${filter.status ? `<input type="hidden" name="status" value="${escape(filter.status)}">` : ''}
       ${filter.q ? `<input type="hidden" name="q" value="${escape(filter.q)}">` : ''}
-      <label class="visually-hidden" for="ac-actor">Orang</label>
+      <label class="visually-hidden" for="ac-actor">Person</label>
       ${svg('users', 'ac__actor-ico')}
       <select id="ac-actor" name="actor" class="ac__sel" data-autosubmit>${actorOptions}</select>
-      <noscript><button class="chip" type="submit">Terapkan</button></noscript>
+      <noscript><button class="chip" type="submit">Apply</button></noscript>
     </form>
     ${menuChips ? `<span class="ac__sep" aria-hidden="true"></span>${menuChips}` : ''}
     <span class="ac__sep" aria-hidden="true"></span>
@@ -152,7 +152,7 @@ export function renderActivity({ entries, actors, filter, profile = null, paging
   if (paged.items.length === 0) {
     list = `<div class="ac__empty">
       <span class="ac__empty-ico" aria-hidden="true">${svg('history')}</span>
-      <p><b>Belum ada aktivitas</b> untuk rentang dan filter ini.</p>
+      <p><b>No activity yet</b> for this range and filter.</p>
     </div>`;
   } else {
     const groups = [];
@@ -170,13 +170,13 @@ export function renderActivity({ entries, actors, filter, profile = null, paging
   const body = `${heading}${profile ? profileCard(profile, entries) : ''}<section class="panel ac">
     ${filters}
     ${list}
-    ${pager(paged, { baseQuery, noun: 'tindakan' })}
+    ${pager(paged, { baseQuery, noun: 'actions' })}
   </section>`;
 
   return shell({
     csrf,
     ...common, csrf, flash, user, kpis, body, style: STYLE, script: SCRIPT, log: true,
-    title: locked ? `Log aktivitas · ${MENUS[locked]}` : 'Log aktivitas',
+    title: locked ? `Activity log · ${MENUS[locked]}` : 'Activity log',
     // The tab row keeps the menu this log belongs to lit, so the page still feels like
     // part of that menu rather than a place of its own.
     view: locked || (profile ? 'users' : 'orders'),
@@ -184,7 +184,7 @@ export function renderActivity({ entries, actors, filter, profile = null, paging
 }
 
 const stamp = (epochSeconds) => epochSeconds
-  ? new Date(epochSeconds * 1000).toLocaleString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
+  ? new Date(epochSeconds * 1000).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
   : null;
 
 /**
@@ -198,8 +198,8 @@ function profileCard(p, entries) {
   const last = entries[0]?.at ?? null;
   const failed = entries.filter((e) => e.status === 'failed').length;
   const fact = (label, value) => `<div class="ac__fact"><dt>${label}</dt><dd>${value ? escape(value) : '<span class="dim">&mdash;</span>'}</dd></div>`;
-  return `<section class="panel ac__who" aria-label="Detail pengguna">
-    <a class="ac__back" href="?view=users">${svg('chevL')}<span>Pengguna</span></a>
+  return `<section class="panel ac__who" aria-label="User details">
+    <a class="ac__back" href="?view=users">${svg('chevL')}<span>Users</span></a>
     <div class="ac__who-top">
       <span class="ac__av" aria-hidden="true">${escape(initials(p.name || p.email))}</span>
       <div class="ac__who-id">
@@ -210,11 +210,11 @@ function profileCard(p, entries) {
       <span class="ac__tag ac__tag--${escape(p.status ?? '')}">${escape(STATUS[p.status] ?? p.status ?? '')}</span>
     </div>
     <dl class="ac__facts">
-      ${fact('Masuk terakhir', stamp(p.lastLoginAt) ?? 'belum pernah')}
-      ${fact(p.activatedAt ? 'Aktif sejak' : 'Diundang', stamp(p.activatedAt ?? p.invitedAt))}
-      ${fact('Diundang oleh', p.invitedBy?.email ?? (p.role === 'owner' ? 'diatur di environment' : null))}
-      ${fact('Tindakan di rentang ini', `${entries.length.toLocaleString('id-ID')}${failed ? ` · ${failed} gagal` : ''}`)}
-      ${fact('Tindakan terakhir', stamp(last))}
+      ${fact('Last sign-in', stamp(p.lastLoginAt) ?? 'never')}
+      ${fact(p.activatedAt ? 'Active since' : 'Invited', stamp(p.activatedAt ?? p.invitedAt))}
+      ${fact('Invited by', p.invitedBy?.email ?? (p.role === 'owner' ? 'set in the environment' : null))}
+      ${fact('Actions in this range', `${entries.length.toLocaleString('id-ID')}${failed ? ` · ${failed} failed` : ''}`)}
+      ${fact('Last action', stamp(last))}
     </dl>
   </section>`;
 }

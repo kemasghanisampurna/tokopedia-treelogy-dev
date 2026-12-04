@@ -42,7 +42,7 @@ test('an open tab reconnecting its stream is told once, and not again for a day'
   assert.match(headers['Content-Type'], /text\/event-stream/);
   assert.match(body, /^retry: 86400000\n/);
   assert.match(body, /event: maintenance\n/);
-  assert.match(body, /event: alert\ndata: .*pemeliharaan/);
+  assert.match(body, /event: alert\ndata: .*maintenance/);
   assert.doesNotMatch(body, /^id:/m, 'no id, so it is not remembered as a real alert');
 });
 
@@ -52,6 +52,6 @@ test('the closed page answers 503 with the maintenance notice and is never cache
   sendMaintenance({ method: 'GET' }, res);
   assert.equal(status, 503);
   assert.equal(headers['Cache-Control'], 'no-store');
-  assert.match(body, /Sedang dalam pemeliharaan/);
+  assert.match(body, /Under maintenance/);
   assert.match(MAINTENANCE_HTML, /Under maintenance/);
 });

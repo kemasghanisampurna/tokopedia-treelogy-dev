@@ -31,11 +31,11 @@ test('form values become each channel\'s own attribute shape', () => {
 });
 
 test('a missing required attribute, an unlisted value, free text where none is taken, or a bad unit is refused', () => {
-  assert.throws(() => attributesFromForm('shopee', schema, reader([])), /wajib belum diisi: Negara Asal/);
-  assert.throws(() => attributesFromForm('shopee', schema, reader([['attr:100037', '99']])), /tidak dikenal/);
-  assert.throws(() => attributesFromForm('shopee', schema, reader([['attr:100037', '1'], ['attrtext:102254', 'mungkin']])), /isian bebas/);
-  assert.throws(() => attributesFromForm('shopee', schema, reader([['attr:100037', '1'], ['attrtext:100278', '5'], ['attrunit:100278', 'galon']])), /satuan/);
-  assert.throws(() => attributesFromForm('shopee', schema, reader([['attr:100037', '1'], ['attrtext:100278', 'banyak']])), /harus angka/);
+  assert.throws(() => attributesFromForm('shopee', schema, reader([])), /required attributes not filled in: Negara Asal/);
+  assert.throws(() => attributesFromForm('shopee', schema, reader([['attr:100037', '99']])), /not recognised/);
+  assert.throws(() => attributesFromForm('shopee', schema, reader([['attr:100037', '1'], ['attrtext:102254', 'mungkin']])), /free text/);
+  assert.throws(() => attributesFromForm('shopee', schema, reader([['attr:100037', '1'], ['attrtext:100278', '5'], ['attrunit:100278', 'galon']])), /unit of/);
+  assert.throws(() => attributesFromForm('shopee', schema, reader([['attr:100037', '1'], ['attrtext:100278', 'banyak']])), /must be a number/);
 });
 
 test('a single-choice attribute keeps one value even if more are sent', () => {
@@ -50,7 +50,7 @@ test('house defaults answer origin and import from the channel\'s own values onl
 
 test('a publish naming a malformed category is refused before any channel is asked', async () => {
   const f = new URLSearchParams([['action', 'product_publish'], ['sku', 'Bamboo-Whisk'], ['channel', 'shopee'], ['category', '12ab']]);
-  await assert.rejects(() => handleWrite(f, '127.0.0.1', { id: 'o', email: 'o@x', name: 'O', role: 'owner', status: 'active' }, 'csrf'), /kategori tidak valid/);
+  await assert.rejects(() => handleWrite(f, '127.0.0.1', { id: 'o', email: 'o@x', name: 'O', role: 'owner', status: 'active' }, 'csrf'), /invalid category/);
 });
 
 test('a draft stands in for the listing on a channel where nothing is live, and only there', async () => {

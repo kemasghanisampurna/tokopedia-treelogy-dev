@@ -124,14 +124,14 @@ export async function suggestCategories(channel, title) {
   if (clean.length < 3) return [];
   if (channel === 'shopee') return shopeeSuggest(clean);
   if (channel === 'tiktok') return tiktokSuggest(clean);
-  throw new Error('kanal tidak didukung');
+  throw new Error('channel not supported');
 }
 
 export async function categoryAttributes(channel, categoryId) {
-  if (!/^\d{1,12}$/.test(String(categoryId ?? ''))) throw new Error('kategori tidak valid');
+  if (!/^\d{1,12}$/.test(String(categoryId ?? ''))) throw new Error('invalid category');
   if (channel === 'shopee') return shopeeAttributes(categoryId);
   if (channel === 'tiktok') return tiktokAttributes(categoryId);
-  throw new Error('kanal tidak didukung');
+  throw new Error('channel not supported');
 }
 
 /**
@@ -149,11 +149,11 @@ export function attributesFromForm(channel, schema, read) {
     const ids = read(`attr:${a.id}`).map(String).filter((v) => v && v !== '0');
     const text = String(read(`attrtext:${a.id}`)[0] ?? '').trim().slice(0, 200);
     const unit = String(read(`attrunit:${a.id}`)[0] ?? '').trim();
-    if (unit && !a.units.includes(unit)) throw new Error(`satuan ${a.name} tidak dikenal`);
-    if (text && a.numeric && !/^\d+([.,]\d+)?$/.test(text)) throw new Error(`${a.name} harus angka`);
+    if (unit && !a.units.includes(unit)) throw new Error(`unit of ${a.name} not recognised`);
+    if (text && a.numeric && !/^\d+([.,]\d+)?$/.test(text)) throw new Error(`${a.name} must be a number`);
     const known = new Set(a.values.map((v) => v.id));
-    for (const id of ids) if (!known.has(id)) throw new Error(`nilai atribut ${a.name} tidak dikenal`);
-    if (text && !a.custom && a.input !== 'text') throw new Error(`atribut ${a.name} tidak menerima isian bebas`);
+    for (const id of ids) if (!known.has(id)) throw new Error(`value of attribute ${a.name} not recognised`);
+    if (text && !a.custom && a.input !== 'text') throw new Error(`attribute ${a.name} does not accept free text`);
     const chosen = a.multiple ? ids : ids.slice(0, 1);
     if (!chosen.length && !text) { if (a.required) missing.push(a.name); continue; }
     if (channel === 'tiktok') {
@@ -165,7 +165,7 @@ export function attributesFromForm(channel, schema, read) {
       });
     }
   }
-  if (missing.length) throw new Error(`atribut wajib belum diisi: ${missing.join(', ')}`);
+  if (missing.length) throw new Error(`required attributes not filled in: ${missing.join(', ')}`);
   return out;
 }
 

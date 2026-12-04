@@ -83,7 +83,7 @@ test('when Shopee is simply down the split stops, and says so in words the bench
   // Bounded: an outage must not cost a call per order, nor a minute of the bench's time.
   assert.ok(calls <= CREATE_SPLIT_BUDGET + 2, `panggilan dibatasi, terpakai ${calls}`);
   for (const failure of failures) {
-    assert.match(failure.reason, /tetap menolak setelah dicoba ulang/);
+    assert.match(failure.reason, /kept refusing after retries/);
     assert.match(failure.reason, /common\.error_server/);
   }
 });

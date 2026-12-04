@@ -27,7 +27,7 @@ export function trackingAuthorized(header, secret = process.env.MANUAL_TRACKING_
 const readBody = (req, limit = 256 * 1024) => new Promise((resolve, reject) => {
   const chunks = [];
   let size = 0;
-  req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('body terlalu besar')); req.destroy(); } else chunks.push(c); });
+  req.on('data', (c) => { size += c.length; if (size > limit) { reject(new Error('body too large')); req.destroy(); } else chunks.push(c); });
   req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
   req.on('error', reject);
 });
@@ -65,16 +65,16 @@ export default async function handler(req, res) {
     res.end(JSON.stringify(body));
   };
   const auth = trackingAuthorized(req.headers.authorization);
-  if (auth === null) { json(503, { error: 'MANUAL_TRACKING_SECRET belum disetel di server' }); return; }
-  if (!auth) { json(401, { error: 'token tidak cocok' }); return; }
-  if (req.method !== 'POST') { json(405, { error: 'hanya POST' }); return; }
-  if (!isSupabaseConfigured()) { json(503, { error: 'database pesanan belum dikonfigurasi' }); return; }
+  if (auth === null) { json(503, { error: 'MANUAL_TRACKING_SECRET is not set on the server' }); return; }
+  if (!auth) { json(401, { error: 'token does not match' }); return; }
+  if (req.method !== 'POST') { json(405, { error: 'POST only' }); return; }
+  if (!isSupabaseConfigured()) { json(503, { error: 'order database is not configured' }); return; }
 
   let body;
-  try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: 'body bukan JSON' }); return; }
+  try { body = JSON.parse(await readBody(req)); } catch { json(400, { error: 'body is not JSON' }); return; }
   const items = Array.isArray(body?.items) ? body.items : null;
-  if (!items || items.length === 0) { json(400, { error: 'items kosong' }); return; }
-  if (items.length > MAX_ITEMS) { json(400, { error: `maksimal ${MAX_ITEMS} resi sekali kirim` }); return; }
+  if (!items || items.length === 0) { json(400, { error: 'items empty' }); return; }
+  if (items.length > MAX_ITEMS) { json(400, { error: `at most ${MAX_ITEMS} waybills per request` }); return; }
   const by = String(body?.by ?? '').trim().slice(0, 80) || 'Receipt Sales';
   const dryRun = body?.dryRun === true;
 
@@ -94,8 +94,8 @@ export default async function handler(req, res) {
         await recordActivity({
           actor: { id: 'receipt-sales', email: '', name: `${by} (Receipt Sales)` },
           menu: 'orders', action: 'manual_tracking', verb: 'edit',
-          target: `${touched.length} pesanan manual`,
-          summary: `Resi dari blast WhatsApp Receipt Sales: ${out.attached} terpasang, status jadi Dikirim`,
+          target: `${touched.length} manual orders`,
+          summary: `Waybills from the WhatsApp Receipt Sales blast: ${out.attached} attached, status set to Shipped`,
           status: touched.every((r) => r.outcome === 'attached') ? 'ok' : 'failed',
           changes: touched.map((r) => ({ field: `manual ${r.orderId}`, to: r.awb, note: r.outcome === 'attached' ? (r.note ?? '') : `${r.outcome}: ${r.note ?? ''}` })),
         });

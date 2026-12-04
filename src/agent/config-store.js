@@ -33,14 +33,14 @@ export async function loadAgentConfig({ read = readDoc } = {}) {
     doc = await read(CONFIG_DOC);
   } catch (error) {
     console.warn(`agent: config tidak terbaca, memakai default - ${error.message}`);
-    return { config: defaultConfig(), source: 'fallback', problem: 'penyimpanan tidak terbaca', updatedAt: null, updatedBy: null };
+    return { config: defaultConfig(), source: 'fallback', problem: 'storage could not be read', updatedAt: null, updatedBy: null };
   }
-  if (!doc) return { config: defaultConfig(), source: 'fallback', problem: 'belum pernah disimpan dari dashboard', updatedAt: null, updatedBy: null };
+  if (!doc) return { config: defaultConfig(), source: 'fallback', problem: 'never saved from the dashboard', updatedAt: null, updatedBy: null };
   try {
     return { config: validateConfig(doc.config), source: 'dashboard', problem: null, updatedAt: doc.updatedAt ?? null, updatedBy: doc.updatedBy ?? null };
   } catch (error) {
     console.warn(`agent: config tersimpan tidak valid, memakai default - ${error.message}`);
-    return { config: defaultConfig(), source: 'fallback', problem: `config tersimpan tidak valid: ${error.message}`, updatedAt: doc.updatedAt ?? null, updatedBy: doc.updatedBy ?? null };
+    return { config: defaultConfig(), source: 'fallback', problem: `stored config is invalid: ${error.message}`, updatedAt: doc.updatedAt ?? null, updatedBy: doc.updatedBy ?? null };
   }
 }
 
@@ -88,7 +88,7 @@ export async function saveShipping(raw, by, options) {
  * made from the name and numbered if it is already taken.
  */
 export async function saveItem(kind, raw, originalId, by, options) {
-  if (!Object.hasOwn(KINDS, kind)) throw new Error('jenis penawaran tidak dikenal');
+  if (!Object.hasOwn(KINDS, kind)) throw new Error('unknown offer type');
   // A gift for one variant is named after it ("hadiah_kapsul_270"), so the id says what it is.
   const one = kind === 'gifts' && Array.isArray(raw?.applies_to) && raw.applies_to.length === 1 ? `hadiah_${raw.applies_to[0]}` : null;
   const draft = cleanItem(kind, { ...raw, id: originalId || one || slugId(raw?.name) });
@@ -111,12 +111,12 @@ export async function saveItem(kind, raw, originalId, by, options) {
     list.push(item);
     return { changed: true, before: null, after: item, config };
   }, by, options);
-  if (missing) throw new Error(`${KINDS[kind].one} ${originalId} sudah tidak ada - muat ulang halaman`);
+  if (missing) throw new Error(`${KINDS[kind].one} ${originalId} no longer exists - reload the page`);
   return out;
 }
 
 export async function deleteItem(kind, id, by, options) {
-  if (!Object.hasOwn(KINDS, kind)) throw new Error('jenis penawaran tidak dikenal');
+  if (!Object.hasOwn(KINDS, kind)) throw new Error('unknown offer type');
   let missing = false;
   const out = await mutate((config) => {
     const before = config[kind].find((item) => item.id === id);
@@ -125,6 +125,6 @@ export async function deleteItem(kind, id, by, options) {
     config[kind] = config[kind].filter((item) => item.id !== id);
     return { changed: true, before, after: null, config };
   }, by, options);
-  if (missing) throw new Error(`${KINDS[kind].one} ${id} sudah tidak ada - muat ulang halaman`);
+  if (missing) throw new Error(`${KINDS[kind].one} ${id} no longer exists - reload the page`);
   return out;
 }

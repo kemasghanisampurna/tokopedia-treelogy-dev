@@ -193,7 +193,7 @@ test('only the typed-in sales that leave in a parcel get a label', () => {
   for (const source of ['DW', 'CS', 'LB', 'WS']) {
     const out = labelReadiness(manual(source, address));
     assert.equal(out.state, 'none', source);
-    assert.match(out.note, /tidak dikirim lewat kurir/, source);
+    assert.match(out.note, /is not shipped by courier/, source);
   }
   // The note names the source, so the reason reads as a fact about that sale.
   assert.match(labelReadiness(manual('DW', address)).note, /^Walk-in/);
@@ -247,7 +247,7 @@ test('a marketplace label that has been printed leaves the queue, the way a Shop
 
   const ledger = { 'shopee:260922NYRBTMG5': { at: 1 }, 'tokopedia:5861937': { at: 1 } };
   assert.equal(labelReadiness(shopee, ledger).state, 'reprint');
-  assert.equal(labelReadiness(shopee, ledger).note, 'sudah dicetak');
+  assert.equal(labelReadiness(shopee, ledger).note, 'already printed');
   assert.equal(labelReadiness(tiktok, ledger).state, 'reprint');
 
   // A different channel's order of the same number is a different parcel.
@@ -271,7 +271,7 @@ test('a Shopify order waits to be arranged before it offers a label', async () =
 
   const before = labelReadiness(order, {}, {});
   assert.equal(before.state, 'arrange');
-  assert.equal(before.note, 'atur pengiriman dulu');
+  assert.equal(before.note, 'arrange shipping first');
 
   assert.equal(labelReadiness(order, {}, { '#11087': { at: 1, by: 'kemas' } }).state, 'needsPrint');
   // Somebody else's order being arranged is not this one being arranged.
@@ -292,14 +292,14 @@ test('an order whose document does not exist yet is never called printed', () =>
   // a sheet that was never made.
   const waiting = { channel: 'shopee', id: 'X', status: 'READY_TO_SHIP' };
   assert.equal(labelReadiness(waiting, { 'shopee:X': { at: 1 } }).state, 'waiting');
-  assert.match(labelReadiness(waiting, { 'shopee:X': { at: 1 } }).note, /menunggu dokumen/);
+  assert.match(labelReadiness(waiting, { 'shopee:X': { at: 1 } }).note, /waiting for the courier/);
 
   const unarranged = { channel: 'tokopedia', id: 'Y', status: 'AWAITING_SHIPMENT' };
   assert.equal(labelReadiness(unarranged, { 'tokopedia:Y': { at: 1 } }).state, 'arrange');
 
   // And one the courier already took stays a reprint for that reason, not for the ledger.
   const gone = { channel: 'shopee', id: 'Z', status: 'SHIPPED' };
-  assert.equal(labelReadiness(gone, {}).note, 'sudah diambil kurir');
+  assert.equal(labelReadiness(gone, {}).note, 'already picked up by the courier');
 });
 
 test('a run comes out as one stack per channel, with Tokopedia and TikTok on the same one', async () => {

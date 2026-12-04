@@ -129,7 +129,7 @@ export const zeroShare = (series) => (series.length ? series.filter((x) => x ===
 
 export const MODELS = {
   snaive: { name: 'Seasonal naive', fn: (s, h) => seasonalNaive(s, h, 7) },
-  ma28: { name: 'Rata-rata 28 hari', fn: (s, h) => movingAverage(s, h, 28) },
+  ma28: { name: '28-day average', fn: (s, h) => movingAverage(s, h, 28) },
   ses: { name: 'Exp. smoothing', fn: (s, h) => ses(s, h) },
   holt: { name: 'Holt (tren teredam)', fn: (s, h) => holt(s, h) },
   hw7: { name: 'Holt-Winters mingguan', fn: (s, h) => holtWinters(s, h) },

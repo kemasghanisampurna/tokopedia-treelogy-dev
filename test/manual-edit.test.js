@@ -65,12 +65,12 @@ test('the code and the source are fixed, because both are the invoice identity',
   assert.match(body, /id="code"[^>]*value="DP-261001-000036F"[^>]*readonly/s);
   assert.ok(!/data-code/.test(body), 'kode tidak diregenerasi saat mengubah');
   assert.deepEqual(body.match(/name="source" value="\w+"/g), ['name="source" value="DP"']);
-  assert.match(body, /Simpan perubahan/);
+  assert.match(body, /Save changes/);
   assert.ok(!/Mengubah transaksi yang sudah tercatat/.test(body), "tanpa banner peringatan");
   // Save stays down until the form differs from what was loaded (checked in Chrome: on
   // load disabled, a note typed enables it, typed back disables it, a qty enables it).
   assert.match(script, /baseline = fingerprint\(\)/);
-  assert.match(script, /Belum ada yang diubah/);
+  assert.match(script, /Nothing has been changed/);
 });
 
 test('a product the storefront no longer sells keeps its place on a line already there', () => {
@@ -172,12 +172,12 @@ test('a label printed before the edit goes back into the queue, and says why', (
   const key = 'manual:DP-261001-000036F';
 
   assert.deepEqual(labelReadiness(shipping, { [key]: { at: 1, by: 'a', times: 1 } }),
-    { state: 'reprint', note: 'sudah dicetak' });
+    { state: 'reprint', note: 'already printed' });
 
   // Marked stale by an edit: the sheet exists and it is wrong, so the parcel is waiting
   // to be printed again rather than done.
   assert.deepEqual(labelReadiness(shipping, { [key]: { at: 1, by: 'a', times: 1, stale: true } }),
-    { state: 'needsPrint', changed: true, note: 'diubah setelah dicetak - cetak ulang' });
+    { state: 'needsPrint', changed: true, note: 'changed after printing - print again' });
 });
 
 /* ------------------------------------------------------------------- the buttons */
@@ -206,7 +206,7 @@ test('every typed-in sale offers the edit button; a resend does not', () => {
 test('an order that has been edited says so, and by whom', () => {
   const html = page([{ ...whatsapp, editedBy: 'Kemas', editedAt: 1790003600, editedTimes: 2 }]);
   assert.match(html, /class="od__edited"/);
-  assert.match(html, /Diubah oleh <b>Kemas<\/b>/);
+  assert.match(html, /Edited by <b>Kemas<\/b>/);
   assert.match(html, /2&times;/, 'berapa kali diubah ikut disebut');
   // An untouched order carries no such line at all; the stylesheet names the class on
   // every page, so only the markup after it counts.
@@ -237,10 +237,10 @@ test('a typed-in sale that ships enters as work, one that does not enters as don
   for (const source of ['CS', 'DW', 'WS', 'LB']) assert.equal(of(source).stage, 'completed', source);
 
   const whatsapp = of('DP');
-  assert.deepEqual(nextAction(whatsapp, {}), { action: 'arrange_local', label: 'Atur pengiriman', needs: [] });
+  assert.deepEqual(nextAction(whatsapp, {}), { action: 'arrange_local', label: 'Arrange shipping', needs: [] });
   assert.ok(PICKABLE_STAGES.has(whatsapp.stage), 'ikut dipetik');
-  assert.deepEqual(labelReadiness(whatsapp, {}, {}), { state: 'arrange', note: 'atur pengiriman dulu' });
-  assert.deepEqual(labelReadiness(whatsapp, {}, { [whatsapp.id]: { at: 1 } }), { state: 'needsPrint', note: 'siap dicetak' });
+  assert.deepEqual(labelReadiness(whatsapp, {}, {}), { state: 'arrange', note: 'arrange shipping first' });
+  assert.deepEqual(labelReadiness(whatsapp, {}, { [whatsapp.id]: { at: 1 } }), { state: 'needsPrint', note: 'ready to print' });
 
   // A walk-in is never offered a courier and never asks for a label.
   assert.equal(nextAction(of('DW'), {}), null);

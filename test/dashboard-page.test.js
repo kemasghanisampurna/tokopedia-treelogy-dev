@@ -128,7 +128,7 @@ test('the print report names every failure and embeds the PDF it did produce', a
 
   assert.ok(html.includes('585971176970224650'), 'a failed order is missing from the report');
   assert.ok(html.includes('atur pengiriman dulu'), 'the reason is missing');
-  assert.ok(html.includes('2</span> dari <span class="count">10'), 'the counts are not shown');
+  assert.ok(html.includes('2</span> of <span class="count">10'), 'the counts are not shown');
   for (const body of [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])) {
     assert.doesNotThrow(() => new Function(body));
   }
@@ -202,7 +202,7 @@ test('the product list groups by the master catalogue and links each row', async
 
 test('a bundle detail shows its components and what they can build', () => {
   const html = renderProducts({ catalog, ledger, selected: 'MRS-002', ...common });
-  assert.ok(html.includes('Isi bundle'), 'the recipe section is missing');
+  assert.ok(html.includes('Bundle contents'), 'the recipe section is missing');
   assert.ok(html.includes('MRS-001'), 'a component is missing');
   assert.ok(html.includes('OMP-45-001'), 'a component is missing');
   assert.ok(html.includes('class="cts"') && html.includes('Shopee'), 'per-channel tiles missing');
@@ -212,7 +212,7 @@ test('a product with no listing offers no price control', () => {
   // Setting a price on a SKU that is not listed anywhere can only fail.
   const html = renderProducts({ catalog, ledger, selected: 'Bamboo-Whisk', ...common });
   assert.ok(!html.includes('name="action" value="price"'), 'price form must be hidden');
-  assert.ok(html.includes('Belum tayang'), 'the reason should be stated');
+  assert.ok(html.includes('Not live'), 'the reason should be stated');
 });
 
 test('a channel that failed to load is never reported as "not listed there"', () => {
@@ -259,7 +259,7 @@ test('a product page is one editor with one save, and it remembers what it was f
   assert.equal((html.match(/value="product_save"/g) ?? []).length, 1, 'tepat satu form simpan');
   assert.match(html, /name="before" value="[^"]*qty/, 'nilai awal ikut terkirim');
   assert.match(html, /data-pe[\s>]/);
-  assert.ok(html.includes('Simpan &amp; sinkronkan'));
+  assert.ok(html.includes('Save &amp; sync'));
   assert.ok(!html.includes('onsubmit='), 'inline handlers cannot show the live value');
 });
 
@@ -276,7 +276,7 @@ test('the products view confirms both the ledger edit and the marketplace write'
   // itself. What is left to confirm on this page is the master edit.
 
   const detail = renderProducts({ catalog, ledger, plan: withPlan, selected: 'MRS-002', ...common });
-  assert.match(detail, /data-confirm="Simpan perubahan MRS-002/, 'the one save asks first');
+  assert.match(detail, /data-confirm="Save changes to MRS-002/, 'the one save asks first');
 });
 
 test('no sync bar waits for approval: the stock follower writes on its own', () => {
@@ -320,7 +320,7 @@ test('pushing to the marketplaces stays a separate, deliberate form', () => {
   // must never share a submit.
   const html = renderStock({ catalog, ledger, plan: { ...plan, changes: [{ sku: 'A', channel: 'tiktok', from: 1, to: 2, ref: {} }] }, ...common });
   assert.ok(html.includes('id="applyform"'), 'the apply action needs its own form');
-  assert.match(html, /data-confirm="Tulis 1 perubahan stok ke marketplace\?"/);
+  assert.match(html, /data-confirm="Write 1 stock changes to the marketplace\?"/);
 });
 
 test('the reload button appears only when there is something to retry', () => {
@@ -348,7 +348,7 @@ test('stale data is labelled, never passed off as current', () => {
     catalog: { ...catalog, stale: true, savedAt: '2026-09-09T02:00:00.000Z' },
     ledger, ...common,
   });
-  assert.ok(html.includes('data terakhir yang berhasil'), 'the page must say the data is old');
+  assert.ok(html.includes('last data that loaded successfully'), 'the page must say the data is old');
   assert.ok(html.includes('WIB'), 'and when it was taken');
 });
 
@@ -376,7 +376,7 @@ test('an instant courier is asked when the driver should come, before anything i
   });
 
   assert.match(html, /<dialog class="pu" id="pickup" open/, 'the question is asked on the page, not skipped');
-  assert.ok(html.includes('Kapan kurir menjemput?'));
+  assert.ok(html.includes('When does the courier pick up?'));
   // Every order gets its own slot field, because Shopee mints the ids per order.
   assert.match(html, /name="slot:260922NAX1M1M0"/);
   assert.match(html, /name="slot:260922N5PPP8MF"/);
@@ -386,8 +386,8 @@ test('an instant courier is asked when the driver should come, before anything i
   for (const value of ['shopee:260922NKRP97CW', 'shopify:#10971']) {
     assert.ok(html.includes(`<input type="hidden" name="order" value="${value.replace('#', '#')}">`), `${value} tidak ikut terbawa`);
   }
-  assert.match(html, /Atur pengiriman 4 pesanan<\/button>/);
-  assert.ok(html.includes('2 pesanan lain tinggal diantar ke agen'), 'it says what else rides along');
+  assert.match(html, /Arrange shipping for 4 orders<\/button>/);
+  assert.ok(html.includes('2 other orders only need to be dropped at an agent'), 'it says what else rides along');
   assert.ok(html.includes('Jalan Bumbak'), 'and where the driver is coming to');
   // One control for the usual case: the same window for every parcel.
   assert.match(html, /id="pu-all"/);
@@ -406,7 +406,7 @@ test('a worklist carries no date filter, and says what it does cover', () => {
   ]) {
     assert.ok(!html.includes('class="daterange"'), `${name} masih menyaring per tanggal`);
     assert.ok(!html.includes('class="wins"'), `${name} masih menawarkan rentang cepat`);
-    assert.match(html, /class="sub">[^<]*semua yang/, `${name} tidak menyebut cakupannya`);
+    assert.match(html, /class="sub">[^<]*everything/, `${name} tidak menyebut cakupannya`);
   }
 
   // The order list is the one page a date range belongs on.
@@ -510,7 +510,7 @@ test('both marketplace paths commit through one button', () => {
     'the worklist should commit through exactly one button');
   assert.match(html, /name="action" value="mass_arrange"/);
   assert.equal((html.match(/class="wo__pick"/g) ?? []).length, 2, 'every order needs a checkbox');
-  assert.ok(html.includes('Pilih semua') && html.includes('Kosongkan'));
+  assert.ok(html.includes('Select all') && html.includes('Clear all'));
 });
 
 test('Shopify stands in the same queue, under the same button', () => {
@@ -527,7 +527,7 @@ test('Shopify stands in the same queue, under the same button', () => {
   assert.ok(!html.includes('wl__n'), 'tidak ada lagi judul per kanal');
   assert.match(html, />Shopify</, 'kanalnya tetap disebut di barisnya');
   assert.match(html, /name="order" value="shopify:SHOPIFY1"/, 'ikut satu seleksi dengan yang lain');
-  assert.match(html, /Atur pengiriman <span id="n">2<\/span> pesanan/, 'satu tombol untuk dua kanal');
+  assert.match(html, /Arrange shipping for <span id="n">2<\/span> orders/, 'satu tombol untuk dua kanal');
   assert.ok(!html.includes('Cetak'), 'label dicetak di menu Label, bukan di sini');
 
   // Once it has been arranged, our own record is what takes it out of the queue.
@@ -536,7 +536,7 @@ test('Shopify stands in the same queue, under the same button', () => {
     arranged: { SHOPIFY1: { at: 1 } }, ...common, csrf: 'tok',
   });
   assert.ok(!done.includes('SHOPIFY1'));
-  assert.match(done, /Semua pesanan sudah diatur/);
+  assert.match(done, /All orders have their shipping arranged/);
 });
 
 test('a row held because it came from the seed offers a way to vouch for it', async () => {
@@ -548,7 +548,7 @@ test('a row held because it came from the seed offers a way to vouch for it', as
   };
   const html = renderStock({ catalog, ledger, plan: held, ...common });
   assert.match(html, /name="vouch:MRS-002"/, 'a held row needs a vouch control');
-  assert.match(html, /konfirmasi 74/, 'dan menyebut angka yang sedang dikonfirmasi');
+  assert.match(html, /confirm 74/, 'dan menyebut angka yang sedang dikonfirmasi');
 });
 
 test('a row that is not held shows no vouch control', () => {
@@ -601,8 +601,8 @@ test('each stock card shows which channels it syncs to, and which it does not', 
 
   assert.equal((html.match(/<span class="cm[^"]*"/g) ?? []).length, 3, 'all three channels need a mark');
   assert.equal((html.match(/<span class="cm[^"]*cm--ro/g) ?? []).length, 1, 'exactly one channel is read-only');
-  assert.match(html, /title="Shopify - hanya dibaca[^"]*"/, 'and it must say so');
-  assert.match(html, /title="Shopee - ikut disinkronkan"/);
+  assert.match(html, /title="Shopify - read-only[^"]*"/, 'and it must say so');
+  assert.match(html, /title="Shopee - synced"/);
   assert.equal((html.match(/class="cm__i[^"]*"/g) ?? []).length, 3, 'each mark needs its glyph');
   // Outline styling means two different things - a neutral glyph and a read-only channel -
   // so read-only carries a lock rather than relying on line weight alone.
@@ -658,7 +658,7 @@ test('the combined Tokopedia/TikTok column uses no invented brand logo', async (
 
   assert.match(html, /class="cm__i cm__i--o"/, 'the combined column should use the neutral glyph');
   assert.ok(html.includes('Tokped + TikTok'), 'and say it covers both storefronts');
-  assert.match(html, /title="Tokopedia \+ TikTok Shop - ikut disinkronkan"/);
+  assert.match(html, /title="Tokopedia \+ TikTok Shop - synced"/);
 });
 
 test('the shipment queue names the courier before anything is committed', () => {
@@ -679,7 +679,7 @@ test('the shipment queue names the courier before anything is committed', () => 
 
   assert.equal((html.match(/class="wtab__car"/g) ?? []).length, 3, 'setiap baris menyebut kurirnya');
   assert.match(html, /data-carrier="JNE Reguler"[^>]*>JNE Reguler <b>2<\/b>/, 'couriers should be counted');
-  assert.match(html, /data-carrier=""[^>]*>Semua kurir <b>3<\/b>/);
+  assert.match(html, /data-carrier=""[^>]*>All couriers <b>3<\/b>/);
 });
 
 test('an order with no courier yet says so rather than showing a blank', () => {
@@ -690,8 +690,8 @@ test('an order with no courier yet says so rather than showing a blank', () => {
     }],
     ...common, csrf: 'tok',
   });
-  assert.ok(html.includes('belum ditentukan'), 'kurir kosong harus dinyatakan, bukan dibiarkan kosong');
-  assert.match(html, /data-carrier="Belum ditentukan"/);
+  assert.ok(html.includes('not set yet'), 'kurir kosong harus dinyatakan, bukan dibiarkan kosong');
+  assert.match(html, /data-carrier="Not set yet"/);
 });
 
 test('the Jurnal view separates what is booked from what is only queued', () => {
@@ -702,9 +702,9 @@ test('the Jurnal view separates what is booked from what is only queued', () => 
 
   const html = renderJurnal({ overview, live: false, depositTo: null, configured: true, ...common });
   assert.match(html, /Antre/);
-  assert.match(html, /Dilewati/);
+  assert.match(html, /Skipped/);
   // Nothing may be posted while the brake is on, so no submit button is offered either.
-  assert.match(html, /belum aktif/);
+  assert.match(html, /not active yet/);
   assert.ok(!/name="action" value="mekari_sync"/.test(html), 'rem menyala tapi tombol kirim tetap muncul');
 });
 
@@ -715,7 +715,7 @@ test('an order already in the ledger reads as booked, not as queued again', () =
   });
   assert.equal(overview.synced, 1);
   assert.equal(overview.queued, 0);
-  assert.match(renderJurnal({ overview, live: true, depositTo: 'Cash', configured: true, ...common }), /faktur 77/);
+  assert.match(renderJurnal({ overview, live: true, depositTo: 'Cash', configured: true, ...common }), /invoice 77/);
 });
 
 test('the send button appears only when live posting is on and something is queued', () => {
@@ -766,8 +766,8 @@ test('the submit button starts disabled, because an empty form is not a sale', (
 });
 
 test('the form says plainly when it cannot actually post yet', () => {
-  assert.match(manualPage({ live: false }), /Sinkronisasi belum aktif/);
-  assert.ok(!/Sinkronisasi belum aktif/.test(manualPage({ live: true }).split('<script>')[0]));
+  assert.match(manualPage({ live: false }), /Sync is not active yet/);
+  assert.ok(!/Sync is not active yet/.test(manualPage({ live: true }).split('<script>')[0]));
 });
 
 test('every number field in the manual form is wheel-guarded', () => {
@@ -833,8 +833,8 @@ test('an unsynced price list leaves the whole catalogue offered, and says why', 
   const markup = manualPage({ prices: {} }).split('<script>')[0];
   assert.match(markup, /value="OMP-45-001"/);
   assert.match(markup, /value="Travel-Pouch"/);
-  assert.match(markup, /Harga Shopify belum tersinkron/);
-  assert.ok(!/Harga Shopify belum tersinkron/.test(manualPage({ prices: SHOPIFY_PRICES }).split('<script>')[0]));
+  assert.match(markup, /Shopify prices are not synced yet/);
+  assert.ok(!/Shopify prices are not synced yet/.test(manualPage({ prices: SHOPIFY_PRICES }).split('<script>')[0]));
 });
 
 test('changing the product replaces the price rather than keeping the last one', () => {
@@ -894,9 +894,9 @@ test('the forecast view leads with urgency and carries the accuracy of every num
   assert.match(html, /313/, 'jumlah yang harus dipesan');
   assert.match(html, /2026-09-17/, 'tanggal perkiraan habis');
   // A model that did not beat naive must say so rather than look authoritative.
-  assert.match(html, /tak lebih baik dari pola minggu lalu/);
+  assert.match(html, /no better than last week/);
   // A SKU without enough history gets no number at all.
-  assert.match(html, /Belum cukup riwayat \(12 hari/);
+  assert.match(html, /Not enough history \(12 days/);
   assert.ok(!/Bamboo Whisk[\s\S]{0,200}MASE/.test(html));
 });
 
@@ -910,7 +910,7 @@ test('a sparkline is drawn inline, and a series too short to plot says so', () =
 
 test('with no forecast yet the page says so, rather than breaking', () => {
   const html = renderForecast({ forecast: null, ...common });
-  assert.match(html, /Belum ada prakiraan/);
+  assert.match(html, /No forecast yet/);
 });
 
 test('the manual form asks who the parcel goes to, and fills a price when one is known', () => {
@@ -922,11 +922,11 @@ test('the manual form asks who the parcel goes to, and fills a price when one is
   // One customer, typed once: the name on the parcel is the contact the invoice bills,
   // so the second "Pelanggan" box that used to sit under Detail is gone.
   assert.ok(!html.includes('name="customer"'), 'kolom pelanggan ganda masih ada');
-  assert.match(html, /<label for="buyer">Nama pelanggan<\/label>/);
+  assert.match(html, /<label for="buyer">Customer name<\/label>/);
   assert.match(html, /<input id="buyer" name="buyer" list="mxcontacts"/, 'kontak Jurnal yang sudah ada tetap bisa dipilih');
-  assert.match(html, /<label for="buyerPhone">Nomor telepon<\/label>/);
+  assert.match(html, /<label for="buyerPhone">Phone number<\/label>/);
   assert.match(html, /<input id="buyerEmail" name="buyerEmail" type="email"/);
-  assert.match(html, /<label for="shipTo">Alamat<\/label>/);
+  assert.match(html, /<label for="shipTo">Address<\/label>/);
   assert.match(html, /<textarea id="shipTo" name="shipTo"/);
 
   // A fixed courier list, so one courier is one name in the books.
@@ -979,7 +979,7 @@ test('the process page can select everything that still makes today van', async 
   const html = renderProcess({
     orders: [at(-3600), at(-60), at(60)], ...common, csrf: 'tok', generatedAt: now,
   });
-  assert.match(html, /data-early>Masuk sebelum 15\.00 WITA <b>2<\/b>/, 'dua dari tiga masih terkejar');
+  assert.match(html, /data-early>In before 15\.00 WITA <b>2<\/b>/, 'dua dari tiga masih terkejar');
   assert.equal((html.match(/data-early="1"/g) ?? []).length, 2);
   assert.equal((html.match(/data-early="0"/g) ?? []).length, 1);
 
@@ -1023,7 +1023,7 @@ test('a typed-in sale sits in the order list, opens, and offers its invoice', ()
   const html = renderDashboard({ orders, summary: summarize(orders), ...common });
   assert.match(html, /<span class="tag" style="--accent:#C2531C">Consignment<\/span>/, 'the row names the source the sale was typed in for');
   assert.ok(!/<span class="tag"[^>]*>Manual</.test(html), 'never just "Manual"');
-  assert.match(html, /aria-label="Rincian pesanan CS-260921-0000125"/, 'the row opens like any other');
+  assert.match(html, /aria-label="Order details CS-260921-0000125"/, 'the row opens like any other');
   assert.match(html, /href="\/api\/invoice\?channel=manual&amp;id=CS-260921-0000125"/, 'the popup offers the invoice');
   assert.match(html, /class="chip [^"]*" href="\?channel=manual" style="--chip:#C2531C"[^>]*>Manual</, 'a chip filters down to typed-in sales');
   assert.ok(!/<article class="ch" style="--accent:#C2531C">/.test(html), 'no channel card: nothing is pulled or shipped for it');
@@ -1041,11 +1041,11 @@ test('the reviews page offers a fresh pull and the Klaviyo file', async () => {
   const stats = { written: { count: 0, low: 0, average: null }, last30Days: { count: 0, low: 0, average: null }, unreplied: 0, byRating: {}, bySku: {}, byChannel: {} };
   const html = renderReviews({ doc, stats, reviews: [], baseQuery: 'view=reviews&channel=shopee', ...common });
   assert.match(html, /name="action" value="reviews_sync"/, 'no button to pull new reviews');
-  assert.match(html, /data-confirm-text="Ambil ulasan baru/, 'a pull that reads two marketplaces asks first');
+  assert.match(html, /data-confirm-text="Fetch new reviews/, 'a pull that reads two marketplaces asks first');
   assert.match(html, /href="\?view=reviews&amp;channel=shopee&amp;export=klaviyo" download/, 'the file follows the filters');
   assert.match(html, /href="\?view=reviews&amp;channel=shopee&amp;export=klaviyo&amp;only=new" download/, 'and so does the new-only file');
-  assert.match(html, /Unduh baru untuk Klaviyo/);
-  assert.match(html, /Unduh semua/);
+  assert.match(html, /Download new for Klaviyo/);
+  assert.match(html, /Download all/);
   // A viewer gets neither the form nor the file: no csrf, no form.
   const viewer = renderReviews({ doc, stats, reviews: [], ...common, csrf: '' });
   assert.ok(!viewer.includes('reviews_sync'));
@@ -1166,7 +1166,7 @@ test('the queue is one table, newest parcel first', () => {
   assert.ok(order[0] < order[1] && order[1] < order[2], 'terbaru di atas');
   // One table, and the header names every column the bench reads.
   assert.equal((html.match(/<table class="wtab">/g) ?? []).length, 1);
-  for (const column of ['Kanal', 'Pesanan', 'Pembeli', 'Waktu', 'Total', 'Kurir', 'Batas kirim']) {
+  for (const column of ['Channel', 'Order', 'Buyer', 'Time', 'Total', 'Courier', 'Ship by']) {
     assert.ok(html.includes(`>${column}<`), `kolom ${column} tidak ada`);
   }
 });
@@ -1186,7 +1186,7 @@ test('Shopify is never offered for editing, adding or removing: the team does th
   const page = renderProducts({ catalog: both, ledger, ...common, selected: 'OMP-45-001', shopifyAdmin: 'https://shop.myshopify.com/admin/products/' });
   assert.ok(!/name="channel" value="shopify"/.test(page), 'tidak ada pilihan kirim ke Shopify');
   assert.ok(!/value="shopify"><input type="hidden" name="active"/.test(page), 'tidak ada tombol nonaktifkan Shopify');
-  assert.match(page, /href="https:\/\/shop\.myshopify\.com\/admin\/products\/42"[^>]*>[\s\S]*?Kelola di Shopify/, 'tautan ke Shopify');
+  assert.match(page, /href="https:\/\/shop\.myshopify\.com\/admin\/products\/42"[^>]*>[\s\S]*?Manage in Shopify/, 'tautan ke Shopify');
 
   const add = renderProducts({ catalog: both, ledger, ...common, creating: true });
   assert.ok(!/name="channel" value="shopify"/.test(add), 'form tambah tanpa Shopify');

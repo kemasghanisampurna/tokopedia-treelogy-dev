@@ -94,7 +94,7 @@ function notes(move) {
   if (move.kind === 'count') return `${said} - stok jadi ${move.after}`;
   // An order's own note only says something the Reference does not when the order came
   // back to the picklist or was edited after it left the shelf.
-  if (move.kind === 'order' && move.note && !/^Picklist (?!ulang)/.test(move.note)) return `${said} - ${move.note}`;
+  if (move.kind === 'order' && move.note && !/^Picklist (?!ulang|again)/.test(move.note)) return `${said} - ${move.note}`;
   if (move.kind === 'return' && move.note) return move.note;
   return said;
 }

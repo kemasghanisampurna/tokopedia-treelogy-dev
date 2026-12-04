@@ -70,7 +70,7 @@ export const SALE_DAYS = 400;
 
 /** What each movement kind is called on the page. */
 export const CONSIGN_KINDS = {
-  send: 'Kirim', sale: 'Terjual', back: 'Tarik ke gudang', count: 'Opname', unsale: 'Batal jual',
+  send: 'Sent', sale: 'Sold', back: 'Pulled back to warehouse', count: 'Stock count', unsale: 'Sale undone',
 };
 
 export const slugOf = (name) => String(name ?? '').toLowerCase()
@@ -162,7 +162,7 @@ function useToken(doc, token, at) {
 
 const shopOf = (consign, id) => {
   const store = consign.stores[String(id ?? '')];
-  if (!store) throw new Error('pilih toko consignment');
+  if (!store) throw new Error('select a consignment shop');
   return store;
 };
 
@@ -179,20 +179,20 @@ export function sendToStore(doc, { store: id, lines, note = '', by = '', token =
   if (token && doc.tokens?.[token]) return { doc, records: [], duplicate: true };
   const consign = openConsign(doc, { now });
   const store = shopOf(consign, id);
-  if (!Array.isArray(lines) || !lines.length) throw new Error('pilih minimal satu barang');
-  if (lines.length > RECEIPT_LIMITS.lines) throw new Error(`paling banyak ${RECEIPT_LIMITS.lines} barang sekali kirim`);
+  if (!Array.isArray(lines) || !lines.length) throw new Error('select at least one item');
+  if (lines.length > RECEIPT_LIMITS.lines) throw new Error(`at most ${RECEIPT_LIMITS.lines} items per shipment`);
   const total = {};
   for (const line of lines) {
     const code = String(line?.code ?? '').trim();
     const qty = Number(line?.qty);
-    if (!doc.items?.[code]) throw new Error(`barang ${code || '(kosong)'} tidak ada di gudang`);
-    if (!Number.isInteger(qty) || qty < 1 || qty > RECEIPT_LIMITS.qty) throw new Error(`jumlah ${code} harus bilangan bulat 1-${RECEIPT_LIMITS.qty}`);
+    if (!doc.items?.[code]) throw new Error(`item ${code || '(blank)'} is not in the warehouse`);
+    if (!Number.isInteger(qty) || qty < 1 || qty > RECEIPT_LIMITS.qty) throw new Error(`quantity of ${code} must be a whole number from 1 to ${RECEIPT_LIMITS.qty}`);
     total[code] = (total[code] ?? 0) + qty;
   }
   // Goods that are not on the rack cannot be put in a car. A shortfall is said, not recorded.
   for (const [code, qty] of Object.entries(total)) {
     const have = doc.items[code].qty;
-    if (have < qty) throw new Error(`${doc.items[code].name}: di rak tinggal ${have}, tidak cukup untuk mengirim ${qty}`);
+    if (have < qty) throw new Error(`${doc.items[code].name}: only ${have} left on the shelf, not enough to send ${qty}`);
   }
   const at = Math.floor(now / 1000);
   const next = { ...fresh(doc), tokens: useToken(doc, token, at), consign };
@@ -200,7 +200,7 @@ export function sendToStore(doc, { store: id, lines, note = '', by = '', token =
   const text = String(note).slice(0, 200);
   const records = [];
   for (const [code, qty] of Object.entries(total)) {
-    shelfMove(next, { id: `cs-send-${id}-${code}-${at}-${suffix}`, at, code, kind: 'consign', delta: -qty, ref: `consign|${id}`, note: `Kirim ke consignment ${store.name}${text ? ` - ${text}` : ''}`, by });
+    shelfMove(next, { id: `cs-send-${id}-${code}-${at}-${suffix}`, at, code, kind: 'consign', delta: -qty, ref: `consign|${id}`, note: `Sent to consignment ${store.name}${text ? ` - ${text}` : ''}`, by });
     records.push(post(consign, { id: `send-${id}-${code}-${at}-${suffix}`, at, store: id, code, kind: 'send', delta: qty, note: text, by }));
   }
   trim(consign);
@@ -216,11 +216,11 @@ export function storeMove(doc, { store: id, code, kind, qty, note = '', by = '',
   if (token && doc.tokens?.[token]) return { doc, record: null, duplicate: true };
   const consign = openConsign(doc, { now });
   const store = shopOf(consign, id);
-  if (!doc.items?.[code]) throw new Error(`barang ${code || '(kosong)'} tidak ada di gudang`);
-  if (!['back', 'count'].includes(kind)) throw new Error('jenis gerakan tidak dikenal');
-  if (!Number.isInteger(qty) || qty < 0 || qty > RECEIPT_LIMITS.qty || (kind === 'back' && qty === 0)) throw new Error('jumlah harus bilangan bulat positif');
+  if (!doc.items?.[code]) throw new Error(`item ${code || '(blank)'} is not in the warehouse`);
+  if (!['back', 'count'].includes(kind)) throw new Error('unknown movement type');
+  if (!Number.isInteger(qty) || qty < 0 || qty > RECEIPT_LIMITS.qty || (kind === 'back' && qty === 0)) throw new Error('quantity must be a positive whole number');
   const have = consign.stock[id]?.[code] ?? 0;
-  if (kind === 'back' && qty > have) throw new Error(`${store.name} hanya memegang ${Math.max(0, have)} ${doc.items[code].name}`);
+  if (kind === 'back' && qty > have) throw new Error(`${store.name} only holds ${Math.max(0, have)} ${doc.items[code].name}`);
   const at = Math.floor(now / 1000);
   const tokens = useToken(doc, token, at);
   const delta = kind === 'back' ? -qty : qty - have;
@@ -229,7 +229,7 @@ export function storeMove(doc, { store: id, code, kind, qty, note = '', by = '',
   const suffix = token || Math.random().toString(36).slice(2, 9);
   const text = String(note).slice(0, 200);
   if (kind === 'back') {
-    shelfMove(next, { id: `cs-back-${id}-${code}-${at}-${suffix}`, at, code, kind: 'consign_back', delta: qty, ref: `consign|${id}`, note: `Ditarik dari consignment ${store.name}${text ? ` - ${text}` : ''}`, by });
+    shelfMove(next, { id: `cs-back-${id}-${code}-${at}-${suffix}`, at, code, kind: 'consign_back', delta: qty, ref: `consign|${id}`, note: `Pulled back from consignment ${store.name}${text ? ` - ${text}` : ''}`, by });
   }
   const record = post(consign, { id: `${kind}-${id}-${code}-${at}-${suffix}`, at, store: id, code, kind, delta, note: text, by });
   trim(consign);
@@ -283,9 +283,9 @@ export function applyConsignSales(doc, orders, { now = Date.now(), by = '' } = {
           const d = (items[code] ?? 0) - (seen.items?.[code] ?? 0);
           if (d) diff[code] = d;
         }
-        take(store, diff, -1, 'sale', `${order.id} diubah`);
+        take(store, diff, -1, 'sale', `${order.id} changed`);
       } else {
-        take(seen.store, seen.items ?? {}, 1, 'unsale', `${order.id} dipindah ke ${consign.stores[store].name}`);
+        take(seen.store, seen.items ?? {}, 1, 'unsale', `${order.id} moved to ${consign.stores[store].name}`);
         take(store, items, -1, 'sale', order.id);
       }
     } else {
@@ -311,7 +311,7 @@ export function unsell(doc, key, { now = Date.now(), by = '' } = {}) {
   const moved = [];
   for (const [code, qty] of Object.entries(seen.items ?? {})) {
     if (!qty) continue;
-    moved.push(post(consign, { id: `${key}|${(seen.rev ?? 1) + 1}|${seen.store}|${code}|unsale`, at, store: seen.store, code, kind: 'unsale', delta: qty, ref: key, note: `${key.split('|')[1]} dihapus`, ...(by ? { by } : {}) }));
+    moved.push(post(consign, { id: `${key}|${(seen.rev ?? 1) + 1}|${seen.store}|${code}|unsale`, at, store: seen.store, code, kind: 'unsale', delta: qty, ref: key, note: `${key.split('|')[1]} deleted`, ...(by ? { by } : {}) }));
   }
   delete consign.sales[key];
   trim(consign);
@@ -330,27 +330,27 @@ export function saveStore(doc, { id = '', name = '', phone = '', address = '', r
   if (remove) {
     const store = shopOf(consign, id);
     const held = Object.values(consign.stock[id] ?? {}).some((q) => q !== 0);
-    if (held) throw new Error(`${store.name} masih memegang barang - tarik ke gudang atau opname ke 0 dulu`);
+    if (held) throw new Error(`${store.name} still holds goods - pull them back to the warehouse or count down to 0 first`);
     delete consign.stores[id];
     delete consign.stock[id];
     return { doc: { ...doc, consign }, store: null, created: false };
   }
   const clean = String(name ?? '').replace(/\s+/g, ' ').trim();
-  if (!clean) throw new Error('nama toko wajib diisi');
-  if (clean.length > STORE_LIMITS.name) throw new Error('nama toko terlalu panjang');
+  if (!clean) throw new Error('shop name is required');
+  if (clean.length > STORE_LIMITS.name) throw new Error('shop name is too long');
   const where = String(address ?? '').replace(/\s+/g, ' ').trim();
-  if (where.length > STORE_LIMITS.address) throw new Error('alamat terlalu panjang');
+  if (where.length > STORE_LIMITS.address) throw new Error('address is too long');
   const typed = String(phone ?? '').trim();
   const intl = phoneForWa(typed);
-  if (intl === null) throw new Error(`nomor telepon "${typed}" tidak valid - contoh: 0812-3456-7890`);
+  if (intl === null) throw new Error(`phone number "${typed}" is not valid - example: 0812-3456-7890`);
   const taken = Object.values(consign.stores).find((s) => s.id !== id && s.name.toLowerCase() === clean.toLowerCase());
-  if (taken) throw new Error(`toko "${clean}" sudah ada`);
+  if (taken) throw new Error(`shop "${clean}" already exists`);
   let created = false;
   let storeId = id;
   if (storeId) {
     shopOf(consign, storeId);
   } else {
-    if (Object.keys(consign.stores).length >= STORE_LIMITS.stores) throw new Error(`paling banyak ${STORE_LIMITS.stores} toko`);
+    if (Object.keys(consign.stores).length >= STORE_LIMITS.stores) throw new Error(`at most ${STORE_LIMITS.stores} shops`);
     storeId = slugOf(clean);
     while (consign.stores[storeId]) storeId = `${storeId}-2`;
     created = true;

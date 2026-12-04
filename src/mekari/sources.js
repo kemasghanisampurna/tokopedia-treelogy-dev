@@ -77,7 +77,7 @@ export const SOURCES = {
    * mistake, debited to Waste Goods Expense and credited out of Inventory. The tag is what
    * makes that readable back as "what did wrong parcels cost us this month".
    */
-  RS: { label: 'Kirim ulang', tag: 'Kirim ulang', receivable: '15.00.02', termDays: 7, autoPaid: false, pooling: null },
+  RS: { label: 'Resend', tag: 'Kirim ulang', receivable: '15.00.02', termDays: 7, autoPaid: false, pooling: null },
 };
 
 /**

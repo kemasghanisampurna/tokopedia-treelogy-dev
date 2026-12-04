@@ -29,9 +29,9 @@ const kg = (grams) => (Number(grams) / 1000).toFixed(3).replace(/\.?0+$/, '');
 async function tiktokTemplate(productId) {
   const { data } = await callApi({ config: loadConfig(), path: `/product/202309/products/${productId}` });
   const leaf = (data.category_chains ?? []).find((c) => c.is_leaf) ?? (data.category_chains ?? []).at(-1);
-  if (!leaf?.id) throw new Error('kategori listing contoh tidak terbaca');
+  if (!leaf?.id) throw new Error('the sample listing category could not be read');
   const warehouse = data.skus?.[0]?.inventory?.[0]?.warehouse_id;
-  if (!warehouse) throw new Error('gudang listing contoh tidak terbaca');
+  if (!warehouse) throw new Error('the sample listing warehouse could not be read');
   return {
     category_id: leaf.id,
     brand_id: data.brand?.id,
@@ -117,14 +117,14 @@ async function shopeeTemplate(itemId) {
   const { config, auth } = await resolveShopeeSession();
   const r = await callShopApi(config, '/api/v2/product/get_item_base_info', auth, { item_id_list: String(itemId), need_tax_info: false, need_complaint_policy: false });
   const item = r.response?.item_list?.[0];
-  if (!item?.category_id) throw new Error('listing contoh Shopee tidak terbaca');
+  if (!item?.category_id) throw new Error('the sample Shopee listing could not be read');
   const logistics = (item.logistic_info ?? []).filter((l) => l.enabled).map((l) => ({
     logistic_id: l.logistic_id, enabled: true,
     ...(l.is_free !== undefined ? { is_free: l.is_free } : {}),
     ...(l.size_id ? { size_id: l.size_id } : {}),
     ...(l.shipping_fee ? { shipping_fee: l.shipping_fee } : {}),
   }));
-  if (logistics.length === 0) throw new Error('listing contoh Shopee tidak punya jasa kirim aktif');
+  if (logistics.length === 0) throw new Error('the sample Shopee listing has no active shipping service');
   return {
     category_id: item.category_id,
     attribute_list: (item.attribute_list ?? []).map((a) => ({
@@ -186,10 +186,10 @@ export async function createShopee(input, images, { templateId, draft = false, c
     if (!categoryId || !/brand/i.test(error.message) || !body.brand?.brand_id) throw error;
     body.brand = NO_BRAND;
     r = await callShopApi(config, '/api/v2/product/add_item', auth, {}, body);
-    warnings.push(`brand Treelogy tidak tersedia di kategori ini - tayang sebagai No brand (${error.message})`);
+    warnings.push(`the Treelogy brand is not available in this category - listed as No brand (${error.message})`);
   }
   const id = r.response?.item_id;
-  if (!id) throw new Error('Shopee tidak mengembalikan item_id');
+  if (!id) throw new Error('Shopee returned no item_id');
   return { id, warnings: [...warnings, ...(r.warning ? [r.warning] : [])] };
 }
 
@@ -217,7 +217,7 @@ export async function createShopify(input, images, { draft = false } = {}) {
   const active = (loc.locations?.nodes ?? []).filter((l) => l.isActive);
   // One stocked location, the same rule the stock writer keeps: guessing between two
   // would put the opening stock on a shelf nobody chose.
-  if (active.length !== 1) throw new Error(`Shopify punya ${active.length} lokasi aktif - tidak menebak lokasi mana`);
+  if (active.length !== 1) throw new Error(`Shopify has ${active.length} active locations - not guessing which one`);
   const files = [];
   for (const file of images) files.push({ originalSource: await stageShopifyImage(file), contentType: 'IMAGE', alt: input.title });
   const d = await shopifyGraphql(PRODUCT_SET, {

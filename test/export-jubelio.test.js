@@ -124,6 +124,6 @@ test('the file is named the way Jubelio names it', () => {
 });
 
 test('it is offered in the dialog like every other shape', () => {
-  assert.equal(DATASETS.jubelio.label, 'Format Jubelio');
+  assert.equal(DATASETS.jubelio.label, 'Jubelio format');
   assert.match(DATASETS.jubelio.hint, /settlement/);
 });

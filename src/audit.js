@@ -22,22 +22,22 @@ const MAX_TEXT = 300;
 
 /** Menus as the activity page names them. Keys match the dashboard's `view` ids. */
 export const MENUS = {
-  orders: 'Pesanan', process: 'Proses', picklist: 'Picklist', labels: 'Label', stock: 'Stok',
-  products: 'Produk', jurnal: 'Jurnal', forecast: 'Prakiraan', reviews: 'Ulasan', agent: 'AI Agent',
-  users: 'Pengguna', auth: 'Masuk', activity: 'Aktivitas',
+  orders: 'Orders', process: 'Process', picklist: 'Picklist', labels: 'Labels', stock: 'Stock',
+  products: 'Products', jurnal: 'Journal', forecast: 'Forecast', reviews: 'Reviews', agent: 'AI Agent',
+  users: 'Users', auth: 'Sign-in', activity: 'Activity',
 };
 
 export const VERBS = {
-  add: { label: 'Tambah', tone: 'good' },
-  edit: { label: 'Ubah', tone: 'info' },
-  delete: { label: 'Hapus', tone: 'bad' },
-  sync: { label: 'Sinkron', tone: 'done' },
-  print: { label: 'Cetak', tone: 'info' },
-  send: { label: 'Kirim', tone: 'act' },
-  login: { label: 'Masuk', tone: 'good' },
-  logout: { label: 'Keluar', tone: 'muted' },
-  invite: { label: 'Undang', tone: 'act' },
-  activate: { label: 'Aktivasi', tone: 'good' },
+  add: { label: 'Add', tone: 'good' },
+  edit: { label: 'Edit', tone: 'info' },
+  delete: { label: 'Delete', tone: 'bad' },
+  sync: { label: 'Sync', tone: 'done' },
+  print: { label: 'Print', tone: 'info' },
+  send: { label: 'Send', tone: 'act' },
+  login: { label: 'Sign in', tone: 'good' },
+  logout: { label: 'Sign out', tone: 'muted' },
+  invite: { label: 'Invite', tone: 'act' },
+  activate: { label: 'Activate', tone: 'good' },
 };
 
 const dayKey = (epochSeconds) => `${AUDIT_PREFIX}${wibDate(epochSeconds)}.json`;
