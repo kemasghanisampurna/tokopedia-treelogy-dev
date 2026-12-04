@@ -3,7 +3,7 @@ import { WAREHOUSE_DOC, emptyWarehouse, openWarehouse, applyOrders, manualMove, 
 export { verifyWarehouse };
 import { invalidate } from './cache.js';
 import { printedLabels } from './shopify/label.js';
-import { sourceShips } from './mekari/prefix.js';
+import { sourceShips } from './sales/prefix.js';
 import { ordersInRange } from './db/orders.js';
 import { requestCatalogPublish } from './db/catalog.js';
 import { withGifts } from './order-gifts.js';

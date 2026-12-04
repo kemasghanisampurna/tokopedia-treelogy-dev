@@ -3,7 +3,7 @@ import { invoiceCatalogue, ours, forgetCatalogue } from './catalogue.js';
 import { ordersInRange } from '../db/orders.js';
 import { buildInvoice, customIdFor, jurnalDate } from './invoice.js';
 import { postingAccounts } from './accounts.js';
-import { termDaysFor } from './sources.js';
+import { termDaysFor } from '../sales/sources.js';
 import { POSTABLE_STAGES } from './sync.js';
 import { isReadOnly, ReadOnlyError } from '../stock-sync.js';
 import { wibDayStart } from '../range.js';

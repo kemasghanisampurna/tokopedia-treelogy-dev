@@ -216,7 +216,7 @@ test('an order that has been edited says so, and by whom', () => {
 /* ---------------------------------------------- the ones that leave in a parcel */
 
 test('a typed-in sale that ships enters as work, one that does not enters as done', async () => {
-  const { buildManualOrder } = await import('../src/mekari/manual.js');
+  const { buildManualOrder } = await import('../src/sales/manual.js');
   const { nextAction } = await import('../src/fulfillment.js');
   const { labelReadiness, PRINTABLE_STAGES } = await import('../src/labels.js');
   const { PICKABLE_STAGES } = await import('../src/picklist.js');

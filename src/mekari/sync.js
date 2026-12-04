@@ -8,8 +8,8 @@ import { ensureContact, rememberContacts, knownContactNames, stampReady, explain
 import { accountMap } from './accounts.js';
 import { amendManualInvoice } from './amend.js';
 import { invoiceSignature, invoiceDrift } from './drift.js';
-import { receivableFor } from './sources.js';
-import { isSellingSource } from './prefix.js';
+import { receivableFor } from '../sales/sources.js';
+import { isSellingSource } from '../sales/prefix.js';
 /**
  * The Jurnal account id this order's buyer should be created against.
  *

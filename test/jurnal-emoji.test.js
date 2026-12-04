@@ -75,7 +75,7 @@ test('a note that was nothing but an emoji leaves no empty separator behind', ()
 });
 
 test('our own copy of the note keeps the emoji, because the customer is not objecting', async () => {
-  const { buildManualOrder } = await import('../src/mekari/manual.js');
+  const { buildManualOrder } = await import('../src/sales/manual.js');
   const built = buildManualOrder({
     source: 'DW', code: 'DW-260924-00001JN', date: '2026-09-24', customer: 'Bu Sinta',
     note: 'Walk-in bonus 🎁', shipping: 0,

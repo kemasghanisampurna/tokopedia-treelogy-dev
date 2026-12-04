@@ -45,8 +45,8 @@ import { shelfShortages, shortRefusal, handedOutShortages } from '../src/shelf-g
 import { labelReadiness } from '../src/labels.js';
 import { ringExpressBacklog } from '../src/alerts-express.js';
 import { refreshOrders, refreshOneOrder, RESHIPS, diffOrder } from '../src/orders-refresh.js';
-import { discardManual } from '../src/mekari/discard.js';
-import { refundOrder, loadRefunds, withoutRefunds } from '../src/mekari/refund.js';
+import { discardManual } from '../src/sales/discard.js';
+import { refundOrder, loadRefunds, withoutRefunds } from '../src/sales/refund.js';
 import { markRearranged } from '../src/shopee/retry.js';
 import { amendManualInvoice } from '../src/mekari/amend.js';
 import { orderById, ordersByIds, ordersMatchingId, ID_SEARCH_MIN } from '../src/db/orders.js';
@@ -155,8 +155,8 @@ import { postingAccounts } from '../src/mekari/accounts.js';
  * it is not the bank.
  */
 const POOLED_LABEL = 'pooling account per channel';
-import { buildManualOrder, buildResend, formatManualCode, encodeSequence, manualOutcome } from '../src/mekari/manual.js';
-import { reserveManualSequence } from '../src/mekari/sequence.js';
+import { buildManualOrder, buildResend, formatManualCode, encodeSequence, manualOutcome } from '../src/sales/manual.js';
+import { reserveManualSequence } from '../src/sales/sequence.js';
 import { buildInvoice, verifyInvoice, customIdFor } from '../src/mekari/invoice.js';
 import { listContacts, ensureProductsFor } from '../src/mekari/setup.js';
 import { wibDate } from '../src/range.js';
@@ -170,7 +170,7 @@ import { isMekariConfigured } from '../src/mekari/client.js';
 import { withFallback } from '../src/snapshot.js';
 import { sendBody } from '../src/compress.js';
 import { speculationRulesHeader } from '../src/assets.js';
-import { SELLING_SOURCES } from '../src/mekari/prefix.js';
+import { SELLING_SOURCES } from '../src/sales/prefix.js';
 import {
   COOKIE_NAME, isConfigured, login, tokenMatches, parseCookies,
   issueSession, authenticate, sessionCookie, clearedCookie, safeRedirect, readFormBody,

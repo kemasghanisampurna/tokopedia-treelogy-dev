@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isOutage, postManual } from '../src/mekari/sync.js';
-import { manualOutcome, buildManualOrder } from '../src/mekari/manual.js';
+import { manualOutcome, buildManualOrder } from '../src/sales/manual.js';
 import { queueForRetry, loadRetryBook, recordOutcomes, forgetRetry, isDue } from '../src/mekari/retry.js';
 import { amendManualInvoice } from '../src/mekari/amend.js';
-import { discardManual } from '../src/mekari/discard.js';
+import { discardManual } from '../src/sales/discard.js';
 import { MekariError, QuotaExhaustedError, UncertainWriteError } from '../src/mekari/client.js';
 import { PRODUCTS } from '../src/master.js';
 

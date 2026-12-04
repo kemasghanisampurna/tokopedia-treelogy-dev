@@ -2,7 +2,7 @@ import { mekari } from './client.js';
 import { loadSyncLedger, saveSyncLedger, forgetSyncLedgerEntries } from './sync.js';
 import { buildInvoice, verifyInvoice, customIdFor, InvoiceError } from './invoice.js';
 import { ordersInRange } from '../db/orders.js';
-import { isAutoPaid, receivableFor } from './sources.js';
+import { isAutoPaid, receivableFor } from '../sales/sources.js';
 import { postingAccounts } from './accounts.js';
 import { alignReceivables } from './receivables.js';
 import { customerFor } from './invoice.js';

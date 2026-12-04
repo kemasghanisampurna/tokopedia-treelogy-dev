@@ -4,8 +4,8 @@ import {
   SOURCES, RECEIVABLE_NUMBERS, TAGS, SHIPPING_ACCOUNT_NUMBER,
   sourceOf, tagFor, receivableFor, termDaysFor, isAutoPaid, uncoveredPrefixes,
   POOLING_NUMBERS, poolingFor,
-} from '../src/mekari/sources.js';
-import { PREFIXES } from '../src/mekari/prefix.js';
+} from '../src/sales/sources.js';
+import { PREFIXES } from '../src/sales/prefix.js';
 
 /**
  * The booking policy, checked as a policy rather than as a list of known rows.

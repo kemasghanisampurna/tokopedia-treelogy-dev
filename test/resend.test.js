@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildResend } from '../src/mekari/manual.js';
-import { PREFIXES, sourceShips } from '../src/mekari/prefix.js';
-import { SOURCES } from '../src/mekari/sources.js';
+import { buildResend } from '../src/sales/manual.js';
+import { PREFIXES, sourceShips } from '../src/sales/prefix.js';
+import { SOURCES } from '../src/sales/sources.js';
 
 /**
  * A resend puts right a parcel we got wrong.

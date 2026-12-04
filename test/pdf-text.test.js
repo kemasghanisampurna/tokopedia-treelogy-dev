@@ -4,7 +4,7 @@ import { plainText, printable, printableDeep } from '../src/pdf-text.js';
 import { buildShopifyLabels, PICK_DOC } from '../src/shopify/label.js';
 import { buildFaktur } from '../src/faktur.js';
 import { buildLabelSheet } from '../src/labels.js';
-import { buildManualOrder } from '../src/mekari/manual.js';
+import { buildManualOrder } from '../src/sales/manual.js';
 import { phoneForCourier } from '../src/phone.js';
 import { deleteDoc, closeStore } from '../src/store/index.js';
 

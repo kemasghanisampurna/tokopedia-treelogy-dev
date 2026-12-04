@@ -1,6 +1,6 @@
-import { mekari } from './client.js';
-import { customIdFor } from './invoice.js';
-import { loadSyncLedger, saveSyncLedger, returnInvoice, undoneRecord } from './sync.js';
+import { mekari } from '../mekari/client.js';
+import { customIdFor } from '../mekari/invoice.js';
+import { loadSyncLedger, saveSyncLedger, returnInvoice, undoneRecord } from '../mekari/sync.js';
 import { orderById } from '../db/orders.js';
 import { readDoc, updateDoc } from '../store/index.js';
 import { isReadOnly, ReadOnlyError } from '../stock-sync.js';

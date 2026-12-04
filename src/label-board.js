@@ -1,5 +1,5 @@
 import { channelMeta } from './omni.js';
-import { PREFIXES } from './mekari/prefix.js';
+import { PREFIXES } from './sales/prefix.js';
 import { labelReadiness } from './labels.js';
 import { findProduct } from './master.js';
 import { goodsLinesOf } from './gift-lines.js';

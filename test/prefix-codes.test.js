@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PREFIXES, MANUAL_SOURCES, orderPrefix, orderCode, shopifyPrefix, isManualSource, customerNote } from '../src/mekari/prefix.js';
-import { SOURCES, sourceOf } from '../src/mekari/sources.js';
+import { PREFIXES, MANUAL_SOURCES, orderPrefix, orderCode, shopifyPrefix, isManualSource, customerNote } from '../src/sales/prefix.js';
+import { SOURCES, sourceOf } from '../src/sales/sources.js';
 import { customIdFor } from '../src/mekari/invoice.js';
 
 /**

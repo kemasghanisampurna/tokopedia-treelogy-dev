@@ -2,7 +2,7 @@ import { readDoc, writeDoc } from '../store/index.js';
 import { fetchProducts } from './shop.js';
 import { isShopifyConfigured } from './config.js';
 import { PRODUCTS } from '../master.js';
-import { shopifyPriceOf } from '../mekari/manual.js';
+import { shopifyPriceOf } from '../sales/manual.js';
 
 /** The doc keeps `{price, title}`; the alias lookup wants the bare numbers. */
 const flat = (rows) => Object.fromEntries(Object.entries(rows).map(([sku, row]) => [sku, row.price]));

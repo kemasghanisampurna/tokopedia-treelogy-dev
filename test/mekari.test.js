@@ -173,8 +173,8 @@ test('the read-only brake stops a live post before any request is built', async 
 
 /* ----------------------------------------------------------- order-code prefixes */
 
-const { orderCode, orderPrefix, shopifyPrefix, PREFIXES } = await import('../src/mekari/prefix.js');
-const { SOURCES, termDaysFor, isAutoPaid, tagFor, receivableFor, uncoveredPrefixes } = await import('../src/mekari/sources.js');
+const { orderCode, orderPrefix, shopifyPrefix, PREFIXES } = await import('../src/sales/prefix.js');
+const { SOURCES, termDaysFor, isAutoPaid, tagFor, receivableFor, uncoveredPrefixes } = await import('../src/sales/sources.js');
 
 test('each channel gets the prefix the business already uses for it', () => {
   assert.equal(orderCode({ channel: 'shopee', id: '260911QF5PA82R' }), 'SP-260911QF5PA82R');
@@ -300,7 +300,7 @@ test('due date is the transaction date plus the term, in WIB', () => {
 
 /* ------------------------------------------------------- transaksi manual */
 
-const { buildManualOrder, suggestCode, SOURCE_OPTIONS, SELLABLE, withAuthor, MANUAL_CARRIERS } = await import('../src/mekari/manual.js');
+const { buildManualOrder, suggestCode, SOURCE_OPTIONS, SELLABLE, withAuthor, MANUAL_CARRIERS } = await import('../src/sales/manual.js');
 
 test('the manual memo names who typed the sale in, so the Jurnal invoice carries its own provenance', () => {
   assert.equal(withAuthor('titip di toko A', 'Dewi'), 'titip di toko A - ditambahkan oleh Dewi');
@@ -438,7 +438,7 @@ test('a typed-in sale is dated by the bench clock, not the house clock', async (
   assert.equal(jurnalDate(order.createdAt, null), '2026-09-23');
   // The suggested code carries the same day, so the number on the invoice and the date
   // on it name one day rather than two.
-  const { formatManualCode } = await import('../src/mekari/manual.js');
+  const { formatManualCode } = await import('../src/sales/manual.js');
   assert.match(formatManualCode('DP', '2026-09-24', 1), /^DP-260924-/);
 });
 
@@ -1446,7 +1446,7 @@ test('our own deposit is not a payment that blocks a cancellation', async () => 
 });
 
 test('sequence tails are unique, readable and self-checking', async () => {
-  const { encodeSequence, decodeSequence, formatManualCode, sequenceOf, SEQUENCE_MAX } = await import('../src/mekari/manual.js');
+  const { encodeSequence, decodeSequence, formatManualCode, sequenceOf, SEQUENCE_MAX } = await import('../src/sales/manual.js');
   assert.equal(encodeSequence(1).length, 7);
   assert.equal(formatManualCode('CS', '2026-09-16', 1), `CS-260916-${encodeSequence(1)}`);
   assert.match(encodeSequence(123456), /^[0-9A-HJKMNP-TV-Z]{6}[0-9A-HJKMNP-TVW]$/, 'Crockford: no I, L, O, U in the number');
@@ -1485,7 +1485,7 @@ test('sequence tails are unique, readable and self-checking', async () => {
 });
 
 test('reserving a sequence number under concurrency never hands out the same one twice', async () => {
-  const { reserveManualSequence, peekManualSequence, SEQUENCE_DOC } = await import('../src/mekari/sequence.js');
+  const { reserveManualSequence, peekManualSequence, SEQUENCE_DOC } = await import('../src/sales/sequence.js');
   const { deleteDoc, closeStore } = await import('../src/store/index.js');
   await deleteDoc(SEQUENCE_DOC);
   const first = await reserveManualSequence();

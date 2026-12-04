@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { refundOrder, withoutRefunds, REFUNDS_DOC } from '../src/mekari/refund.js';
+import { refundOrder, withoutRefunds, REFUNDS_DOC } from '../src/sales/refund.js';
 
 /**
  * Refund: the order leaves every list and its invoice gets a sales return in Jurnal (the

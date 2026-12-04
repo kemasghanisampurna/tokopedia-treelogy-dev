@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { confirmCatalog, confirmListing, confirmPublished, editAndConfirm } from '../src/confirm-writes.js';
-import { invoiceGone } from '../src/mekari/discard.js';
-import { refundOrder } from '../src/mekari/refund.js';
+import { invoiceGone } from '../src/sales/discard.js';
+import { refundOrder } from '../src/sales/refund.js';
 import { customIdFor } from '../src/mekari/invoice.js';
 
 const noWait = { waits: [1, 1], wait: async () => {} };

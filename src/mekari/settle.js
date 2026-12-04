@@ -1,5 +1,5 @@
 import { mekari } from './client.js';
-import { sourceOf, poolingFor } from './sources.js';
+import { sourceOf, poolingFor } from '../sales/sources.js';
 import { postingAccounts } from './accounts.js';
 import { isReadOnly, ReadOnlyError } from '../stock-sync.js';
 import { invoiceCatalogue, forgetCatalogue } from './catalogue.js';

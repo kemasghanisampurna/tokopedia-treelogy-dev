@@ -1,8 +1,8 @@
 import fs from 'node:fs';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { printableDeep } from './pdf-text.js';
-import { orderCode, customerNote } from './mekari/prefix.js';
-import { termDaysFor, isAutoPaid } from './mekari/sources.js';
+import { orderCode, customerNote } from './sales/prefix.js';
+import { termDaysFor, isAutoPaid } from './sales/sources.js';
 import { zoneForChannel } from './clock.js';
 import { giftLinesOf } from './gift-lines.js';
 

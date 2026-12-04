@@ -1,8 +1,8 @@
 import { channelDate, zoneForChannel } from '../clock.js';
 import { CHANNELS } from '../omni.js';
 import { findProduct } from '../master.js';
-import { orderCode, orderPrefix, PREFIXES } from './prefix.js';
-import { termDaysFor, isAutoPaid, sourceOf, poolingFor } from './sources.js';
+import { orderCode, orderPrefix, PREFIXES } from '../sales/prefix.js';
+import { termDaysFor, isAutoPaid, sourceOf, poolingFor } from '../sales/sources.js';
 
 /**
  * Turning an order into a Jurnal sales invoice.

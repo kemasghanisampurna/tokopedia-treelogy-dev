@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { applyMasterOverlay, findProduct, PRODUCTS, isRemoved } from '../src/master.js';
 import { cleanProduct } from '../src/master-store.js';
-import { SELLABLE } from '../src/mekari/manual.js';
+import { SELLABLE } from '../src/sales/manual.js';
 import { EXPORT_PRODUCTS } from '../src/export/orders.js';
 
 /**

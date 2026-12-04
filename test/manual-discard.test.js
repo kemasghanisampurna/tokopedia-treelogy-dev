@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { discardManual, refusalFor } from '../src/mekari/discard.js';
+import { discardManual, refusalFor } from '../src/sales/discard.js';
 import { renderDashboard } from '../src/dashboard-page.js';
 import { summarize } from '../src/omni.js';
 

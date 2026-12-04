@@ -1,5 +1,5 @@
 import { phoneForCourier } from '../phone.js';
-import { sourceShips } from '../mekari/prefix.js';
+import { sourceShips } from '../sales/prefix.js';
 import { courierFor } from './couriers.js';
 
 /**

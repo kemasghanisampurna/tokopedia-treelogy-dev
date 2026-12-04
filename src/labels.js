@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { PDFDocument } from 'pdf-lib';
 import { buildShopifyLabels, reservePickNumbers } from './shopify/label.js';
 import { isHeld } from './shopify/hold.js';
-import { PREFIXES, sourceShips } from './mekari/prefix.js';
+import { PREFIXES, sourceShips } from './sales/prefix.js';
 import { loadConfig } from './config.js';
 import { benchDate, benchZone } from './clock.js';
 import { callApi } from './client.js';

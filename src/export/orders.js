@@ -1,6 +1,6 @@
 import { CHANNELS, MANUAL_CHANNEL, STAGE_META, channelMeta } from '../omni.js';
 import { findProduct, PRODUCTS, onMasterChange } from '../master.js';
-import { PREFIXES } from '../mekari/prefix.js';
+import { PREFIXES } from '../sales/prefix.js';
 import { zoneForChannel } from '../clock.js';
 import { excelSerial, toCsv, toXlsx } from './sheet.js';
 

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { channelOfCustomId, openInvoices, orderOfCustomId } from '../src/mekari/settle.js';
 import { customIdFor } from '../src/mekari/invoice.js';
-import { sourceOf } from '../src/mekari/sources.js';
+import { sourceOf } from '../src/sales/sources.js';
 import { CATALOGUE_PATHNAME, forgetCatalogue } from '../src/mekari/catalogue.js';
 import { writeDoc } from '../src/store/index.js';
 

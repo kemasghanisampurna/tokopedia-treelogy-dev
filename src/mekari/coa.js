@@ -1,6 +1,6 @@
 import { mekari } from './client.js';
 import { requiredAccounts, accountMap } from './accounts.js';
-import { SOURCES, TAGS, RECEIVABLE_NUMBERS, SHIPPING_ACCOUNT_NUMBER } from './sources.js';
+import { SOURCES, TAGS, RECEIVABLE_NUMBERS, SHIPPING_ACCOUNT_NUMBER } from '../sales/sources.js';
 import { isReadOnly, ReadOnlyError } from '../stock-sync.js';
 
 /**

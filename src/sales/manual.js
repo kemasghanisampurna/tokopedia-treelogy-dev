@@ -1,7 +1,7 @@
 import { SOURCES } from './sources.js';
 import { MANUAL_SOURCES, PREFIXES, isManualSource, sourceShips } from './prefix.js';
 import { findProduct, PRODUCTS, onMasterChange } from '../master.js';
-import { InvoiceError, withoutEmoji } from './invoice.js';
+import { InvoiceError, withoutEmoji } from '../mekari/invoice.js';
 import { plainText } from '../pdf-text.js';
 import { phoneForCourier } from '../phone.js';
 import { channelDayStart, channelDate, channelToday } from '../clock.js';

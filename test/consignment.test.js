@@ -5,7 +5,7 @@ import {
   openConsign, sendToStore, storeMove, applyConsignSales, unsell, saveStore, verifyConsign, isConsignSale, SEED_STORES, storeList,
 } from '../src/consignment.js';
 import { phoneForWa, phoneDisplay, waLink } from '../src/phone.js';
-import { buildManualOrder } from '../src/mekari/manual.js';
+import { buildManualOrder } from '../src/sales/manual.js';
 
 const NOW = (OPENING_AT + 30 * 86400) * 1000;
 const fresh = () => openWarehouse(emptyWarehouse(), { now: NOW });

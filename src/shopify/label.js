@@ -5,7 +5,7 @@ import { printableDeep } from '../pdf-text.js';
 import { phoneForCourier } from '../phone.js';
 import { readDoc, updateDoc } from '../store/index.js';
 import { wibDate } from '../range.js';
-import { customerNote } from '../mekari/prefix.js';
+import { customerNote } from '../sales/prefix.js';
 
 /**
  * The packing label for a Shopify order, drawn here rather than fetched.

@@ -1,5 +1,5 @@
 import { loadConfig } from './config.js';
-import { sourceShips } from './mekari/prefix.js';
+import { sourceShips } from './sales/prefix.js';
 import { callApi } from './client.js';
 import { resolveShopeeSession } from './shopee/session.js';
 import { callShopApi } from './shopee/client.js';

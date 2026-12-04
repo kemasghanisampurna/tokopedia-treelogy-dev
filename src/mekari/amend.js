@@ -3,7 +3,7 @@ import { buildInvoice, verifyInvoice, customIdFor } from './invoice.js';
 import { loadSyncLedger, saveSyncLedger } from './sync.js';
 import { postingAccounts } from './accounts.js';
 import { forgetCatalogue } from './catalogue.js';
-import { refusalFor } from './discard.js';
+import { refusalFor } from '../sales/discard.js';
 import { isReadOnly, ReadOnlyError } from '../stock-sync.js';
 import { invoiceSignature } from './drift.js';
 

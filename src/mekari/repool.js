@@ -2,7 +2,7 @@ import { mekari } from './client.js';
 import { postingAccounts } from './accounts.js';
 import { invoiceCatalogue, forgetCatalogue } from './catalogue.js';
 import { orderOfCustomId } from './settle.js';
-import { poolingFor } from './sources.js';
+import { poolingFor } from '../sales/sources.js';
 import { isReadOnly, ReadOnlyError } from '../stock-sync.js';
 
 /**

@@ -4,7 +4,7 @@ import { dashboardError } from '../src/dashboard-page.js';
 import { COOKIE_NAME, isConfigured, parseCookies, authenticate, callerIp } from '../src/dashboard-auth.js';
 import { can } from '../src/users.js';
 import { recordActivity } from '../src/audit.js';
-import { orderCode } from '../src/mekari/prefix.js';
+import { orderCode } from '../src/sales/prefix.js';
 
 /**
  * One order's sales invoice, as a PDF.

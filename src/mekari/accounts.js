@@ -1,6 +1,6 @@
 import { mekari } from './client.js';
 import { readDoc, writeDoc } from '../store/index.js';
-import { RECEIVABLE_NUMBERS, POOLING_NUMBERS, SHIPPING_ACCOUNT_NUMBER } from './sources.js';
+import { RECEIVABLE_NUMBERS, POOLING_NUMBERS, SHIPPING_ACCOUNT_NUMBER } from '../sales/sources.js';
 
 /**
  * Account numbers to Jurnal's internal ids, looked up once and then remembered.

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { manualOutcome } from '../src/mekari/manual.js';
+import { manualOutcome } from '../src/sales/manual.js';
 
 /**
  * What the operator is told after typing in a sale. postManual answers with five
