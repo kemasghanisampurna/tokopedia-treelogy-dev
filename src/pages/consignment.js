@@ -46,7 +46,7 @@ export function renderConsignment({ warehouse, csrf, flash, user, store: focus =
   const recent = (consign.moves ?? []).filter((m) => m.at >= now - 30 * 86400);
   const totalUnits = stores.reduce((n, s) => n + unitsAt(consign, s.id), 0);
   const holding = stores.filter((s) => unitsAt(consign, s.id) > 0).length;
-  const sold30 = -recent.filter((m) => m.kind === 'sale').reduce((n, m) => n + m.delta, 0);
+  const sold30 = Math.max(0, -recent.filter((m) => m.kind === 'sale').reduce((n, m) => n + m.delta, 0));
   const sent30 = recent.filter((m) => m.kind === 'send').reduce((n, m) => n + m.delta, 0);
   const shelfUnits = Object.values(items).reduce((n, i) => n + Math.max(0, i.qty), 0);
   const badPhones = stores.filter((s) => !waLink(s.phone)).length;
