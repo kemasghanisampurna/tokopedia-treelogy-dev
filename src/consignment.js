@@ -299,6 +299,31 @@ export function applyConsignSales(doc, orders, { now = Date.now(), by = '' } = {
 }
 
 /**
+ * What a consignment slip asks of its shop that the shop does not hold: [{code, name, need,
+ * have}], one per short item, empty when the slip can be filled. Read against the stock of
+ * the shop the slip names and no other. A slip already counted against the same shop (an
+ * edit) has its own goods added back first, so changing a 5 to a 6 asks for one more, not six.
+ */
+export function shortfalls(doc, order) {
+  if (!isConsignSale(order)) return [];
+  const consign = openConsign(doc);
+  const store = String(order.consignee);
+  const { items } = itemsForOrder(order, doc.recipes ?? {});
+  const seen = consign.sales[`${order.channel}|${order.id}`];
+  const back = seen && seen.store === store ? seen.items ?? {} : {};
+  const out = [];
+  for (const [code, need] of Object.entries(items)) {
+    if (!need || !doc.items?.[code]) continue;
+    const have = (consign.stock[store]?.[code] ?? 0) + (back[code] ?? 0);
+    if (need > have) out.push({ code, name: doc.items[code].name ?? code, need, have: Math.max(0, have) });
+  }
+  return out;
+}
+
+/** The sentence an operator reads for one short item. */
+export const shortageLine = (s) => `Stock ${s.name} tidak cukup, hanya tersisa ${s.have}`;
+
+/**
  * A consignment slip deleted: it described nothing, so its goods were never sold and are
  * still at the shop. They go back on the shop's count at once - there is no parcel to wait
  * for, unlike a warehouse refund. Pure; a slip never counted moves nothing.

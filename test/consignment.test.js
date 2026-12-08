@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openWarehouse, emptyWarehouse, verifyWarehouse, OPENING_AT } from '../src/warehouse.js';
 import {
-  openConsign, sendToStore, storeMove, applyConsignSales, unsell, saveStore, verifyConsign, isConsignSale, SEED_STORES, storeList,
+  openConsign, sendToStore, storeMove, applyConsignSales, unsell, saveStore, verifyConsign, isConsignSale, SEED_STORES, storeList, shortfalls, shortageLine,
 } from '../src/consignment.js';
 import { phoneForWa, phoneDisplay, waLink } from '../src/phone.js';
 import { buildManualOrder } from '../src/sales/manual.js';
@@ -136,4 +136,21 @@ test('a CS slip naming a shop bills the shop, with its number and address', () =
   });
   assert.deepEqual([order.consignee, order.customer, order.buyer, order.buyerPhone, order.shipTo, order.carrier], ['alchemy-canggu', 'Alchemy Canggu', 'Alchemy Canggu', '082146908910', 'Jl. Tanah Barak No.1a', '']);
   assert.throws(() => buildManualOrder({ store, source: 'WS', code: 'WS-261101-0000AAA', date: '2026-11-01', now: NOW, lines: [{ sku: 'OMC-90-001', qty: 1, unitPrice: 1 }] }), /only for the Consignment source/);
+});
+
+test('a slip bigger than its own shop holds is refused, naming the item and what is left', () => {
+  let doc = sendToStore(fresh(), { store: 'bokashi-berawa', lines: [{ code: 'M-036', qty: 4 }] }, { now: NOW }).doc;
+  const sale = (qty, shop = 'bokashi-berawa') => slip('CS-261204-0000DDD', shop, [['OMC-90-001', qty]]);
+  assert.deepEqual(shortfalls(doc, sale(4)), []);
+  const [short] = shortfalls(doc, sale(5));
+  assert.deepEqual([short.code, short.need, short.have], ['M-036', 5, 4]);
+  assert.match(shortageLine(short), /^Stock .+ tidak cukup, hanya tersisa 4$/);
+  // Another shop's goods do not count, nor does the rack.
+  assert.equal(shortfalls(doc, sale(1, 'grams-market'))[0].have, 0);
+  // Edited after it was counted: its own goods are available to it again.
+  doc = applyConsignSales(doc, [sale(3)], { now: NOW }).doc;
+  assert.deepEqual(shortfalls(doc, sale(4)), []);
+  assert.equal(shortfalls(doc, sale(5))[0].have, 4);
+  // Not a consignment slip: nothing to check.
+  assert.deepEqual(shortfalls(doc, slip('WS-1', undefined, [['OMC-90-001', 99]], { source: 'WS', consignee: undefined })), []);
 });

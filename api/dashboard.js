@@ -132,7 +132,7 @@ import { updateDoc } from '../src/store/index.js';
 import { planSync, applySync, applyPrice, writeAudit, CHANNEL_LABEL } from '../src/stock-sync.js';
 import { followAfterOrder, followStock } from '../src/stock-watch.js';
 import { warehouseAfterOrder, warehouseSweep, loadWarehouse, recordMove, recordReceipt, recordSwap, saveRecipe, holdRefundFor, decideRefund, recordConsignSend, recordConsignMove, recordConsignStore, unsellConsign } from '../src/warehouse-run.js';
-import { openConsign, storeList, CONSIGN_KINDS } from '../src/consignment.js';
+import { openConsign, storeList, CONSIGN_KINDS, shortfalls, shortageLine } from '../src/consignment.js';
 import { renderConsignment } from '../src/pages/consignment.js';
 import { batchOf, resendSwap } from '../src/warehouse.js';
 import { goodsLinesOf } from '../src/gift-lines.js';
@@ -448,6 +448,14 @@ async function consigneeFrom(form, source) {
   const store = openConsign(await loadWarehouse()).stores[id];
   if (!store) throw new Error('unknown consignment shop - reload the form');
   return store;
+}
+
+/** Refuses a consignment slip the chosen shop cannot fill: its own stock, not the warehouse's. */
+async function assertShopHolds(order, form) {
+  const short = shortfalls(await loadWarehouse(), order);
+  if (short.length) throw Object.assign(new Error(short.map(shortageLine).join('; ')), { shortLines: short.map(shortageLine) });
+  // The form asks before it saves (precheck=1): nothing is short, so stop here and say so.
+  if (form?.get('precheck') === '1') throw Object.assign(new Error('stock ok'), { stockOk: true });
 }
 
 /** Shops for the Transaksi manual dropdown, each with what it holds now. */
@@ -998,6 +1006,7 @@ export async function handleWrite(form, ip, user, csrf) {
       order.createdAt = before.createdAt;
     }
 
+    await assertShopHolds(order, form);
     const claimed = Number(form.get('total'));
     if (Number.isFinite(claimed) && claimed !== order.total) {
       throw new Error(`the total on screen (${claimed}) does not match the recalculated total (${order.total})`);
@@ -2116,6 +2125,8 @@ export async function handleWrite(form, ip, user, csrf) {
       lines,
     });
 
+    await assertShopHolds(order, form);
+
     // The code must not already be taken. Read fresh from the orders table, not from a
     // cache, because the case this guards against is a double submit seconds apart.
     const existing = await ordersByIds([{ channel: 'manual', id: order.id }]).catch(() => []);
@@ -2322,6 +2333,8 @@ export default async function handler(req, res) {
     }
 
     const action = String(form.get('action') ?? '');
+    // Only the manual transaction form may ask before it saves; anywhere else the flag is noise.
+    if (!['manual_invoice', 'manual_update'].includes(action)) form.delete('precheck');
     try {
       const outcome = await handleWrite(form, ip, user, csrfToken(session));
       // A step that only asks a question renders rather than redirects, and writes
@@ -2335,6 +2348,11 @@ export default async function handler(req, res) {
       if (outcome.audit) await recordActivity({ actor: user, ip, action, status: 'ok', ...outcome.audit });
       redirect(afterWrite(outcome, form));
     } catch (error) {
+      if (form.get('precheck') === '1') {
+        // The browser's question before Save: answered, never logged, never a redirect.
+        send(200, JSON.stringify({ ok: Boolean(error.stockOk), short: error.shortLines ?? [] }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return;
+      }
       console.error(`dashboard: write failed - ${error.message}`);
       await recordActivity({
         actor: user, ip, action, status: 'failed', error: error.message,

@@ -1044,6 +1044,27 @@ ${celebration(flash)}
   }
   window.treelogyConfirm = ask;
 
+  /* A refusal, not a question: one button, same dialog. */
+  var cfTitle = document.getElementById('cf-title');
+  window.treelogyNotice = function (title, lines) {
+    if (!dialog || !dialog.showModal) { window.alert(title + ' - ' + lines.join('; ')); return Promise.resolve(); }
+    var oldTitle = cfTitle.textContent;
+    cfTitle.textContent = title;
+    dialogText.textContent = '';
+    lines.forEach(function (l, i) { if (i) dialogText.appendChild(document.createElement('br')); dialogText.appendChild(document.createTextNode(l)); });
+    dialog.classList.add('cf--bad');
+    no.hidden = true; yes.textContent = 'OK';
+    return new Promise(function (resolve) {
+      function finish() {
+        yes.removeEventListener('click', finish); dialog.removeEventListener('close', finish);
+        if (dialog.open) dialog.close();
+        no.hidden = false; cfTitle.textContent = oldTitle; resolve();
+      }
+      yes.addEventListener('click', finish); dialog.addEventListener('close', finish);
+      dialog.showModal(); yes.focus();
+    });
+  };
+
   // A green note is a receipt, not a warning: two seconds on screen, then it leaves, and
   // its query flag goes with it so a reload does not bring it back. Errors stay put.
   Array.prototype.forEach.call(document.querySelectorAll('.alert[data-brief]'), function (note) {
@@ -4225,6 +4246,32 @@ export function renderManual({
     phoneField.setCustomValidity(tidy === null ? 'Invalid phone number - example: 081234567890' : '');
     if (tidy !== null) phoneField.value = tidy; else phoneField.reportValidity();
   });
+  /*
+   * A consignment slip is checked against the chosen shop's own stock before anything is
+   * asked or saved: short goods stop here with a popup naming the item and what is left.
+   * Capturing, and ahead of the house confirmation, so a refused slip is never asked about.
+   * The server checks again when it saves; this is the polite version of the same refusal.
+   */
+  form.addEventListener('submit', function (e) {
+    if (form.dataset.stocked === '1') { form.dataset.stocked = ''; return; }
+    var src = form.querySelector('input[name="source"]:checked');
+    if (!src || src.value !== 'CS') return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    var submitter = e.submitter;
+    var data = new URLSearchParams(new FormData(form));
+    data.set('precheck', '1');
+    go.disabled = true;
+    fetch(form.getAttribute('action') || location.pathname + location.search, { method: 'POST', body: data, credentials: 'same-origin', headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+      .then(function (r) { return r.json(); })
+      .catch(function () { return { ok: false, short: [] }; })
+      .then(function (res) {
+        go.disabled = false;
+        if (res.short && res.short.length) return window.treelogyNotice('Failed', res.short);
+        // Fine, or a problem that is not stock: carry on, the normal path says which.
+        form.dataset.stocked = '1';
+        if (form.requestSubmit) form.requestSubmit(submitter || undefined); else form.submit();
+      });
+  }, true);
   var DRAFT = 'mx-draft';
   var params = new URLSearchParams(location.search);
   if (form.querySelector('[name="action"]').value === 'manual_invoice') {
