@@ -1,6 +1,6 @@
 import { readDoc, updateDoc } from './store/index.js';
-import { PROMO, PROMO_DOC, setPromoEnded, setCapsClosed } from './promo.js';
-import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, pollCapsOrders, setCapsFlag } from './shopify/promo-names.js';
+import { PROMO, PROMO_DOC, setPromoEnded, setCapsUnits } from './promo.js';
+import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, pollCapsOrders, flagPromoEnded } from './shopify/promo-names.js';
 import { sendTelegram, escapeHtml } from './notify/telegram.js';
 import { findProduct } from './master.js';
 
@@ -12,7 +12,11 @@ import { findProduct } from './master.js';
  *   at 10 Dec 00:01 WITA        the variant names change, the offer's orders start being
  *                               tagged, and a report goes to Telegram
  *   while it runs               new offer orders are tagged "12.12 offer"
- *   when a person ends it       the names go back to exactly what they were, report
+ *   while it runs               3 months units are counted toward the 1850 quota from the
+ *                               order webhooks, with a poll behind them
+ *   when the quota is reached   it ends by itself, exactly as below
+ *   or a person ends it         both rollout themes drop every 12.12 element, the names go
+ *                               back to exactly what they were, report
  *
  * Each step is recorded in promo/1212.json before the next is tried, so a restart at any
  * moment resumes rather than repeats. The warehouse needs none of this: it counts an
@@ -119,17 +123,38 @@ async function tagNew(doc, now) {
 }
 
 async function revert(doc, now) {
-  // Orders placed before the end are still tagged, then the names go back. Every change
-  // that was tried goes back, not only the ones that fully succeeded: a name can have
-  // changed while its translation failed.
-  try { await tagPromoOrders({ endedAt: doc.endedAt }); } catch { /* reported by the next tick's log */ }
-  const changed = doc.results ?? [];
-  const results = await writePromoNames(changed, { forward: false });
+  // The pages stop showing the offer first (the flag both rollout themes read), then the
+  // names go back, then the orders placed before the end are tagged. Every change that was
+  // tried goes back, not only the ones that fully succeeded: a name can have changed while
+  // its translation failed. What fails is tried again on the next tick, up to ten times;
+  // the report goes out once.
+  const flags = await flagPromoEnded({ skip: doc.flagged ?? [] });
+  const flagged = [...new Set([...(doc.flagged ?? []), ...flags.done])];
+  const done = new Set((doc.revertResults ?? []).filter((r) => r.ok).map((r) => `${r.kind}|${r.id}`));
+  const todo = (doc.results ?? []).filter((r) => !done.has(`${r.kind}|${r.id}`));
+  const again = await writePromoNames(todo, { forward: false });
+  const results = [...(doc.revertResults ?? []).filter((r) => r.ok), ...again];
+  let tagged = [];
+  try { tagged = await tagPromoOrders({ endedAt: doc.endedAt }); } catch { /* the next tick tries again */ }
   const failed = results.filter((r) => !r.ok);
-  const fresh = (await readDoc(PROMO_DOC).catch(() => null)) ?? doc;
-  await save(() => ({ revertedAt: Math.floor(now / 1000), revertResults: results }));
+  const tries = (doc.revertTries ?? 0) + 1;
+  const finished = (!failed.length && !flags.errors.length) || tries >= 10;
+  const fresh = await save((cur) => ({
+    revertResults: results, flagged, revertTries: tries,
+    tagged: [...new Set([...(cur.tagged ?? []), ...tagged])],
+    ...(finished ? { revertedAt: Math.floor(now / 1000) } : {}),
+  }));
+  if (!finished) {
+    console.warn(`promo: pengembalian percobaan ${tries} - ${failed.length} nama, ${flags.errors.length} tema gagal, dicoba lagi`);
+    return;
+  }
+  const units = unitsOf(fresh.caps);
   const html = [
-    `<b>🏁 12.12 offer diakhiri</b> ${escapeHtml(doc.endedBy ? `oleh ${doc.endedBy} ` : '')}(${fmtWita(doc.endedAt)})`,
+    fresh.caps?.closedAt
+      ? `<b>🔒 Kuota 12.12 tercapai - 12.12 selesai</b> (${fmtWita(doc.endedAt)})\nCapsules 3 months: ${units} unit dari kuota ${CAPS.quota}${units > CAPS.quota ? ` (lebih ${units - CAPS.quota} dari pesanan yang masuk bersamaan, tetap dapat offer)` : ''}.`
+      : `<b>🏁 12.12 offer diakhiri</b> ${escapeHtml(doc.endedBy ? `oleh ${doc.endedBy} ` : '')}(${fmtWita(doc.endedAt)})`,
+    '',
+    flags.errors.length ? `❌ Tema rollout: ${escapeHtml(flags.errors.join('; '))}` : '✅ PDP Capsules + Inside Out kembali normal di tema rollout A dan B',
     '',
     `<b>Nama variant dikembalikan</b> ${failed.length ? `- ${failed.length} gagal` : '- semua berhasil'}\n${results.map((r) => `${r.ok ? '✅' : '❌'} ${escapeHtml(r.handle)} ${escapeHtml(r.sku)}: "${escapeHtml(r.from)}"${r.idFrom ? ` / "${escapeHtml(r.idFrom)}"` : ''}${r.error ? ` - ${escapeHtml(r.error)}` : ''}`).join('\n') || '-'}`,
     '',
@@ -150,7 +175,7 @@ async function recheckScopes(doc, now) {
 
 /** Changes that failed (a scope added late, a hiccup) are tried again every 10 minutes. */
 async function retryFailed(doc, now) {
-  const failed = (doc.results ?? []).filter((r) => !r.ok && !(doc.caps?.closedAt && r.sku === CAPS.sku));
+  const failed = (doc.results ?? []).filter((r) => !r.ok);
   const again = await writePromoNames(failed, { forward: true });
   const fixed = new Map(again.filter((r) => r.ok).map((r) => [`${r.kind}|${r.id}`, r]));
   const results = (doc.results ?? []).map((r) => fixed.get(`${r.kind}|${r.id}`) ?? r);
@@ -166,35 +191,38 @@ async function retryFailed(doc, now) {
 const unitsOf = (caps) => Object.values(caps?.units ?? {}).reduce((n, u) => n + (Number(u) || 0), 0);
 
 /**
- * Counts orders toward the quota: [{ id, at, units }], each order by its id, so the same
- * order from a webhook, its retries and the poll is counted once at its latest size. The
- * first count that reaches the quota closes it, inside the same write.
+ * Counts orders toward the quota: [{ id, at, updated, units }], each order by its id, so
+ * the same order from a webhook, its retries and the poll is counted once, at its latest
+ * version (`updated`, ms: an older version arriving late is ignored). The count that
+ * reaches the quota ends the offer inside the same write; `onClose` then runs the end.
  */
-export async function noteCapsOrders(list, { now = Date.now(), onClose = () => closeCaps() } = {}) {
+export async function noteCapsOrders(list, { now = Date.now(), onClose = () => promoTick() } = {}) {
   const at = Math.floor(now / 1000);
   let closedNow = false;
   const doc = await updateDoc(PROMO_DOC, (cur) => {
     const d = cur ?? {};
-    if (!d.activatedAt && at < PROMO.from) return d;
-    const caps = { units: {}, ...(d.caps ?? {}) };
-    caps.units = { ...caps.units };
+    if (d.endedAt) return d;
+    const caps = { ...(d.caps ?? {}), units: { ...(d.caps?.units ?? {}) }, seen: { ...(d.caps?.seen ?? {}) } };
     let changed = false;
     for (const o of list) {
-      if (!o?.id || !(o.at >= PROMO.from) || (d.endedAt && o.at >= d.endedAt)) continue;
-      // Only orders placed while the quota was open count toward it.
-      if (caps.closedAt && o.at >= caps.closedAt) continue;
+      if (!o?.id || !(o.at >= PROMO.from)) continue;
+      const updated = Number(o.updated) || 0;
+      if (updated && updated < (caps.seen[o.id] ?? 0)) continue;
       const units = Math.max(0, Math.floor(Number(o.units) || 0));
+      if (updated) caps.seen[o.id] = updated;
       if ((caps.units[o.id] ?? 0) === units) continue;
       if (!units && !(o.id in caps.units)) continue;
       caps.units[o.id] = units;
       changed = true;
     }
-    if (!changed) return d;
-    if (!caps.closedAt && unitsOf(caps) >= CAPS.quota) { caps.closedAt = at; closedNow = true; }
-    return { ...d, caps };
+    if (!changed) return { ...d, caps };
+    if (unitsOf(caps) < CAPS.quota) return { ...d, caps };
+    closedNow = true;
+    return { ...d, caps: { ...caps, closedAt: at }, endedAt: at, endedBy: `kuota ${CAPS.quota} Capsules 3 months` };
   }, {});
-  if (doc?.caps?.closedAt) setCapsClosed(doc.caps.closedAt);
-  if (closedNow) Promise.resolve().then(onClose).catch((error) => console.warn(`promo: tutup kuota - ${error.message}`));
+  if (doc?.endedAt) setPromoEnded(doc.endedAt);
+  setCapsUnits(unitsOf(doc?.caps));
+  if (closedNow) Promise.resolve().then(onClose).catch((error) => console.warn(`promo: akhir kuota - ${error.message}`));
   return doc;
 }
 
@@ -208,7 +236,7 @@ export async function noteWebhookOrder(body) {
     .reduce((n, l) => n + (Number(l.current_quantity ?? l.quantity) || 0), 0);
   const id = body.admin_graphql_api_id || (body.id ? `gid://shopify/Order/${body.id}` : null);
   if (!id) return null;
-  return noteCapsOrders([{ id, at, units }]);
+  return noteCapsOrders([{ id, at, updated: Date.parse(body.updated_at) || 0, units }]);
 }
 
 /** The poll behind the webhook: every order changed since the last look. */
@@ -217,56 +245,6 @@ async function pollCaps(doc, now) {
   const list = await pollCapsOrders({ since });
   await noteCapsOrders(list, { now });
   await save((cur) => ({ caps: { ...(cur.caps ?? {}), polledAt: Math.floor(now / 1000) } }));
-}
-
-let closing = false;
-
-/**
- * The quota is reached: the 3 months name goes back, both rollout themes drop the offer
- * card and the poster, and Telegram hears it. Each step is recorded, so a restart halfway
- * finishes the rest.
- */
-async function closeCaps() {
-  if (closing) return;
-  closing = true;
-  try {
-    const doc = (await readDoc(PROMO_DOC).catch(() => null)) ?? {};
-    const caps = doc.caps ?? {};
-    if (!caps.closedAt || caps.closeDone) return;
-    setCapsClosed(caps.closedAt);
-    const problems = [];
-    const change = (doc.results ?? doc.plan ?? []).find((r) => r.sku === CAPS.sku && r.kind === 'option');
-    const productId = change?.productId ?? caps.productId ?? null;
-    if (!caps.flagged) {
-      try {
-        if (!productId) throw new Error('produk capsules tidak ditemukan di rencana');
-        await setCapsFlag(productId, true);
-        await save((cur) => ({ caps: { ...(cur.caps ?? {}), flagged: true, productId } }));
-      } catch (error) { problems.push(`tema: ${error.message}`); }
-    }
-    if (!caps.renamed && change) {
-      const [back] = await writePromoNames([change], { forward: false });
-      if (back?.ok) await save((cur) => ({ caps: { ...(cur.caps ?? {}), renamed: true } }));
-      else problems.push(`nama: ${back?.error ?? '?'}`);
-    }
-    const fresh = (await readDoc(PROMO_DOC).catch(() => null)) ?? doc;
-    const c = fresh.caps ?? {};
-    const done = c.flagged && (c.renamed || !change);
-    await save((cur) => ({ caps: { ...(cur.caps ?? {}), closeDone: Boolean(done), closeTries: (cur.caps?.closeTries ?? 0) + 1 } }));
-    const units = unitsOf(c);
-    await sendTelegram([
-      `<b>🔒 Kuota 12.12 Capsules 3 months tercapai</b> (${fmtWita(c.closedAt)})`,
-      `${units} unit dari kuota ${CAPS.quota}${units > CAPS.quota ? ` - lebih ${units - CAPS.quota} dari pesanan yang masuk bersamaan, tetap dapat free month` : ''}.`,
-      '',
-      `${c.flagged ? '✅' : '❌'} Kartu offer + poster disembunyikan di tema rollout A dan B`,
-      `${c.renamed ? '✅' : '❌'} Nama variant kembali "${escapeHtml(change?.from ?? '3 months')}" / "${escapeHtml(change?.idFrom ?? '3 bulan')}"`,
-      `✅ Pesanan 3 months setelah ini: breakdown normal (3 × Capsules 90), tanpa tag 12.12 offer`,
-      'Inside Out 60 mL tetap berjalan.',
-      problems.length ? `⚠️ ${escapeHtml(problems.join('; '))} - dicoba lagi tiap 20 detik.` : '',
-    ].filter(Boolean).join('\n'), { key: `promo-caps-closed-${PROMO.id}-${done}` });
-  } finally {
-    closing = false;
-  }
 }
 
 let running = false;
@@ -278,10 +256,12 @@ export async function promoTick(now = Date.now()) {
   try {
     const doc = (await readDoc(PROMO_DOC).catch(() => null)) ?? {};
     setPromoEnded(doc.endedAt ?? null);
-    setCapsClosed(doc.caps?.closedAt ?? null);
+    setCapsUnits(unitsOf(doc.caps));
     const at = Math.floor(now / 1000);
     if (doc.endedAt) {
-      if (doc.activatedAt && !doc.revertedAt) await revert(doc, now);
+      // Also when it ended before activation finished (or before the start): the themes
+      // must still drop the offer, and any name already written must go back.
+      if (!doc.revertedAt) await revert(doc, now);
       return;
     }
     const due = (t) => !t || now - t * 1000 >= RECHECK_MS;
@@ -291,8 +271,7 @@ export async function promoTick(now = Date.now()) {
       return;
     }
     if (!doc.activatedAt) { await activate(doc, now); return; }
-    if (doc.caps?.closedAt && !doc.caps.closeDone && (doc.caps.closeTries ?? 0) < 30) await closeCaps();
-    else if (!doc.caps?.closedAt && (!doc.caps?.polledAt || now - doc.caps.polledAt * 1000 >= CAPS_POLL_MS)) {
+    if (!doc.caps?.polledAt || now - doc.caps.polledAt * 1000 >= CAPS_POLL_MS) {
       await pollCaps(doc, now).catch((error) => console.warn(`promo: hitung kuota - ${error.message}`));
     }
     if (!doc.lastTagAt || now - doc.lastTagAt * 1000 >= TAG_EVERY_MS) await tagNew(doc, now);

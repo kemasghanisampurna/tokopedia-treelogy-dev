@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PROMO, inPromo, recipesForOrder, setPromoEnded, promoPhase, setCapsClosed, PROMO_DOC } from '../src/promo.js';
+import { PROMO, inPromo, recipesForOrder, setPromoEnded, promoPhase, PROMO_DOC } from '../src/promo.js';
 import { noteCapsOrders, noteWebhookOrder } from '../src/promo-run.js';
 import { writeDoc, readDoc } from '../src/store/index.js';
 import { itemsForOrder, openWarehouse, emptyWarehouse, applyOrders, OPENING_AT } from '../src/warehouse.js';
-import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes } from '../src/shopify/promo-names.js';
+import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, flagPromoEnded, PROMO_HANDLES } from '../src/shopify/promo-names.js';
 import { promoChip } from '../src/dashboard-page.js';
 
 /**
@@ -17,7 +17,7 @@ import { promoChip } from '../src/dashboard-page.js';
 
 const order = (sku, createdAt, channel = 'shopify', qty = 1) => ({ id: `${channel}-${sku}-${createdAt}`, channel, stage: 'to_ship', createdAt, lines: [{ sku, qty }] });
 
-test.afterEach(() => { setPromoEnded(null); setCapsClosed(null); });
+test.afterEach(() => { setPromoEnded(null); });
 
 test('starts at 10 Dec 2026 00:01 WITA', () => {
   assert.equal(new Date(PROMO.from * 1000).toISOString(), '2026-12-09T16:01:00.000Z');
@@ -170,12 +170,13 @@ test('the scope check names the app and what it still lacks', async () => {
   assert.equal(res.scopes.write_products, true);
 });
 
-test('after the 3 months quota closes, a new 3 months order is the usual pack; Inside Out keeps 60 mL', () => {
+test('after the quota closes the whole offer is over: 3 months and Inside Out are the usual packs again', () => {
   const closed = PROMO.from + 7200;
-  setCapsClosed(closed);
+  setPromoEnded(closed);
   assert.deepEqual(itemsForOrder(order('OMC-270-001', closed - 1)).items, { 'M-037': 2 }, 'placed before the close: free month kept');
   assert.deepEqual(itemsForOrder(order('OMC-270-001', closed + 1)).items, { 'M-036': 3 });
-  assert.deepEqual(itemsForOrder(order('Inside-Out-Protocol', closed + 1)).items, { 'M-036': 1, 'M-039': 1 });
+  assert.deepEqual(itemsForOrder(order('Inside-Out-Protocol', closed - 1)).items, { 'M-036': 1, 'M-039': 1 });
+  assert.deepEqual(itemsForOrder(order('Inside-Out-Protocol', closed + 1)).items, { 'M-036': 1, 'M-038': 1 });
 });
 
 test('the quota counts units by order, once each, and the order that reaches 1850 closes it', async () => {
@@ -190,6 +191,10 @@ test('the quota counts units by order, once each, and the order that reaches 185
   await noteCapsOrders([{ id: 'early', at: PROMO.from - 10, units: 500 }], { now, onClose: () => {} });
   doc = await noteCapsOrders([{ id: 'o3', at, units: 60 }], { now, onClose: () => {} });
   assert.equal(doc.caps.closedAt, PROMO.from + 3600);
+  // Reaching the quota ends the whole offer, Inside Out included.
+  assert.equal(doc.endedAt, PROMO.from + 3600);
+  assert.match(doc.endedBy, /kuota 1850/);
+  assert.deepEqual(itemsForOrder(order('Inside-Out-Protocol', PROMO.from + 3700)).items, { 'M-036': 1, 'M-038': 1 });
   assert.equal(Object.values(doc.caps.units).reduce((a, b) => a + b, 0), 1860);
   // An order placed after the close does not count against a quota that is gone.
   doc = await noteCapsOrders([{ id: 'late', at: PROMO.from + 3700, units: 2 }], { now: now + 200_000, onClose: () => {} });
@@ -209,4 +214,29 @@ test('a webhook body counts current quantities of the 3 months SKU only, and a c
   // An order-edit body carries no lines; the poll counts it instead.
   assert.equal(await noteWebhookOrder({ id: 1, admin_graphql_api_id: 'gid://shopify/Order/1' }), null);
   assert.ok(await readDoc(PROMO_DOC));
+});
+
+test('an older version of an order arriving late does not overwrite a newer count', async () => {
+  await writeDoc(PROMO_DOC, { activatedAt: PROMO.from + 5 });
+  const now = (PROMO.from + 600) * 1000;
+  const at = PROMO.from + 60;
+  await noteCapsOrders([{ id: 'e1', at, updated: 2000, units: 1 }], { now, onClose: () => {} });
+  const doc = await noteCapsOrders([{ id: 'e1', at, updated: 1000, units: 3 }], { now, onClose: () => {} });
+  assert.equal(doc.caps.units.e1, 1);
+});
+
+test('ending flags every offer product for both rollout themes, and one refusal does not stop the rest', async () => {
+  const set = [];
+  const gql = async (q, v) => {
+    if (q.includes('productByIdentifier')) return { productByIdentifier: v.handle === 'inside-out-moringa-protocol' ? null : { id: `gid://shopify/Product/${v.handle}` } };
+    set.push(...v.metafields);
+    return { metafieldsSet: { metafields: [{ id: 'm' }], userErrors: [] } };
+  };
+  const res = await flagPromoEnded({ gql });
+  assert.deepEqual(res.done, ['organic-moringa-capsules', 'moringa-inside-out-protocol']);
+  assert.equal(res.errors.length, 1);
+  assert.ok(set.every((m) => m.namespace === 'promo1212' && m.key === 'ended' && m.type === 'boolean' && m.value === 'true'));
+  const again = await flagPromoEnded({ gql, skip: res.done });
+  assert.deepEqual(again.done, []);
+  assert.equal(PROMO_HANDLES.length, 3);
 });

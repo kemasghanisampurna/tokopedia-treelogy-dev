@@ -13,14 +13,15 @@
  * order belongs to the offer by when it was placed, not when it reaches the picklist, so
  * an order from the evening of the 12th packed on the 13th still ships the offer's goods.
  *
- * There is no end date: a person ends it on the Stok page, and from that moment new
- * orders take the usual contents again. The 3 mL oil gift stays its own gift line.
+ * There is no end date: the quota below ends it, or a person on the Stok page, and from
+ * that moment new orders take the usual contents again. The 3 mL oil gift stays its own gift line.
  *
- * The free month has a quota of its own (operator, 9 Dec 2026): 1850 units of 3 months.
- * Counted from Shopify's order webhooks the moment they arrive (src/promo-run.js); the
- * order that reaches the quota closes it, and every 3 months order placed after that is
- * the usual 3 months again - name, page and warehouse. Orders placed before the close
- * keep the free month even if they land a few units past 1850: the buyer saw the offer.
+ * The offer has a quota (operator, 9 Dec 2026): 1850 units of Capsules 3 months, counted
+ * from Shopify's order webhooks the moment they arrive (src/promo-run.js). The order that
+ * reaches it ends the whole offer at that second, Inside Out included, exactly as if a
+ * person had pressed End: names, both rollout themes and the warehouse go back to normal.
+ * Orders placed before that keep the offer even if they land a few units past 1850: the
+ * buyer saw it.
  */
 
 export const PROMO = Object.freeze({
@@ -48,16 +49,10 @@ let endedAt = null;
 export const setPromoEnded = (at) => { endedAt = Number(at) > 0 ? Math.floor(Number(at)) : null; };
 export const promoEndedAt = () => endedAt;
 
-/** When the 3 months quota closed, epoch seconds, or null while it is open. */
-let capsClosedAt = null;
-export const setCapsClosed = (at) => { capsClosedAt = Number(at) > 0 ? Math.floor(Number(at)) : null; };
-export const capsClosedAtNow = () => capsClosedAt;
-
-/** Whether a line of this SKU, in an order placed at `at`, still has the offer. */
-export function skuInOffer(sku, at) {
-  if (!(sku in PROMO.recipes)) return false;
-  return !(sku === PROMO.caps.sku && capsClosedAt != null && Number(at) >= capsClosedAt);
-}
+/** 3 months units counted toward the quota so far, for the header and the Stok page. */
+let capsUnits = 0;
+export const setCapsUnits = (n) => { capsUnits = Math.max(0, Math.floor(Number(n) || 0)); };
+export const capsUnitsNow = () => capsUnits;
 
 /** Whether an order is one the offer applies to. */
 export function inPromo(order) {
@@ -68,7 +63,6 @@ export function inPromo(order) {
 }
 
 const MERGED = new WeakMap();
-const MERGED_NO_CAPS = new WeakMap();
 const EMPTY = {};
 
 /**
@@ -79,16 +73,11 @@ const EMPTY = {};
 export function recipesForOrder(edited, order) {
   const base = edited && typeof edited === 'object' ? edited : EMPTY;
   if (!inPromo(order)) return base;
-  const caps = skuInOffer(PROMO.caps.sku, order.createdAt);
-  const cache = caps ? MERGED : MERGED_NO_CAPS;
-  let merged = cache.get(base);
+  let merged = MERGED.get(base);
   if (!merged) {
     merged = { ...base };
-    for (const [sku, recipe] of Object.entries(PROMO.recipes)) {
-      if (sku === PROMO.caps.sku && !caps) continue;
-      merged[sku] = { ...recipe };
-    }
-    cache.set(base, merged);
+    for (const [sku, recipe] of Object.entries(PROMO.recipes)) merged[sku] = { ...recipe };
+    MERGED.set(base, merged);
   }
   return merged;
 }

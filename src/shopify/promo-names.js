@@ -1,5 +1,5 @@
 import { shopifyGraphql } from './client.js';
-import { PROMO, skuInOffer } from '../promo.js';
+import { PROMO } from '../promo.js';
 
 /**
  * What the 12.12 offer changes on treelogy.com, and puts back when it ends.
@@ -80,13 +80,15 @@ const ORDERS = `query($query: String!, $after: String) {
 const CAPS_POLL = `query($query: String!, $after: String) {
   orders(first: 100, after: $after, query: $query, sortKey: UPDATED_AT) {
     pageInfo { hasNextPage endCursor }
-    nodes { id name createdAt cancelledAt lineItems(first: 50) { nodes { sku currentQuantity } } }
+    nodes { id name createdAt updatedAt cancelledAt lineItems(first: 50) { nodes { sku currentQuantity } } }
   }
 }`;
 
-const CAPS_FLAG = `mutation($metafields: [MetafieldsSetInput!]!) {
+const ENDED_FLAG = `mutation($metafields: [MetafieldsSetInput!]!) {
   metafieldsSet(metafields: $metafields) { metafields { id } userErrors { field message } }
 }`;
+
+const PRODUCT_ID = `query($handle: String!) { productByIdentifier(identifier: { handle: $handle }) { id } }`;
 
 const TAGS_ADD = `mutation($id: ID!, $tags: [String!]!) {
   tagsAdd(id: $id, tags: $tags) { userErrors { field message } }
@@ -215,8 +217,7 @@ export async function tagPromoOrders({ endedAt = null, gql = shopifyGraphql } = 
       const at = Math.floor(Date.parse(order.createdAt) / 1000);
       if (at < PROMO.from || (endedAt != null && at >= endedAt)) continue;
       if (order.tags?.includes(PROMO.tag)) continue;
-      // After the 3 months quota closed, a 3 months line alone does not make an offer order.
-      if (!order.lineItems.nodes.some((l) => skus.has(String(l.sku ?? '').trim()) && skuInOffer(String(l.sku ?? '').trim(), at))) continue;
+      if (!order.lineItems.nodes.some((l) => skus.has(String(l.sku ?? '').trim()))) continue;
       const res = await gql(TAGS_ADD, { id: order.id, tags: [PROMO.tag] });
       fail(`tagsAdd ${order.name}`, res.tagsAdd.userErrors);
       tagged.push(order.name);
@@ -242,7 +243,7 @@ export async function pollCapsOrders({ since, gql = shopifyGraphql } = {}) {
       const units = o.cancelledAt ? 0 : o.lineItems.nodes
         .filter((l) => String(l.sku ?? '').trim() === PROMO.caps.sku)
         .reduce((n, l) => n + (Number(l.currentQuantity) || 0), 0);
-      out.push({ id: o.id, name: o.name, at: Math.floor(Date.parse(o.createdAt) / 1000), units });
+      out.push({ id: o.id, name: o.name, at: Math.floor(Date.parse(o.createdAt) / 1000), updated: Date.parse(o.updatedAt) || 0, units });
     }
     if (!data.orders.pageInfo.hasNextPage) break;
     after = data.orders.pageInfo.endCursor;
@@ -251,10 +252,24 @@ export async function pollCapsOrders({ since, gql = shopifyGraphql } = {}) {
 }
 
 /**
- * The flag both rollout themes read to drop the 3 months offer card and the poster:
- * product.metafields.promo1212.caps_closed on the capsules product.
+ * The flag both rollout themes read to drop every 12.12 element and show the usual page:
+ * product.metafields.promo1212.ended on each of the offer's products. Every product is
+ * tried; the ones that went through are returned with the errors of the rest.
  */
-export async function setCapsFlag(productId, closed = true, gql = shopifyGraphql) {
-  const data = await gql(CAPS_FLAG, { metafields: [{ ownerId: productId, namespace: 'promo1212', key: 'caps_closed', type: 'boolean', value: String(Boolean(closed)) }] });
-  fail('metafieldsSet caps_closed', data.metafieldsSet.userErrors);
+export async function flagPromoEnded({ skip = [], gql = shopifyGraphql } = {}) {
+  const done = [];
+  const errors = [];
+  for (const handle of PROMO_HANDLES) {
+    if (skip.includes(handle)) continue;
+    try {
+      const id = (await gql(PRODUCT_ID, { handle })).productByIdentifier?.id;
+      if (!id) throw new Error(`${handle}: product not found`);
+      const data = await gql(ENDED_FLAG, { metafields: [{ ownerId: id, namespace: 'promo1212', key: 'ended', type: 'boolean', value: 'true' }] });
+      fail(`metafieldsSet ${handle}`, data.metafieldsSet.userErrors);
+      done.push(handle);
+    } catch (error) {
+      errors.push(error.message);
+    }
+  }
+  return { done, errors };
 }

@@ -23,7 +23,7 @@ import { goodsLinesOf, giftLinesOf, GIFT_CHANNELS } from './gift-lines.js';
 import { giftEligibility } from './order-gifts.js';
 import { phoneForCourier, phoneForWa, phoneDisplay, waLink } from './phone.js';
 import { assetHead } from './assets.js';
-import { PROMO, promoPhase } from './promo.js';
+import { PROMO, promoPhase, capsUnitsNow } from './promo.js';
 
 /** Server-rendered omnichannel dashboard. No secrets and no user input reach the markup unescaped. */
 
@@ -752,7 +752,7 @@ export function promoChip(now = Date.now()) {
   const live = phase === 'live';
   const left = Math.max(0, PROMO.from - Math.floor(now / 1000));
   const hms = [Math.floor(left / 3600), Math.floor((left % 3600) / 60), left % 60].map((n) => String(n).padStart(2, '0')).join(':');
-  return `<span class="promo-chip${live ? ' is-live' : ''}" data-promo-from="${PROMO.from}" title="12.12 offer for Shopify orders, from 10 Dec 00:01 WITA">${live ? '12.12 is live now' : `12.12 in <b class="mono" data-promo-left>${hms}</b>`}</span>`;
+  return `<span class="promo-chip${live ? ' is-live' : ''}" data-promo-from="${PROMO.from}" title="12.12 offer for Shopify orders, from 10 Dec 00:01 WITA">${live ? `12.12 is live now <b class="mono" title="Capsules 3 months counted toward the 1850 quota; reaching it ends 12.12">· 3M ${capsUnitsNow().toLocaleString('id-ID')}/${PROMO.caps.quota.toLocaleString('id-ID')}</b>` : `12.12 in <b class="mono" data-promo-left>${hms}</b>`}</span>`;
 }
 
 export function shell({
