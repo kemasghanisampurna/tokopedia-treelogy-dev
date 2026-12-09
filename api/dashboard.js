@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { collectOrders, summarize } from '../src/omni.js';
+import { collectOrders, summarize, summarizePromo } from '../src/omni.js';
+import { PROMO, promoPhase } from '../src/promo.js';
 import { loadOrders, loadOutstanding, rememberOrders } from '../src/orders-source.js';
 import { ordersForPrinting } from '../src/orders-by-id.js';
 import { isSupabaseConfigured } from '../src/db/client.js';
@@ -346,6 +347,16 @@ export const ordersFor = (range) => cached(
   () => loadOrders({ range, tracking: true }),
   SWR,
 );
+
+/**
+ * 12.12 so far, for the strip on the orders page: every order since the offer opened,
+ * whatever range is on screen, read through the same cache as any range (the WIB days
+ * the offer spans; summarizePromo keeps only the orders in it). Null before it opens.
+ */
+const promoSoFar = () => (promoPhase() === 'upcoming' ? Promise.resolve(null) : cached('promo1212:so-far', 15_000, async () => {
+  const { orders } = await ordersFor(resolveRange({ from: wibDate(PROMO.from), to: wibDate(PROMO.until) }));
+  return { ...summarizePromo(orders), at: Date.now() };
+}, SWR));
 
 /**
  * The worklists - what is still to arrange, to pick, to print - regardless of the day it
@@ -2476,6 +2487,12 @@ export default async function handler(req, res) {
     redirect(`?view=${homeView(user)}`);
     return;
   }
+  // The 12.12 strip keeping itself current: polled by the orders page, one cached read.
+  if (view === 'orders' && url.searchParams.get('promo1212') === '1') {
+    const promo = await promoSoFar().catch(() => null);
+    send(promo ? 200 : 404, JSON.stringify(promo ?? { error: 'no 12.12 figures' }), { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+    return;
+  }
   // The stock tab carries how many cancelled or refunded orders still wait for the
   // warehouse to say whether the goods came back. Read from the copy the stock page
   // caches; a failed read shows no badge rather than failing the page.
@@ -3052,7 +3069,8 @@ export default async function handler(req, res) {
     const gifts = can(user, 'write')
       ? await giftContext().catch((error) => { console.warn(`dashboard: hadiah tidak tersedia - ${error.message}`); return null; })
       : null;
-    send(200, renderDashboard({ user, ...data, orders, summary, filter, searching: Boolean(q), refundCounts, paging, baseQuery, flash, csrf, swap: await swapOffer(swapFor, user), gifts }));
+    const promo = await promoSoFar().catch((error) => { console.warn(`dashboard: 12.12 strip unavailable - ${error.message}`); return null; });
+    send(200, renderDashboard({ user, ...data, orders, summary, filter, searching: Boolean(q), refundCounts, paging, baseQuery, flash, csrf, swap: await swapOffer(swapFor, user), gifts, promo }));
   } catch (error) {
     console.error(`dashboard: render failed - ${error.message}`);
     send(502, dashboardError('Could not load orders', error.message));

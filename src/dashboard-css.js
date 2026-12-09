@@ -115,6 +115,16 @@ body{
 .promo-chip.is-live{animation:promo-pulse 2.4s ease-in-out infinite}
 @keyframes promo-pulse{50%{box-shadow:0 0 0 1px rgba(33,61,41,.18) inset, 0 0 0 6px rgba(245,208,83,.25)}}
 @media (prefers-reduced-motion:reduce){.promo-chip.is-live{animation:none}}
+.p12s{display:flex; flex-wrap:wrap; align-items:center; gap:.6rem 2rem; margin:0 0 1rem; padding:.9rem 1.2rem;
+  border-radius:var(--radius); background:color-mix(in srgb,#f5d053 12%,var(--panel)); border:1px solid color-mix(in srgb,#f5d053 45%,transparent)}
+.p12s__tag{padding:.25rem .6rem; border-radius:999px; font-size:.78rem; font-weight:700; color:#213d29; background:#f5d053}
+.p12s__m{display:flex; flex-direction:column; gap:.2rem; min-width:0}
+.p12s__v{font-size:1.45rem; font-weight:600; letter-spacing:-.03em; line-height:1.1; font-variant-numeric:tabular-nums}
+.p12s__l{font-size:.68rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted)}
+.p12s__l i,.p12s__at i{font-style:normal; font-variant-numeric:tabular-nums}
+.p12s__at{margin-left:auto; font-size:.75rem; color:var(--dim)}
+.p12{display:inline-block; margin-left:.4rem; padding:.12rem .45rem; border-radius:6px; font-size:.68rem; font-weight:700;
+  letter-spacing:-.01em; white-space:nowrap; vertical-align:middle; color:#213d29; background:#f5d053; box-shadow:0 0 0 1px rgba(33,61,41,.18) inset}
 .iconbtn{width:38px;height:38px;border-radius:50%;border:1px solid transparent;background:transparent;
   color:var(--muted); display:grid; place-items:center; cursor:pointer;
   transition:color var(--t-fast) var(--ease-out),background var(--t-fast) var(--ease-out)}

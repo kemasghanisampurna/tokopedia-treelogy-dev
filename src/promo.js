@@ -85,6 +85,27 @@ export function recipesForOrder(edited, order) {
   return merged;
 }
 
+/**
+ * The offer's packs as the worklists badge and filter them (operator, 10 Dec 2026): on
+ * Process and Labels the team sees which parcels take the offer's contents, and can take
+ * those first. The SKUs are the recipe keys above, so a badge never disagrees with what
+ * the warehouse books.
+ */
+export const PROMO_PACKS = Object.freeze([
+  Object.freeze({ id: 'caps', label: '12.12 Capsules 270', note: '360 capsules: two 180-capsule tins', skus: Object.freeze(['OMC-270-001']) }),
+  Object.freeze({ id: 'io', label: '12.12 Inside Out', note: 'Moringa Oil 60 mL instead of 30 mL', skus: Object.freeze(['Inside-Out-Protocol', 'Inside-Out-60-Protocol180+30']) }),
+]);
+
+/** The offer packs an order holds: none unless the order is in the offer. */
+export function promoPacksOf(order) {
+  if (!inPromo(order)) return [];
+  const sold = new Set();
+  for (const line of order.lines ?? []) {
+    if ((Number(line?.qty) || 0) > 0) sold.add(String(line.sku ?? '').trim());
+  }
+  return PROMO_PACKS.filter((pack) => pack.skus.some((sku) => sold.has(sku)));
+}
+
 /** Where the offer stands at `now` (ms): upcoming, live or ended. */
 export function promoPhase(now = Date.now()) {
   const at = Math.floor(now / 1000);

@@ -1,5 +1,6 @@
 import { searchOrders as rankOrders } from './fuzzy.js';
 import { saleValue } from './sales/value.js';
+import { PROMO_PACKS, promoPacksOf } from './promo.js';
 import { loadConfig } from './config.js';
 import { searchOrders, getOrderDetail } from './orders.js';
 import { refreshAccessToken as refreshTikTokToken, persistTokens, hydrateFromBundle } from './auth.js';
@@ -685,6 +686,32 @@ export function summarize(orders) {
   }
 
   return { all, byChannel };
+}
+
+/**
+ * What 12.12 has sold so far (operator, 10 Dec 2026), for the strip on the orders page:
+ * the orders holding an offer pack, what they were sold for, and the units of each pack.
+ * Counted as the cards count revenue, and only once paid: an unpaid order has sold
+ * nothing yet, the same rule as the quota (src/promo.js).
+ */
+const UNSOLD = new Set(['unpaid', 'cancelled', 'returned', 'refunded']);
+export function summarizePromo(orders) {
+  const out = { orders: 0, revenue: 0, units: Object.fromEntries(PROMO_PACKS.map((pack) => [pack.id, 0])) };
+  for (const order of orders ?? []) {
+    if (UNSOLD.has(order.stage)) continue;
+    const packs = promoPacksOf(order);
+    if (!packs.length) continue;
+    out.orders += 1;
+    out.revenue += saleValue(order) ?? (Number(order.total) || 0);
+    for (const line of order.lines ?? []) {
+      const qty = Number(line?.qty) || 0;
+      if (qty <= 0) continue;
+      const sku = String(line.sku ?? '').trim();
+      for (const pack of packs) if (pack.skus.includes(sku)) out.units[pack.id] += qty;
+    }
+  }
+  out.revenue = Math.round(out.revenue);
+  return out;
 }
 
 /**

@@ -23,7 +23,7 @@ import { goodsLinesOf, giftLinesOf, GIFT_CHANNELS } from './gift-lines.js';
 import { giftEligibility } from './order-gifts.js';
 import { phoneForCourier, phoneForWa, phoneDisplay, waLink } from './phone.js';
 import { assetHead } from './assets.js';
-import { PROMO, promoPhase, capsUnitsNow } from './promo.js';
+import { PROMO, PROMO_PACKS, promoPhase, capsUnitsNow, promoPacksOf } from './promo.js';
 
 /** Server-rendered omnichannel dashboard. No secrets and no user input reach the markup unescaped. */
 
@@ -355,16 +355,20 @@ function channelTag(order) {
  * change, so a number always says how many rows ticking it would add. The boxes carry no
  * name, so the print form never posts them.
  */
+// Between the 12.12 packs one row holds (promoOf), so a row can match either filter.
+const PROMO_SPLIT = '|';
 const MULTI_FILTERS = {
   ch: { word: 'Channel', all: 'All channels', blank: 'No channel' },
   carrier: { word: 'Courier', all: 'All couriers', blank: 'No courier yet' },
   // A parcel of two products or more has no product of its own: that is "Lainnya".
   products: { word: 'Product', all: 'All products', blank: 'Other', hint: 'More than one product', sort: 'name' },
+  // An order can hold both packs, so a row carries every pack it holds and counts under each.
+  promo: { word: '12.12', all: 'All orders', blank: 'Not 12.12', split: PROMO_SPLIT },
 };
 function multiFilter(key) {
   const f = MULTI_FILTERS[key];
   const said = escape(`Filter by ${f.word.toLowerCase()}`);
-  return `<details class="lbf lbm" data-multi="${key}" data-blank="${escape(f.blank)}"${f.hint ? ` data-hint="${escape(f.hint)}"` : ''}${f.sort ? ` data-sort="${f.sort}"` : ''}>`
+  return `<details class="lbf lbm" data-multi="${key}" data-blank="${escape(f.blank)}"${f.hint ? ` data-hint="${escape(f.hint)}"` : ''}${f.sort ? ` data-sort="${f.sort}"` : ''}${f.split ? ` data-split="${escape(f.split)}"` : ''}>`
     + `<summary class="lbf__w" aria-label="${said}">${escape(f.word)}</summary>`
     + `<div class="lbm__pop" role="group" aria-label="${said}"><div class="lbm__list"></div><p class="lbm__none" hidden>No options</p>`
     + `<button type="button" class="lbm__clr">${escape(f.all)}</button></div></details>`;
@@ -375,6 +379,16 @@ function channelLabel(order) {
   const source = order.channel === 'manual' ? PREFIXES[order.source]?.label : null;
   return source ?? channelMeta(order.channel).label;
 }
+/**
+ * The 12.12 packs a row holds (src/promo.js PROMO_PACKS): a badge each, so the team sees
+ * which parcels take the offer's contents, and the value the 12.12 filters read.
+ */
+const promoOf = (order) => promoPacksOf(order).map((pack) => pack.label).join(PROMO_SPLIT);
+// Only on a row that holds a pack: every other row reads as "Not 12.12" without it.
+const promoAttr = (order) => { const v = promoOf(order); return v ? ` data-promo="${escape(v)}"` : ''; };
+const promoBadges = (order) => promoPacksOf(order)
+  .map((pack) => `<span class="p12" title="${escape(`${pack.label}: ${pack.note}`)}">${escape(pack.label)}</span>`).join('');
+
 /** The courier a row is filtered by: as the platform names it, or none yet. */
 const carrierOf = (order) => String(order.carrier ?? '').trim();
 /**
@@ -1469,6 +1483,54 @@ ${script}
 }
 
 /**
+ * 12.12 so far, over the whole offer rather than the range on screen (src/omni.js
+ * summarizePromo): revenue of the orders holding an offer pack, and the units of each
+ * pack. It keeps itself current while the page is open (PROMO_STRIP_SCRIPT).
+ */
+export function promoStrip(promo) {
+  if (!promo) return '';
+  const metric = (key, value, label, title) => `<div class="p12s__m" title="${escape(title)}">
+      <b class="p12s__v" data-p12="${key}">${escape(value)}</b><span class="p12s__l">${label}</span></div>`;
+  const units = (n) => Number(n || 0).toLocaleString('id-ID');
+  return `<section class="p12s" aria-label="12.12 so far">
+    <span class="p12s__tag">12.12</span>
+    ${metric('revenue', rupiah(promo.revenue), `12.12 revenue &middot; <i data-p12="orders">${units(promo.orders)}</i> orders`, 'Paid Shopify orders holding a 12.12 pack, since 10 Dec 00:01 WITA, whatever range is chosen above')}
+    ${metric('caps', units(promo.units.caps), `Capsules 270 sold &middot; quota ${units(PROMO.caps.quota)}`, 'Capsules 3 months (OMC-270-001) units in paid 12.12 orders')}
+    ${metric('io', units(promo.units.io), 'Inside Out sold', 'Inside Out Protocol and Inside Out 60 Days units in paid 12.12 orders')}
+    <span class="p12s__at">live &middot; <i data-p12="at">${escape(clockWib(promo.at))}</i></span>
+  </section>`;
+}
+function clockWib(ms) {
+  return new Date(Number(ms) || Date.now()).toLocaleTimeString('en-GB', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit' }) + ' WIB';
+}
+const PROMO_STRIP_SCRIPT = `
+(function () {
+  var strip = document.querySelector('.p12s');
+  if (!strip || !window.fetch) return;
+  var put = function (key, text) { var el = strip.querySelector('[data-p12="' + key + '"]'); if (el && el.textContent !== text) el.textContent = text; };
+  var n = function (v) { return Number(v || 0).toLocaleString('id-ID'); };
+  var clock = ${clockWib.toString()};
+  var pull = function () {
+    if (document.hidden) return;
+    fetch('/api/dashboard?view=orders&promo1212=1', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(function (p) {
+        put('revenue', 'Rp' + n(p.revenue));
+        put('orders', n(p.orders));
+        put('caps', n(p.units && p.units.caps));
+        put('io', n(p.units && p.units.io));
+        put('at', clock(p.at));
+      })
+      .catch(function () {});
+  };
+  // Twenty seconds: the orders behind it are cached for fifteen, so asking faster only
+  // reads the same answer again.
+  setInterval(pull, 20000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) pull(); });
+})();
+`;
+
+/**
  * Orders view. `orders` is the filtered list for the range; `summary` is over the whole
  * range, so the cards and the chip counts keep describing the period while the table
  * shows one page of what the filters left. Filters and page live in the URL.
@@ -1477,7 +1539,7 @@ ${script}
  */
 export function renderDashboard({
   orders, summary, errors, range, truncated = [], maxPerPlatform, shopeeShop, generatedAt,
-  filter = {}, searching = false, refundCounts = null, paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null, flash = null, csrf = null, swap = null, gifts = null }) {
+  filter = {}, searching = false, refundCounts = null, paging = { page: 1, perPage: DEFAULT_PER_PAGE }, baseQuery = '', user = null, flash = null, csrf = null, swap = null, gifts = null, promo = null }) {
   // The popup's picture of each gift comes from the same catalogue the picker shows.
   const giftCtx = gifts ? { ...gifts, bySku: new Map((gifts.catalog ?? []).map((p) => [p.sku, p])) } : null;
   const { all, byChannel } = summary;
@@ -1541,7 +1603,7 @@ export function renderDashboard({
     ${kpiCard({ iconName: 'bell', label: 'Needs action', value: String(all.actionable), tone: all.actionable > 0 ? 'is-act' : '' })}
     ${kpiCard({ iconName: 'truck', label: 'In transit', value: String(inTransit) })}
   </section>`,
-    body: `<section class="chs" aria-label="Per channel">
+    body: `${promoStrip(promo)}<section class="chs" aria-label="Per channel">
     ${Object.keys(CHANNELS).map((id) => channelCard(id, byChannel[id])).join('')}
   </section>
 
@@ -1588,7 +1650,7 @@ ${orders.fuzzy ? `<div class="alert alert--soft fz" role="status">${svg('search'
 
   ${exportDialog(range)}`,
     style: ORDER_DETAIL_STYLE + EXPORT_STYLE,
-    script: ORDER_DETAIL_SCRIPT + EXPORT_SCRIPT,
+    script: ORDER_DETAIL_SCRIPT + EXPORT_SCRIPT + (promo ? PROMO_STRIP_SCRIPT : ''),
   });
 }
 
@@ -2489,6 +2551,13 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
     const name = order.carrier || 'Not set yet';
     carriers.set(name, (carriers.get(name) ?? 0) + 1);
   }
+  // The 12.12 packs, a filter of their own: the offer's parcels can be arranged first.
+  const promoChips = PROMO_PACKS
+    .map((pack) => [pack, rows.filter(({ order }) => promoPacksOf(order).includes(pack)).length])
+    .filter(([, n]) => n > 0)
+    .map(([pack, n]) => `<button class="chip" type="button" data-promo="${escape(pack.label)}" title="${escape(pack.note)}"
+      >${escape(pack.label)} <b>${n}</b></button>`)
+    .join('');
   const carrierChips = [...carriers.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .map(([name, n]) => `<button class="chip" type="button" data-carrier="${escape(name)}"
@@ -2547,13 +2616,13 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
    * as good a thing to find as a card.
    */
   const row = ({ order: o, next }) => `<tr class="wo" data-carrier="${escape(o.carrier || 'Not set yet')}"
-      data-early="${o.createdAt < cutoff ? '1' : '0'}">
+     ${promoAttr(o)} data-early="${o.createdAt < cutoff ? '1' : '0'}">
       <td class="wtab__pick">
         ${next.action === 'seller_centre' ? '' : `<input class="wo__pick" type="checkbox" name="order" value="${escape(o.channel)}:${escape(o.id)}" checked
           aria-label="Select ${escape(o.id)}">`}
       </td>
       <td>${channelTag(o)}</td>
-      <td class="mono nowrap">${escape(o.id)}</td>
+      <td class="nowrap"><span class="mono">${escape(o.id)}</span>${promoBadges(o)}</td>
       <td class="wtab__who">${escape(o.buyer) || '<span class="dim">no name</span>'}</td>
       <td class="dim nowrap">${escape(dateTime(o.createdAt, o.channel))}</td>
       <td class="num mono nowrap">${orderWorth(o)}</td>
@@ -2715,17 +2784,24 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
    */
   var courierChips = Array.prototype.slice.call(form.querySelectorAll('.wl__bar button[data-carrier]'));
   var earlyChip = form.querySelector('.wl__bar button[data-early]');
+  // 12.12 is a third axis: the ticked packs, any of them (a row can hold both).
+  var promoChips = Array.prototype.slice.call(form.querySelectorAll('.wl__bar button[data-promo]'));
   var chosen = [];
+  var promos = [];
   var onlyEarly = false;
 
   function wanted(card) {
     if (onlyEarly && card.dataset.early !== '1') return false;
+    if (promos.length) {
+      var held = card.dataset.promo ? card.dataset.promo.split(${JSON.stringify(PROMO_SPLIT)}) : [];
+      if (!held.some(function (p) { return promos.indexOf(p) !== -1; })) return false;
+    }
     if (chosen.length === 0) return true;
     return chosen.indexOf(card.dataset.carrier) !== -1;
   }
 
   function paint() {
-    var filtering = chosen.length > 0 || onlyEarly;
+    var filtering = chosen.length > 0 || promos.length > 0 || onlyEarly;
     picks.forEach(function (p) {
       var card = p.closest('.wo');
       var hit = wanted(card);
@@ -2738,6 +2814,11 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
       // The "all" chip reads as on precisely when nothing narrows the couriers, which is
       // what it means rather than what it does.
       var on = name === '' ? chosen.length === 0 : chosen.indexOf(name) !== -1;
+      c.classList.toggle('is-on', on);
+      c.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    promoChips.forEach(function (c) {
+      var on = promos.indexOf(c.dataset.promo) !== -1;
       c.classList.toggle('is-on', on);
       c.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
@@ -2760,6 +2841,13 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
       paint();
     });
   });
+  promoChips.forEach(function (chip) {
+    chip.addEventListener('click', function () {
+      var at = promos.indexOf(chip.dataset.promo);
+      if (at === -1) promos.push(chip.dataset.promo); else promos.splice(at, 1);
+      paint();
+    });
+  });
   if (earlyChip) earlyChip.addEventListener('click', function () { onlyEarly = !onlyEarly; paint(); });
 
   paint();
@@ -2773,6 +2861,7 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
           <div class="wl__bar">
             <button class="chip is-on" type="button" data-carrier="">All couriers <b>${rows.length}</b></button>
             ${carrierChips}
+            ${promoChips ? `<span class="wl__sep" aria-hidden="true"></span>${promoChips}` : ''}
             ${early > 0 && early < rows.length
               ? `<span class="wl__sep" aria-hidden="true"></span>
                  <button class="chip" type="button" data-early>In before ${DISPATCH_HOUR_WITA}.00 WITA <b>${early}</b></button>`
@@ -4820,12 +4909,12 @@ function labelRowHtml({ order: o, readiness, entry = null, assigned = null }, { 
   const isShort = short.length > 0;
   if (held || isShort) on = false;
   const why = [extra || (readiness.unavailable ? 'label cannot be reprinted after pickup' : ''), held ? `printed by ${heldBy} - release their task first to print it yourself` : ''].filter(Boolean).join(' · ');
-  return `<tr data-id="${escape(String(o.id).toLowerCase())}" data-ch="${escape(channelLabel(o))}" data-carrier="${escape(carrierOf(o))}" data-products="${escape(soleProductOf(o))}"${batchKey ? ` data-batch="${escape(batchKey)}"` : ''}${out ? ' data-out="1" hidden' : ''}>
+  return `<tr data-id="${escape(String(o.id).toLowerCase())}" data-ch="${escape(channelLabel(o))}" data-carrier="${escape(carrierOf(o))}" data-products="${escape(soleProductOf(o))}"${promoAttr(o)}${batchKey ? ` data-batch="${escape(batchKey)}"` : ''}${out ? ' data-out="1" hidden' : ''}>
       <td>${gone ? '' : `<input class="pick" type="checkbox" name="order" value="${escape(o.channel)}:${escape(o.id)}"${on ? ' checked' : ''}${held ? ` data-held="${escape(heldBy)}"` : ''}${isShort ? ' data-short="1"' : ''}${stock}
         ${batchKey ? `data-batch="${escape(batchKey)}"` : ''}${out ? ' disabled' : ''} aria-label="Print label ${escape(o.id)}">`}</td>
       <td>${channelTag(o)}</td>
       <td>
-        <span class="mono nowrap">${escape(o.id)}</span>
+        <span class="mono nowrap">${escape(o.id)}</span>${promoBadges(o)}
         <span class="pick__s">${escape(dateTime(o.createdAt, o.channel))} &middot; ${escape(o.carrier) || 'no courier yet'}</span>
       </td>
       <td class="nowrap">${escape(o.buyer) || '<span class="dim">&mdash;</span>'}</td>
@@ -6869,7 +6958,7 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
             <thead><tr>
               <th><input type="checkbox" id="head" checked aria-label="Select all"></th>
               ${showReprints ? '<th>Channel</th><th>Order</th>' : `<th>${multiFilter('ch')}</th>
-              <th><span class="lbf__row">Order ${multiFilter('carrier')}${multiFilter('products')}</span></th>`}<th>Buyer</th><th>Assigned</th><th>Label</th>
+              <th><span class="lbf__row">Order ${multiFilter('carrier')}${multiFilter('products')}${multiFilter('promo')}</span></th>`}<th>Buyer</th><th>Assigned</th><th>Label</th>
             </tr></thead>
             <tbody id="lb-rows">${rows}</tbody>
             <tbody id="lbq-more"></tbody>
@@ -7212,7 +7301,12 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
         boxes: {}, order: '',
       };
     });
-    function valueOf(row, x) { return row.getAttribute('data-' + x.key) || ''; }
+    // Most headings have one value a row; one marked data-split (12.12) can have several.
+    function valuesOf(row, x) {
+      var raw = row.getAttribute('data-' + x.key) || '';
+      var sep = x.m.getAttribute('data-split');
+      return sep && raw ? raw.split(sep) : [raw];
+    }
     function ticked(x) {
       var out = [];
       for (var k in x.boxes) if (x.boxes[k].input.checked) out.push(x.boxes[k].value);
@@ -7220,7 +7314,8 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     }
     function passesOne(row, x) {
       var want = ticked(x);
-      return !want.length || want.indexOf(valueOf(row, x)) !== -1;
+      if (!want.length) return true;
+      return valuesOf(row, x).some(function (v) { return want.indexOf(v) !== -1; });
     }
     function passes(row, skip) {
       return multis.every(function (x) { return x === skip || passesOne(row, x); });
@@ -7256,9 +7351,12 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
         var all = {}, here = {};
         rows.forEach(function (row) {
           if (!searched(row, needle)) return;
-          var k = 'v:' + valueOf(row, x);
-          all[k] = (all[k] || 0) + 1;
-          if (passes(row, x)) here[k] = (here[k] || 0) + 1;
+          var through = passes(row, x);
+          valuesOf(row, x).forEach(function (v) {
+            var k = 'v:' + v;
+            all[k] = (all[k] || 0) + 1;
+            if (through) here[k] = (here[k] || 0) + 1;
+          });
         });
         // A ticked choice stays listed even when the search leaves it nothing.
         for (var t in x.boxes) if (x.boxes[t].input.checked && !all[t]) all[t] = 0;
