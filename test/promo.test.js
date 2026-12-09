@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROMO, inPromo, recipesForOrder, setPromoEnded, promoPhase, PROMO_DOC } from '../src/promo.js';
-import { noteCapsOrders, noteWebhookOrder } from '../src/promo-run.js';
+import { noteCapsOrders, noteWebhookOrder, endIfDue } from '../src/promo-run.js';
 import { writeDoc, readDoc } from '../src/store/index.js';
 import { itemsForOrder, openWarehouse, emptyWarehouse, applyOrders, OPENING_AT } from '../src/warehouse.js';
 import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, flagPromoEnded, PROMO_HANDLES, pollCapsOrders } from '../src/shopify/promo-names.js';
@@ -262,4 +262,25 @@ test('the poll counts paid orders only', async () => {
   const gql = async () => ({ orders: { pageInfo: { hasNextPage: false }, nodes: [node('a', 'PAID', 2), node('b', 'PENDING', 3), node('c', 'PARTIALLY_REFUNDED', 1), node('d', 'AUTHORIZED', 5)] } });
   const list = await pollCapsOrders({ since: new Date().toISOString(), gql });
   assert.deepEqual(list.map((o) => [o.id, o.units]), [['a', 2], ['b', 0], ['c', 1], ['d', 0]]);
+});
+
+test('the offer runs until 14 Dec 23:59 WITA and ends by itself then', async () => {
+  assert.equal(new Date(PROMO.until * 1000).toISOString(), '2026-12-14T15:59:00.000Z');
+  assert.equal(inPromo(order('Inside-Out-Protocol', PROMO.until - 1)), true);
+  assert.equal(inPromo(order('Inside-Out-Protocol', PROMO.until)), false);
+  assert.equal(promoPhase(PROMO.until * 1000), 'ended');
+  await writeDoc(PROMO_DOC, { activatedAt: PROMO.from + 5 });
+  assert.equal(await endIfDue((PROMO.until - 1) * 1000), null);
+  const doc = await endIfDue((PROMO.until + 40) * 1000);
+  assert.equal(doc.endedAt, PROMO.until);
+  assert.match(doc.endedBy, /jadwal/);
+  // A quota end that already happened is kept.
+  await writeDoc(PROMO_DOC, { activatedAt: PROMO.from + 5, endedAt: PROMO.from + 900, endedBy: 'kuota 1850 Capsules 3 months' });
+  assert.equal((await endIfDue((PROMO.until + 40) * 1000)).endedAt, PROMO.from + 900);
+});
+
+test('orders placed after the scheduled end never count toward the quota', async () => {
+  await writeDoc(PROMO_DOC, { activatedAt: PROMO.from + 5 });
+  const doc = await noteCapsOrders([{ id: 'after', at: PROMO.until + 5, units: 3 }], { now: (PROMO.until + 10) * 1000, onClose: () => {} });
+  assert.equal(doc.caps.units.after, undefined);
 });

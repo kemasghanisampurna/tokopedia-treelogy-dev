@@ -191,12 +191,12 @@ export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, 
   const chips = (recipe) => Object.entries(recipe ?? {}).map(([code, per]) => `<span class="wh__part ${TONE[items[code]?.group ?? 'pack'] ?? ''}" title="${escape(code)}"><i class="wh__dot" aria-hidden="true"></i>${per > 1 ? `<b class="mono">${per}×</b> ` : ''}${escape(items[code]?.name ?? code)}</span>`).join('');
   const unlisted = PRODUCTS.filter((p) => !sets.some((x) => x.p.sku === p.sku))
     .sort((a, b) => productLabel(a).localeCompare(productLabel(b)));
-  // The 12.12 offer's contents for Shopify orders placed during it (src/promo.js); ended
-  // here by a person, there is no end date.
+  // The 12.12 offer's contents for Shopify orders placed during it (src/promo.js). It ends
+  // by itself at 14 Dec 23:59 WITA or at the quota; End here stops it earlier.
   const phase = promoPhase();
   const promoPanel = phase === 'ended' ? '' : `<div class="wh__promo">
       <p class="wh__promo-h"><b>12.12 offer</b> · Shopify orders ${phase === 'live' ? 'placed since' : 'placed from'} 10 Dec 00:01 WITA ship:</p>
-      <p class="wh__promo-h">Capsules 3 months quota: <b class="mono">${capsUnitsNow().toLocaleString('id-ID')} / ${PROMO.caps.quota.toLocaleString('id-ID')}</b> units. Reaching it ends 12.12 for every product, Inside Out included.</p>
+      <p class="wh__promo-h">Capsules 3 months quota: <b class="mono">${capsUnitsNow().toLocaleString('id-ID')} / ${PROMO.caps.quota.toLocaleString('id-ID')}</b> units. 12.12 ends at 14 Dec 23:59 WITA or when this is reached, whichever comes first, for every product, Inside Out included.</p>
       <ul class="wh__sets">${Object.entries(PROMO.recipes).map(([sku, recipe]) => {
         const p = PRODUCTS.find((x) => x.sku === sku);
         return `<li class="wh__set"><span class="wh__setname">${escape(p ? productLabel(p) : sku)}</span><span class="wh__parts">${chips(recipe)}</span></li>`;

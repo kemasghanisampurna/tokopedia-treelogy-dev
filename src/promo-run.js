@@ -14,7 +14,8 @@ import { findProduct } from './master.js';
  *   while it runs               new offer orders are tagged "12.12 offer"
  *   while it runs               3 months units are counted toward the 1850 quota from the
  *                               order webhooks, with a poll behind them
- *   when the quota is reached   it ends by itself, exactly as below
+ *   at 14 Dec 23:59 WITA, or    it ends by itself, whichever comes first, exactly as below
+ *   when the quota is reached
  *   or a person ends it         both rollout themes drop every 12.12 element, the names go
  *                               back to exactly what they were, report
  *
@@ -29,6 +30,7 @@ const MAX_TRIES = 5;
 const RECHECK_MS = 10 * 60_000;
 const CAPS_POLL_MS = 20_000;
 const CAPS = PROMO.caps;
+const SCHEDULE = 'jadwal 14 Des 23:59 WITA';
 
 const fmtWita = (at) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Makassar', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at * 1000)) + ' WITA';
 
@@ -57,7 +59,7 @@ async function preflight(now) {
   const left = Math.max(0, PROMO.from - Math.floor(now / 1000));
   const html = [
     `<b>🗓 12.12 offer dijadwalkan</b>`,
-    `Aktif ${fmtWita(PROMO.from)} (${Math.floor(left / 3600)} jam ${Math.floor((left % 3600) / 60)} menit lagi), pesanan Shopify saja, tanpa akhir otomatis.`,
+    `Aktif ${fmtWita(PROMO.from)} (${Math.floor(left / 3600)} jam ${Math.floor((left % 3600) / 60)} menit lagi), pesanan Shopify saja. Berakhir ${fmtWita(PROMO.until)} atau saat kuota ${CAPS.quota} Capsules 3 months tercapai, mana yang lebih dulu.`,
     '',
     `<b>Breakdown stok selama 12.12</b>\n${recipeLines()}`,
     '',
@@ -152,7 +154,9 @@ async function revert(doc, now) {
   const html = [
     fresh.caps?.closedAt
       ? `<b>🔒 Kuota 12.12 tercapai - 12.12 selesai</b> (${fmtWita(doc.endedAt)})\nCapsules 3 months: ${units} unit dari kuota ${CAPS.quota}${units > CAPS.quota ? ` (lebih ${units - CAPS.quota} dari pesanan yang masuk bersamaan, tetap dapat offer)` : ''}.`
-      : `<b>🏁 12.12 offer diakhiri</b> ${escapeHtml(doc.endedBy ? `oleh ${doc.endedBy} ` : '')}(${fmtWita(doc.endedAt)})`,
+      : doc.endedBy === SCHEDULE
+        ? `<b>⏰ Waktu 12.12 habis - 12.12 selesai</b> (${fmtWita(doc.endedAt)})\nCapsules 3 months terjual: ${units} dari kuota ${CAPS.quota}.`
+        : `<b>🏁 12.12 offer diakhiri</b> ${escapeHtml(doc.endedBy ? `oleh ${doc.endedBy} ` : '')}(${fmtWita(doc.endedAt)})`,
     '',
     flags.errors.length ? `❌ Tema rollout: ${escapeHtml(flags.errors.join('; '))}` : '✅ PDP Capsules + Inside Out kembali normal di tema rollout A dan B',
     '',
@@ -205,7 +209,7 @@ export async function noteCapsOrders(list, { now = Date.now(), onClose = () => p
     const caps = { ...(d.caps ?? {}), units: { ...(d.caps?.units ?? {}) }, seen: { ...(d.caps?.seen ?? {}) } };
     let changed = false;
     for (const o of list) {
-      if (!o?.id || !(o.at >= PROMO.from)) continue;
+      if (!o?.id || !(o.at >= PROMO.from) || o.at >= PROMO.until) continue;
       const updated = Number(o.updated) || 0;
       if (updated && updated < (caps.seen[o.id] ?? 0)) continue;
       const units = Math.max(0, Math.floor(Number(o.units) || 0));
@@ -218,7 +222,8 @@ export async function noteCapsOrders(list, { now = Date.now(), onClose = () => p
     if (!changed) return { ...d, caps };
     if (unitsOf(caps) < CAPS.quota) return { ...d, caps };
     closedNow = true;
-    return { ...d, caps: { ...caps, closedAt: at }, endedAt: at, endedBy: `kuota ${CAPS.quota} Capsules 3 months` };
+    const end = Math.min(at, PROMO.until);
+    return { ...d, caps: { ...caps, closedAt: end }, endedAt: end, endedBy: `kuota ${CAPS.quota} Capsules 3 months` };
   }, {});
   if (doc?.endedAt) setPromoEnded(doc.endedAt);
   setCapsUnits(unitsOf(doc?.caps));
@@ -255,7 +260,8 @@ export async function promoTick(now = Date.now()) {
   if (running) return;
   running = true;
   try {
-    const doc = (await readDoc(PROMO_DOC).catch(() => null)) ?? {};
+    let doc = (await readDoc(PROMO_DOC).catch(() => null)) ?? {};
+    if (!doc.endedAt) doc = (await endIfDue(now)) ?? doc;
     setPromoEnded(doc.endedAt ?? null);
     setCapsUnits(unitsOf(doc.caps));
     const at = Math.floor(now / 1000);
@@ -284,6 +290,17 @@ export async function promoTick(now = Date.now()) {
   }
 }
 
+/**
+ * Ends the offer at its scheduled last moment once the clock passes it, unless the quota
+ * or a person ended it first. Only the record changes; the tick does the rest.
+ */
+export async function endIfDue(now = Date.now()) {
+  if (Math.floor(now / 1000) < PROMO.until) return null;
+  const doc = await save((cur) => (cur.endedAt ? {} : { endedAt: PROMO.until, endedBy: SCHEDULE }));
+  setPromoEnded(doc?.endedAt ?? PROMO.until);
+  return doc;
+}
+
 /** Ends the offer from now on (the Stok page). The next tick puts the names back. */
 export async function endPromo({ by = '' } = {}, { now = Date.now() } = {}) {
   const at = Math.floor(now / 1000);
@@ -302,4 +319,7 @@ export function startPromoRunner() {
   // Wake exactly at the start rather than up to one tick after it.
   const wait = PROMO.from * 1000 - Date.now();
   if (wait > 0 && wait < 2 ** 31 - 1) setTimeout(run, wait + 500).unref();
+  // And exactly at the scheduled end.
+  const left = PROMO.until * 1000 - Date.now();
+  if (left > 0 && left < 2 ** 31 - 1) setTimeout(run, left + 500).unref();
 }

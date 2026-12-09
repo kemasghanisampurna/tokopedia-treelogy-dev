@@ -13,8 +13,8 @@
  * order belongs to the offer by when it was placed, not when it reaches the picklist, so
  * an order from the evening of the 12th packed on the 13th still ships the offer's goods.
  *
- * There is no end date: the quota below ends it, or a person on the Stok page, and from
- * that moment new orders take the usual contents again. The 3 mL oil gift stays its own gift line.
+ * It ends at whichever comes first: 14 Dec 23:59 WITA, the quota below, or a person
+ * pressing End on the Stok page. From that moment new orders take the usual contents. The 3 mL oil gift stays its own gift line.
  *
  * The offer has a quota (operator, 9 Dec 2026): 1850 units of Capsules 3 months in paid
  * orders, counted from Shopify's order webhooks the moment an order is paid
@@ -30,6 +30,8 @@ export const PROMO = Object.freeze({
   name: '12.12',
   tag: '12.12 offer',
   from: Math.floor(Date.parse('2026-12-10T00:01:00+08:00') / 1000),
+  // The last moment of the offer (operator, 9 Dec 2026): 14 Dec 23:59 WITA.
+  until: Math.floor(Date.parse('2026-12-14T23:59:00+08:00') / 1000),
   channels: Object.freeze(['shopify']),
   recipes: Object.freeze({
     'OMC-270-001': { 'M-037': 2 },
@@ -60,7 +62,7 @@ export function inPromo(order) {
   if (!order || !PROMO.channels.includes(order.channel)) return false;
   const at = Number(order.createdAt);
   if (!(at >= PROMO.from)) return false;
-  return endedAt == null || at < endedAt;
+  return at < PROMO.until && (endedAt == null || at < endedAt);
 }
 
 const MERGED = new WeakMap();
@@ -86,6 +88,6 @@ export function recipesForOrder(edited, order) {
 /** Where the offer stands at `now` (ms): upcoming, live or ended. */
 export function promoPhase(now = Date.now()) {
   const at = Math.floor(now / 1000);
-  if (endedAt != null && at >= endedAt) return 'ended';
+  if (at >= PROMO.until || (endedAt != null && at >= endedAt)) return 'ended';
   return at >= PROMO.from ? 'live' : 'upcoming';
 }
