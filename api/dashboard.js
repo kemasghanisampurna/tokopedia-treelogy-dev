@@ -475,7 +475,7 @@ const ACTION_MENU = {
   ledger: 'products', apply: 'products', price: 'products', ledger_batch: 'stock',
   listing_edit: 'products', listing_active: 'products', product_create: 'products',
   product_save: 'products', product_publish: 'products',
-  wh_move: 'stock', wh_receive: 'stock', wh_recipe: 'stock', wh_refund: 'stock', wh_swap: 'orders',
+  wh_move: 'stock', wh_receive: 'stock', wh_recipe: 'stock', wh_promo_end: 'stock', wh_refund: 'stock', wh_swap: 'orders',
   cs_send: 'stock', cs_move: 'stock', cs_store: 'stock',
   bulk_price: 'products', bulk_stock: 'products', bulk_active: 'products', bulk_publish: 'products', bulk_remove: 'products',
   product_master: 'products', product_remove: 'products',
@@ -1423,6 +1423,16 @@ export async function handleWrite(form, ip, user, csrf) {
    * "changed" is decided here, against that, and nothing untouched is rewritten.
    */
   /** A person's movement on the real shelf. Touches warehouse/stock.json and nothing else. */
+  /** Ends the 12.12 offer (src/promo.js): new Shopify orders take the usual contents again. */
+  if (action === 'wh_promo_end') {
+    const { endPromo } = await import('../src/promo-run.js');
+    const doc = await endPromo({ by: user.name || user.email });
+    return {
+      view: 'stock',
+      message: '12.12 offer ended - new Shopify orders take the usual contents; the variant names on treelogy.com are being put back',
+      audit: { menu: 'stock', verb: 'edit', target: '12.12', summary: `12.12 offer ended at ${new Date((doc?.endedAt ?? 0) * 1000).toISOString()}` },
+    };
+  }
   /**
    * What one product takes off the shelf, set from the page. Only the warehouse document
    * changes; orders already counted keep what they took.

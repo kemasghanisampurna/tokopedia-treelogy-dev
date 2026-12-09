@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { shell, svg, escape, stockExportKit } from '../dashboard-page.js';
 import { PRODUCTS, familyOf } from '../master.js';
 import { GROUPS, recipeOf, REFUND_REASONS } from '../warehouse.js';
+import { PROMO, promoPhase } from '../promo.js';
 import { figuresFor } from '../warehouse-reserve.js';
 import { can as allowed } from '../users.js';
 
@@ -190,9 +191,22 @@ export function renderWarehouse({ warehouse, reserve = null, csrf, flash, user, 
   const chips = (recipe) => Object.entries(recipe ?? {}).map(([code, per]) => `<span class="wh__part ${TONE[items[code]?.group ?? 'pack'] ?? ''}" title="${escape(code)}"><i class="wh__dot" aria-hidden="true"></i>${per > 1 ? `<b class="mono">${per}×</b> ` : ''}${escape(items[code]?.name ?? code)}</span>`).join('');
   const unlisted = PRODUCTS.filter((p) => !sets.some((x) => x.p.sku === p.sku))
     .sort((a, b) => productLabel(a).localeCompare(productLabel(b)));
+  // The 12.12 offer's contents for Shopify orders placed during it (src/promo.js); ended
+  // here by a person, there is no end date.
+  const phase = promoPhase();
+  const promoPanel = phase === 'ended' ? '' : `<div class="wh__promo">
+      <p class="wh__promo-h"><b>12.12 offer</b> · Shopify orders ${phase === 'live' ? 'placed since' : 'placed from'} 10 Dec 00:01 WITA ship:</p>
+      <ul class="wh__sets">${Object.entries(PROMO.recipes).map(([sku, recipe]) => {
+        const p = PRODUCTS.find((x) => x.sku === sku);
+        return `<li class="wh__set"><span class="wh__setname">${escape(p ? productLabel(p) : sku)}</span><span class="wh__parts">${chips(recipe)}</span></li>`;
+      }).join('')}</ul>
+      ${writer ? `<form method="post" data-confirm="End the 12.12 offer now? New Shopify orders take the usual contents again and the variant names on treelogy.com go back.">
+        ${hidden}<input type="hidden" name="action" value="wh_promo_end"><button type="submit" class="wh__btn">End 12.12</button></form>` : ''}
+    </div>`;
   const can = `<section class="wh__grp wh__grp--can" id="isi"><div class="wh__hrow"><h2 class="wh__h">Product contents<span>${sets.length}</span></h2>
       ${writer ? `<button type="button" class="wh__btn wh__btn--add" data-open-new aria-expanded="false">${svg('plus')}<span>Set product contents</span></button>` : ''}</div>
     <p class="wh__sub">Every product that ships deducts all the items inside it.</p>
+    ${promoPanel}
     ${writer ? `<div class="rc__new" hidden data-new>
       <label class="wh__in rc__pick"><span>Product</span><select data-pick><option value="">Select product…</option>${unlisted.map((p) => `<option value="${escape(p.sku)}">${escape(productLabel(p))}</option>`).join('')}</select></label>
       ${unlisted.map((p) => `<div data-new-for="${escape(p.sku)}" hidden>${editor(p.sku, recipeOf(p.sku, edited), false, productLabel(p))}</div>`).join('')}
@@ -421,6 +435,9 @@ const STYLE = `
 .wh .pf__primary:focus-visible{outline:2px solid var(--brand); outline-offset:2px}
 .wh__sets{list-style:none; margin:0; padding:0; display:flex; flex-direction:column}
 .wh__set{display:flex; flex-direction:column; gap:.45rem; padding:.7rem .2rem; border-top:1px solid var(--line)}
+.wh__promo{margin:.4rem 0 .8rem; padding:.7rem .9rem; border-radius:14px; background:color-mix(in srgb,#f5d053 16%,transparent); border:1px solid color-mix(in srgb,#f5d053 45%,transparent)}
+.wh__promo-h{margin:0 0 .2rem; font-size:.85rem}
+.wh__promo form{margin-top:.5rem}
 .wh__set:first-child{border-top:0; padding-top:.2rem}
 .wh__setname{font-size:.88rem; display:flex; align-items:baseline; gap:.45rem; flex-wrap:wrap}
 .wh__setname small{font-size:.74rem; color:var(--muted)}

@@ -23,6 +23,7 @@ import { goodsLinesOf, giftLinesOf, GIFT_CHANNELS } from './gift-lines.js';
 import { giftEligibility } from './order-gifts.js';
 import { phoneForCourier, phoneForWa, phoneDisplay, waLink } from './phone.js';
 import { assetHead } from './assets.js';
+import { PROMO, promoPhase } from './promo.js';
 
 /** Server-rendered omnichannel dashboard. No secrets and no user input reach the markup unescaped. */
 
@@ -740,6 +741,20 @@ export function ageOfData(readAt, generatedAt, settleFailed = false) {
   return { tone: 'bad', text: `oldest row read ${hours} h ago` };
 }
 
+/**
+ * The 12.12 offer in the header: a countdown to 10 Dec 00:01 WITA, then "12.12 is live now"
+ * until a person ends it on the Stok page (src/promo.js). The page ticks it on its own, so
+ * a tab left open across midnight turns live without a reload.
+ */
+export function promoChip(now = Date.now()) {
+  const phase = promoPhase(now);
+  if (phase === 'ended') return '';
+  const live = phase === 'live';
+  const left = Math.max(0, PROMO.from - Math.floor(now / 1000));
+  const hms = [Math.floor(left / 3600), Math.floor((left % 3600) / 60), left % 60].map((n) => String(n).padStart(2, '0')).join(':');
+  return `<span class="promo-chip${live ? ' is-live' : ''}" data-promo-from="${PROMO.from}" title="12.12 offer for Shopify orders, from 10 Dec 00:01 WITA">${live ? '12.12 is live now' : `12.12 in <b class="mono" data-promo-left>${hms}</b>`}</span>`;
+}
+
 export function shell({
   title, range, errors = {}, truncated = [], maxPerPlatform, shopeeShop, generatedAt,
   view, kpis = '', body = '', hideRangeControls = false, script = '', flash = null, scope = null,
@@ -857,6 +872,7 @@ ${celebration(flash)}
       <span class="logo" aria-hidden="true">T</span>
       <span class="brand__n">Treelogy</span>
     </a>
+    ${promoChip()}
     ${nav.tabs}
     <div class="tools">
       ${who}
@@ -884,6 +900,21 @@ ${celebration(flash)}
   ${body}
 </div>
 <script>
+// The 12.12 countdown in the header turns into "12.12 is live now" on the second (promoChip).
+(function () {
+  var c = document.querySelector('.promo-chip[data-promo-from]');
+  if (!c || c.classList.contains('is-live')) return;
+  var from = Number(c.dataset.promoFrom) * 1000;
+  var pad = function (n) { return String(n).padStart(2, '0'); };
+  var tick = function () {
+    var left = Math.max(0, Math.floor((from - Date.now()) / 1000));
+    if (!left) { c.classList.add('is-live'); c.textContent = '12.12 is live now'; clearInterval(timer); return; }
+    var el = c.querySelector('[data-promo-left]');
+    if (el) el.textContent = pad(Math.floor(left / 3600)) + ':' + pad(Math.floor(left % 3600 / 60)) + ':' + pad(left % 60);
+  };
+  var timer = setInterval(tick, 1000);
+  tick();
+})();
 (function () {
   var root = document.documentElement;
   var saved = null;

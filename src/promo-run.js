@@ -1,0 +1,180 @@
+import { readDoc, updateDoc } from './store/index.js';
+import { PROMO, PROMO_DOC, setPromoEnded } from './promo.js';
+import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes } from './shopify/promo-names.js';
+import { sendTelegram, escapeHtml } from './notify/telegram.js';
+import { findProduct } from './master.js';
+
+/**
+ * Runs the 12.12 offer on its own clock, inside the web service.
+ *
+ *   once, soon after a deploy   a check: the Shopify scopes, the names it will change, a
+ *                               report to Telegram, so a missing scope is found by day
+ *   at 10 Dec 00:01 WITA        the variant names change, the offer's orders start being
+ *                               tagged, and a report goes to Telegram
+ *   while it runs               new offer orders are tagged "12.12 offer"
+ *   when a person ends it       the names go back to exactly what they were, report
+ *
+ * Each step is recorded in promo/1212.json before the next is tried, so a restart at any
+ * moment resumes rather than repeats. The warehouse needs none of this: it counts an
+ * order by when it was placed (src/promo.js), whatever this runner is doing.
+ */
+
+const TICK_MS = 20_000;
+const TAG_EVERY_MS = 2 * 60_000;
+const MAX_TRIES = 5;
+
+const fmtWita = (at) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Makassar', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at * 1000)) + ' WITA';
+
+function recipeLines() {
+  return Object.entries(PROMO.recipes).map(([sku, recipe]) => {
+    const p = findProduct(sku);
+    const name = p ? `${p.name}${p.variant ? ` ${p.variant}` : ''}` : sku;
+    return `• ${escapeHtml(name)}: ${Object.entries(recipe).map(([c, n]) => `${n}× ${c}`).join(' + ')}`;
+  }).join('\n');
+}
+
+const changeLine = (c) => `${c.ok === false ? '❌' : c.ok ? '✅' : '•'} ${escapeHtml(c.handle)} ${escapeHtml(c.sku)} ${c.kind === 'label' ? '(label keranjang)' : ''}\n   "${escapeHtml(c.from)}" → "${escapeHtml(c.to)}"${c.idTo ? `\n   ID: "${escapeHtml(c.idFrom)}" → "${escapeHtml(c.idTo)}"` : ''}${c.error ? `\n   ${escapeHtml(c.error)}` : ''}`;
+
+async function save(patch) {
+  return updateDoc(PROMO_DOC, (current) => ({ ...(current ?? {}), ...patch(current ?? {}) }), {});
+}
+
+async function preflight(now) {
+  let scopes = null;
+  let plan = [];
+  const problems = [];
+  try { scopes = await promoScopes(); } catch (error) { problems.push(`scope: ${error.message}`); }
+  try { plan = await planPromoNames(); } catch (error) { problems.push(`rencana nama: ${error.message}`); }
+  const missing = scopes ? Object.entries(scopes).filter(([, ok]) => !ok).map(([s]) => s) : [];
+  const left = Math.max(0, PROMO.from - Math.floor(now / 1000));
+  const html = [
+    `<b>🗓 12.12 offer dijadwalkan</b>`,
+    `Aktif ${fmtWita(PROMO.from)} (${Math.floor(left / 3600)} jam ${Math.floor((left % 3600) / 60)} menit lagi), pesanan Shopify saja, tanpa akhir otomatis.`,
+    '',
+    `<b>Breakdown stok selama 12.12</b>\n${recipeLines()}`,
+    '',
+    `<b>Nama variant yang akan diganti (${plan.length})</b>\n${plan.map(changeLine).join('\n') || '-'}`,
+    '',
+    `<b>Scope Shopify</b> ${scopes ? Object.entries(scopes).map(([s, ok]) => `${ok ? '✅' : '❌'} ${s}`).join('  ') : '?'}`,
+    missing.length ? `⚠️ Tanpa ${missing.join(', ')} langkah 00:01 akan gagal sebagian - tambahkan scope di app Shopify sebelum 00:01.` : '',
+    problems.length ? `⚠️ ${escapeHtml(problems.join('; '))}` : '',
+  ].filter((l) => l !== '').join('\n');
+  console.log(`promo: preflight - ${plan.length} perubahan nama, scope kurang: ${missing.join(', ') || 'tidak ada'}${problems.length ? `, masalah: ${problems.join('; ')}` : ''}`);
+  await sendTelegram(html, { key: `promo-preflight-${PROMO.id}` });
+  await save(() => ({ preflightAt: Math.floor(now / 1000), scopes, missing }));
+}
+
+async function activate(doc, now) {
+  // The plan is read and stored before anything is written, so the originals survive a
+  // restart halfway through; a retry writes only what has not gone through.
+  let plan = doc.plan;
+  if (!plan) {
+    plan = await planPromoNames();
+    await save(() => ({ plan }));
+  }
+  const done = new Set((doc.results ?? []).filter((r) => r.ok).map((r) => `${r.kind}|${r.id}`));
+  const todo = plan.filter((c) => !done.has(`${c.kind}|${c.id}`));
+  const results = await writePromoNames(todo, { forward: true });
+  const all = [...(doc.results ?? []).filter((r) => r.ok), ...results];
+  let tagged = [];
+  let tagError = null;
+  try { tagged = await tagPromoOrders(); } catch (error) { tagError = error.message; }
+  const failed = all.filter((r) => !r.ok);
+  const tries = (doc.tries ?? 0) + 1;
+  const finished = !failed.length || tries >= MAX_TRIES;
+  await save((cur) => ({
+    results: all, tries, lastTagAt: Math.floor(now / 1000),
+    tagged: [...new Set([...(cur.tagged ?? []), ...tagged])],
+    ...(finished ? { activatedAt: Math.floor(now / 1000) } : {}),
+  }));
+  if (!finished) {
+    console.warn(`promo: aktivasi percobaan ${tries} - ${failed.length} gagal, dicoba lagi`);
+    return;
+  }
+  const html = [
+    `<b>🚀 12.12 is live now</b> (${fmtWita(Math.floor(now / 1000))})`,
+    '',
+    `<b>Nama variant Shopify</b> ${failed.length ? `- ${failed.length} gagal` : '- semua berhasil'}\n${all.map(changeLine).join('\n') || '-'}`,
+    '',
+    `<b>Breakdown stok aktif</b> (pesanan Shopify sejak ${fmtWita(PROMO.from)})\n${recipeLines()}`,
+    '',
+    tagError ? `❌ Tag "${PROMO.tag}" gagal: ${escapeHtml(tagError)}` : `🏷 Tag "${PROMO.tag}": ${tagged.length} pesanan${tagged.length ? ` (${escapeHtml(tagged.slice(0, 20).join(', '))})` : ''}, pesanan berikutnya ditandai tiap 2 menit.`,
+  ].join('\n');
+  await sendTelegram(html, { key: `promo-live-${PROMO.id}` });
+}
+
+async function tagNew(doc, now) {
+  let tagged = [];
+  try {
+    tagged = await tagPromoOrders({ endedAt: doc.endedAt ?? null });
+  } catch (error) {
+    console.warn(`promo: tag gagal - ${error.message}`);
+    await sendTelegram(`❌ 12.12: tag "${escapeHtml(PROMO.tag)}" gagal - ${escapeHtml(error.message)}`, { key: `promo-tag-fail-${error.message}` });
+  }
+  await save((cur) => ({ lastTagAt: Math.floor(now / 1000), tagged: [...new Set([...(cur.tagged ?? []), ...tagged])] }));
+}
+
+async function revert(doc, now) {
+  // Orders placed before the end are still tagged, then the names go back.
+  try { await tagPromoOrders({ endedAt: doc.endedAt }); } catch { /* reported by the next tick's log */ }
+  const changed = (doc.results ?? []).filter((r) => r.ok);
+  const results = await writePromoNames(changed, { forward: false });
+  const failed = results.filter((r) => !r.ok);
+  const fresh = (await readDoc(PROMO_DOC).catch(() => null)) ?? doc;
+  await save(() => ({ revertedAt: Math.floor(now / 1000), revertResults: results }));
+  const html = [
+    `<b>🏁 12.12 offer diakhiri</b> ${escapeHtml(doc.endedBy ? `oleh ${doc.endedBy} ` : '')}(${fmtWita(doc.endedAt)})`,
+    '',
+    `<b>Nama variant dikembalikan</b> ${failed.length ? `- ${failed.length} gagal` : '- semua berhasil'}\n${results.map((r) => `${r.ok ? '✅' : '❌'} ${escapeHtml(r.handle)} ${escapeHtml(r.sku)}: "${escapeHtml(r.from)}"${r.idFrom ? ` / "${escapeHtml(r.idFrom)}"` : ''}${r.error ? ` - ${escapeHtml(r.error)}` : ''}`).join('\n') || '-'}`,
+    '',
+    `Pesanan baru kembali memakai breakdown stok normal. Total pesanan bertag "${escapeHtml(PROMO.tag)}": ${(fresh.tagged ?? []).length}.`,
+  ].join('\n');
+  await sendTelegram(html, { key: `promo-end-${PROMO.id}` });
+}
+
+let running = false;
+
+/** One look at the clock and the record; does whatever is due. */
+export async function promoTick(now = Date.now()) {
+  if (running) return;
+  running = true;
+  try {
+    const doc = (await readDoc(PROMO_DOC).catch(() => null)) ?? {};
+    setPromoEnded(doc.endedAt ?? null);
+    const at = Math.floor(now / 1000);
+    if (doc.endedAt) {
+      if (doc.activatedAt && !doc.revertedAt) await revert(doc, now);
+      return;
+    }
+    if (at < PROMO.from) {
+      if (!doc.preflightAt) await preflight(now);
+      return;
+    }
+    if (!doc.activatedAt) { await activate(doc, now); return; }
+    if (!doc.lastTagAt || now - doc.lastTagAt * 1000 >= TAG_EVERY_MS) await tagNew(doc, now);
+  } catch (error) {
+    console.warn(`promo: ${error.message}`);
+  } finally {
+    running = false;
+  }
+}
+
+/** Ends the offer from now on (the Stok page). The next tick puts the names back. */
+export async function endPromo({ by = '' } = {}, { now = Date.now() } = {}) {
+  const at = Math.floor(now / 1000);
+  const doc = await save((cur) => (cur.endedAt ? {} : { endedAt: at, endedBy: by }));
+  setPromoEnded(doc?.endedAt ?? at);
+  setTimeout(() => promoTick().catch(() => {}), 500).unref?.();
+  return doc;
+}
+
+/** Started once by server.js. Disabled with PROMO_RUNNER=0. */
+export function startPromoRunner() {
+  if (process.env.PROMO_RUNNER === '0') return;
+  const run = () => promoTick().catch(() => {});
+  setTimeout(run, 5_000).unref();
+  setInterval(run, TICK_MS).unref();
+  // Wake exactly at the start rather than up to one tick after it.
+  const wait = PROMO.from * 1000 - Date.now();
+  if (wait > 0 && wait < 2 ** 31 - 1) setTimeout(run, wait + 500).unref();
+}

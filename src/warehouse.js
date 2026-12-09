@@ -1,6 +1,7 @@
 import { findProduct, isBundle, allProducts, onMasterChange } from './master.js';
 import { numberOrNull } from './numbers.js';
 import { goodsLinesOf } from './gift-lines.js';
+import { recipesForOrder } from './promo.js';
 
 /**
  * The real warehouse: what is physically on the shelf, item by item.
@@ -197,7 +198,8 @@ export function recipeOf(sku, edited = {}, seen = new Set()) {
 
 /** What an order takes off the shelf, by warehouse item; and the lines it could not place. */
 export function itemsForOrder(order, edited = {}) {
-  return itemsForLines(linesOf(order), edited);
+  // A Shopify order placed during the 12.12 offer ships the offer's contents (src/promo.js).
+  return itemsForLines(linesOf(order), recipesForOrder(edited, order));
 }
 
 /**
@@ -358,7 +360,9 @@ export function applyOrders(doc, orders, { now = Date.now(), admit = false, by =
     const label = `${order.channel === 'manual' ? '' : `${order.channel} `}${order.id}`;
     const undone = UNDONE.has(order.stage);
     const lines = linesOf(order);
-    const read = itemsForLines(lines, next.recipes);
+    // The offer's contents for an order placed during it, by when it was placed.
+    const recipes = recipesForOrder(next.recipes, order);
+    const read = itemsForLines(lines, recipes);
     // A read that came back without any lines says nothing about the order's contents -
     // a platform hiccup is not an instruction to put everything back.
     const known = Object.keys(read.items).length > 0 || read.unknown.length > 0;
@@ -404,7 +408,7 @@ export function applyOrders(doc, orders, { now = Date.now(), admit = false, by =
       // cancelled on the platform. Only the change in lines moves, priced by today's
       // recipes on both sides, so a recipe edited since never re-counts what already left;
       // the order keeps a record of exactly what it took, which is what a cancel returns.
-      const before = itemsForLines(seen.lines, next.recipes).items;
+      const before = itemsForLines(seen.lines, recipes).items;
       const diff = {};
       for (const code of new Set([...Object.keys(before), ...Object.keys(read.items)])) {
         const d = (read.items[code] ?? 0) - (before[code] ?? 0);

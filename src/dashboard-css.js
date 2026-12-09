@@ -108,6 +108,13 @@ body{
   box-shadow:0 0 0 1px rgba(255,255,255,.08) inset, 0 6px 14px -8px color-mix(in srgb,var(--brand) 70%,transparent)}
 .brand__n{font-size:.92rem; font-weight:600; letter-spacing:-.01em; white-space:nowrap}
 .tools{display:flex; gap:.25rem; align-items:center; flex:none; margin-left:auto}
+.promo-chip{display:inline-flex; align-items:center; gap:.35rem; flex:none; white-space:nowrap; padding:.3rem .7rem;
+  border-radius:999px; font-size:.78rem; font-weight:600; letter-spacing:-.01em; color:#213d29; background:#f5d053;
+  box-shadow:0 0 0 1px rgba(33,61,41,.18) inset}
+.promo-chip b{font-weight:700; font-variant-numeric:tabular-nums}
+.promo-chip.is-live{animation:promo-pulse 2.4s ease-in-out infinite}
+@keyframes promo-pulse{50%{box-shadow:0 0 0 1px rgba(33,61,41,.18) inset, 0 0 0 6px rgba(245,208,83,.25)}}
+@media (prefers-reduced-motion:reduce){.promo-chip.is-live{animation:none}}
 .iconbtn{width:38px;height:38px;border-radius:50%;border:1px solid transparent;background:transparent;
   color:var(--muted); display:grid; place-items:center; cursor:pointer;
   transition:color var(--t-fast) var(--ease-out),background var(--t-fast) var(--ease-out)}

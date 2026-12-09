@@ -125,6 +125,11 @@ await import('./src/master-store.js').then(async (m) => { await m.loadMasterOver
 import('./src/db/catalog.js').then((m) => m.startCatalogPublisher())
   .catch((error) => console.warn(`katalog: penerbit tidak jalan - ${error.message}`));
 
+// The 12.12 offer runs on its own clock: names on treelogy.com, order tags, Telegram reports
+// (src/promo-run.js). The warehouse counts offer orders by when they were placed either way.
+import('./src/promo-run.js').then((m) => m.startPromoRunner())
+  .catch((error) => console.warn(`promo: runner tidak jalan - ${error.message}`));
+
 // The label renderer warms up off the critical path, so the first print of the day is
 // as quick as the hundredth.
 setTimeout(() => import('./src/label-raster.js').then((m) => m.warm()).catch((error) => console.warn(`labels: pemanasan render gagal - ${error.message}`)), 4000).unref();
