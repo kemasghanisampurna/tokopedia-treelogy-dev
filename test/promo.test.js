@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PROMO, inPromo, recipesForOrder, setPromoEnded, promoPhase } from '../src/promo.js';
+import { PROMO, inPromo, recipesForOrder, setPromoEnded, promoPhase, setCapsClosed, PROMO_DOC } from '../src/promo.js';
+import { noteCapsOrders, noteWebhookOrder } from '../src/promo-run.js';
+import { writeDoc, readDoc } from '../src/store/index.js';
 import { itemsForOrder, openWarehouse, emptyWarehouse, applyOrders, OPENING_AT } from '../src/warehouse.js';
 import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes } from '../src/shopify/promo-names.js';
 import { promoChip } from '../src/dashboard-page.js';
@@ -15,7 +17,7 @@ import { promoChip } from '../src/dashboard-page.js';
 
 const order = (sku, createdAt, channel = 'shopify', qty = 1) => ({ id: `${channel}-${sku}-${createdAt}`, channel, stage: 'to_ship', createdAt, lines: [{ sku, qty }] });
 
-test.afterEach(() => setPromoEnded(null));
+test.afterEach(() => { setPromoEnded(null); setCapsClosed(null); });
 
 test('starts at 10 Dec 2026 00:01 WITA', () => {
   assert.equal(new Date(PROMO.from * 1000).toISOString(), '2026-12-09T16:01:00.000Z');
@@ -166,4 +168,45 @@ test('the scope check names the app and what it still lacks', async () => {
   assert.deepEqual(res.missing, ['read_translations', 'write_translations']);
   assert.deepEqual(res.app, { title: 'Omni', clientId: 'abc' });
   assert.equal(res.scopes.write_products, true);
+});
+
+test('after the 3 months quota closes, a new 3 months order is the usual pack; Inside Out keeps 60 mL', () => {
+  const closed = PROMO.from + 7200;
+  setCapsClosed(closed);
+  assert.deepEqual(itemsForOrder(order('OMC-270-001', closed - 1)).items, { 'M-037': 2 }, 'placed before the close: free month kept');
+  assert.deepEqual(itemsForOrder(order('OMC-270-001', closed + 1)).items, { 'M-036': 3 });
+  assert.deepEqual(itemsForOrder(order('Inside-Out-Protocol', closed + 1)).items, { 'M-036': 1, 'M-039': 1 });
+});
+
+test('the quota counts units by order, once each, and the order that reaches 1850 closes it', async () => {
+  await writeDoc(PROMO_DOC, { activatedAt: PROMO.from + 5, plan: [] });
+  const now = (PROMO.from + 3600) * 1000;
+  const at = PROMO.from + 60;
+  await noteCapsOrders([{ id: 'o1', at, units: 1000 }, { id: 'o2', at, units: 800 }], { now, onClose: () => {} });
+  // The same order again (webhook retry, poll) is not counted twice.
+  let doc = await noteCapsOrders([{ id: 'o2', at, units: 800 }], { now, onClose: () => {} });
+  assert.equal(doc.caps.closedAt, undefined);
+  // Before the start, and on the wrong side of the window, nothing counts.
+  await noteCapsOrders([{ id: 'early', at: PROMO.from - 10, units: 500 }], { now, onClose: () => {} });
+  doc = await noteCapsOrders([{ id: 'o3', at, units: 60 }], { now, onClose: () => {} });
+  assert.equal(doc.caps.closedAt, PROMO.from + 3600);
+  assert.equal(Object.values(doc.caps.units).reduce((a, b) => a + b, 0), 1860);
+  // An order placed after the close does not count against a quota that is gone.
+  doc = await noteCapsOrders([{ id: 'late', at: PROMO.from + 3700, units: 2 }], { now: now + 200_000, onClose: () => {} });
+  assert.equal(doc.caps.units.late, undefined);
+  assert.deepEqual(itemsForOrder(order('OMC-270-001', PROMO.from + 3700)).items, { 'M-036': 3 });
+});
+
+test('a webhook body counts current quantities of the 3 months SKU only, and a cancel frees nothing twice', async () => {
+  await writeDoc(PROMO_DOC, { activatedAt: PROMO.from + 5 });
+  const created = new Date((PROMO.from + 30) * 1000).toISOString();
+  const body = { admin_graphql_api_id: 'gid://shopify/Order/9', created_at: created, line_items: [
+    { sku: 'OMC-270-001', quantity: 3, current_quantity: 2 }, { sku: 'Inside-Out-Protocol', quantity: 1 } ] };
+  let doc = await noteWebhookOrder(body);
+  assert.equal(doc.caps.units['gid://shopify/Order/9'], 2);
+  doc = await noteWebhookOrder({ ...body, cancelled_at: created });
+  assert.equal(doc.caps.units['gid://shopify/Order/9'], 0);
+  // An order-edit body carries no lines; the poll counts it instead.
+  assert.equal(await noteWebhookOrder({ id: 1, admin_graphql_api_id: 'gid://shopify/Order/1' }), null);
+  assert.ok(await readDoc(PROMO_DOC));
 });

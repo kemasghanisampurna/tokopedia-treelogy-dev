@@ -15,6 +15,12 @@
  *
  * There is no end date: a person ends it on the Stok page, and from that moment new
  * orders take the usual contents again. The 3 mL oil gift stays its own gift line.
+ *
+ * The free month has a quota of its own (operator, 9 Dec 2026): 1850 units of 3 months.
+ * Counted from Shopify's order webhooks the moment they arrive (src/promo-run.js); the
+ * order that reaches the quota closes it, and every 3 months order placed after that is
+ * the usual 3 months again - name, page and warehouse. Orders placed before the close
+ * keep the free month even if they land a few units past 1850: the buyer saw the offer.
  */
 
 export const PROMO = Object.freeze({
@@ -28,6 +34,7 @@ export const PROMO = Object.freeze({
     'Inside-Out-Protocol': { 'M-036': 1, 'M-039': 1 },
     'Inside-Out-60-Protocol180+30': { 'M-037': 1, 'M-039': 1 },
   }),
+  caps: Object.freeze({ sku: 'OMC-270-001', quota: 1850 }),
 });
 
 export const PROMO_DOC = 'promo/1212.json';
@@ -41,6 +48,17 @@ let endedAt = null;
 export const setPromoEnded = (at) => { endedAt = Number(at) > 0 ? Math.floor(Number(at)) : null; };
 export const promoEndedAt = () => endedAt;
 
+/** When the 3 months quota closed, epoch seconds, or null while it is open. */
+let capsClosedAt = null;
+export const setCapsClosed = (at) => { capsClosedAt = Number(at) > 0 ? Math.floor(Number(at)) : null; };
+export const capsClosedAtNow = () => capsClosedAt;
+
+/** Whether a line of this SKU, in an order placed at `at`, still has the offer. */
+export function skuInOffer(sku, at) {
+  if (!(sku in PROMO.recipes)) return false;
+  return !(sku === PROMO.caps.sku && capsClosedAt != null && Number(at) >= capsClosedAt);
+}
+
 /** Whether an order is one the offer applies to. */
 export function inPromo(order) {
   if (!order || !PROMO.channels.includes(order.channel)) return false;
@@ -50,6 +68,7 @@ export function inPromo(order) {
 }
 
 const MERGED = new WeakMap();
+const MERGED_NO_CAPS = new WeakMap();
 const EMPTY = {};
 
 /**
@@ -60,11 +79,16 @@ const EMPTY = {};
 export function recipesForOrder(edited, order) {
   const base = edited && typeof edited === 'object' ? edited : EMPTY;
   if (!inPromo(order)) return base;
-  let merged = MERGED.get(base);
+  const caps = skuInOffer(PROMO.caps.sku, order.createdAt);
+  const cache = caps ? MERGED : MERGED_NO_CAPS;
+  let merged = cache.get(base);
   if (!merged) {
     merged = { ...base };
-    for (const [sku, recipe] of Object.entries(PROMO.recipes)) merged[sku] = { ...recipe };
-    MERGED.set(base, merged);
+    for (const [sku, recipe] of Object.entries(PROMO.recipes)) {
+      if (sku === PROMO.caps.sku && !caps) continue;
+      merged[sku] = { ...recipe };
+    }
+    cache.set(base, merged);
   }
   return merged;
 }

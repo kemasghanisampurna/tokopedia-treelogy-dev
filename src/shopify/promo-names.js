@@ -1,5 +1,5 @@
 import { shopifyGraphql } from './client.js';
-import { PROMO } from '../promo.js';
+import { PROMO, skuInOffer } from '../promo.js';
 
 /**
  * What the 12.12 offer changes on treelogy.com, and puts back when it ends.
@@ -75,6 +75,17 @@ const ORDERS = `query($query: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes { id name createdAt tags lineItems(first: 50) { nodes { sku } } }
   }
+}`;
+
+const CAPS_POLL = `query($query: String!, $after: String) {
+  orders(first: 100, after: $after, query: $query, sortKey: UPDATED_AT) {
+    pageInfo { hasNextPage endCursor }
+    nodes { id name createdAt cancelledAt lineItems(first: 50) { nodes { sku currentQuantity } } }
+  }
+}`;
+
+const CAPS_FLAG = `mutation($metafields: [MetafieldsSetInput!]!) {
+  metafieldsSet(metafields: $metafields) { metafields { id } userErrors { field message } }
 }`;
 
 const TAGS_ADD = `mutation($id: ID!, $tags: [String!]!) {
@@ -204,7 +215,8 @@ export async function tagPromoOrders({ endedAt = null, gql = shopifyGraphql } = 
       const at = Math.floor(Date.parse(order.createdAt) / 1000);
       if (at < PROMO.from || (endedAt != null && at >= endedAt)) continue;
       if (order.tags?.includes(PROMO.tag)) continue;
-      if (!order.lineItems.nodes.some((l) => skus.has(String(l.sku ?? '').trim()))) continue;
+      // After the 3 months quota closed, a 3 months line alone does not make an offer order.
+      if (!order.lineItems.nodes.some((l) => skus.has(String(l.sku ?? '').trim()) && skuInOffer(String(l.sku ?? '').trim(), at))) continue;
       const res = await gql(TAGS_ADD, { id: order.id, tags: [PROMO.tag] });
       fail(`tagsAdd ${order.name}`, res.tagsAdd.userErrors);
       tagged.push(order.name);
@@ -215,3 +227,34 @@ export async function tagPromoOrders({ endedAt = null, gql = shopifyGraphql } = 
   return tagged;
 }
 
+
+/**
+ * The 3 months units in every Shopify order changed since `since` (ISO), for the quota:
+ * the fallback for a webhook that never arrived. A cancelled order counts nothing.
+ */
+export async function pollCapsOrders({ since, gql = shopifyGraphql } = {}) {
+  const query = `created_at:>='${new Date(PROMO.from * 1000).toISOString()}' updated_at:>='${since}'`;
+  const out = [];
+  let after = null;
+  for (let page = 0; page < 20; page++) {
+    const data = await gql(CAPS_POLL, { query, after });
+    for (const o of data.orders.nodes) {
+      const units = o.cancelledAt ? 0 : o.lineItems.nodes
+        .filter((l) => String(l.sku ?? '').trim() === PROMO.caps.sku)
+        .reduce((n, l) => n + (Number(l.currentQuantity) || 0), 0);
+      out.push({ id: o.id, name: o.name, at: Math.floor(Date.parse(o.createdAt) / 1000), units });
+    }
+    if (!data.orders.pageInfo.hasNextPage) break;
+    after = data.orders.pageInfo.endCursor;
+  }
+  return out;
+}
+
+/**
+ * The flag both rollout themes read to drop the 3 months offer card and the poster:
+ * product.metafields.promo1212.caps_closed on the capsules product.
+ */
+export async function setCapsFlag(productId, closed = true, gql = shopifyGraphql) {
+  const data = await gql(CAPS_FLAG, { metafields: [{ ownerId: productId, namespace: 'promo1212', key: 'caps_closed', type: 'boolean', value: String(Boolean(closed)) }] });
+  fail('metafieldsSet caps_closed', data.metafieldsSet.userErrors);
+}

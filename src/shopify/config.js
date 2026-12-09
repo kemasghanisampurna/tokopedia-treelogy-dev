@@ -30,6 +30,8 @@ export function loadShopifyConfig() {
     token: get('SHOPIFY_ADMIN_API') || get('SHOPIFY_ADMIN_TOKEN'),
     clientId: get('SHOPIFY_APP_CLIENT_ID'),
     clientSecret: get('SHOPIFY_APP_CLIENT_SECRET'),
+    // The signing secret Settings > Notifications > Webhooks shows, for webhooks made there.
+    webhookSecret: get('SHOPIFY_WEBHOOK_SECRET'),
     apiVersion: get('SHOPIFY_API_VERSION') || API_VERSION,
   };
 }

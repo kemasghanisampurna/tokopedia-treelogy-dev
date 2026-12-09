@@ -27,11 +27,11 @@ export default async function handler(req, res) {
   }
 
   const config = loadShopifyConfig();
-  const check = verifyShopify({
-    rawBody: raw,
-    header: req.headers['x-shopify-hmac-sha256'],
-    secret: config.clientSecret,
-  });
+  // An app's own subscriptions are signed with its client secret; webhooks made in the
+  // admin's Notifications page are signed with the secret shown there. Either will do.
+  const header = req.headers['x-shopify-hmac-sha256'];
+  let check = verifyShopify({ rawBody: raw, header, secret: config.clientSecret });
+  if (!check.ok && config.webhookSecret) check = verifyShopify({ rawBody: raw, header, secret: config.webhookSecret });
   if (!check.ok) {
     console.warn('webhook/shopify: tanda tangan ditolak');
     res.statusCode = 401;
@@ -46,6 +46,8 @@ export default async function handler(req, res) {
     return res.end('bad json');
   }
   const order = shopifyPushOrder(body);
+  // The 12.12 quota counts this order now, not on the next poll (src/promo-run.js).
+  import('../../src/promo-run.js').then((m) => m.noteWebhookOrder(order)).catch((error) => console.warn(`promo: webhook - ${error.message}`));
 
   // The webhook body is REST-shaped; `admin_graphql_api_id` is the GID the Admin API
   // wants, and the numeric id only becomes one by string surgery, so prefer the former.

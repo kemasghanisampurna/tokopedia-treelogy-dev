@@ -7,6 +7,7 @@ import { sourceShips } from './sales/prefix.js';
 import { ordersInRange } from './db/orders.js';
 import { requestCatalogPublish } from './db/catalog.js';
 import { withGifts } from './order-gifts.js';
+import { PROMO_DOC, setPromoEnded, setCapsClosed } from './promo.js';
 import { applyConsignSales, isConsignSale, sendToStore, storeMove, saveStore, unsell } from './consignment.js';
 
 /**
@@ -63,6 +64,10 @@ const LEFT = new Set(['shipping', 'delivered', 'completed']);
  * difference. Idempotent - run it as often as orders arrive.
  */
 export async function syncWarehouse(orders, { now = Date.now(), update = updateDoc, printed, arranged } = {}) {
+  // The 12.12 offer's end and its 3 months quota decide which contents an order takes;
+  // this may run outside the web process, so it reads them itself.
+  const promo = await readDoc(PROMO_DOC).catch(() => null);
+  if (promo) { setPromoEnded(promo.endedAt ?? null); setCapsClosed(promo.caps?.closedAt ?? null); }
   orders = await withPrintTimes(orders, printed);
   // The shelf remembers what it counted, gifts included; an order read here without its
   // gifts would look edited and put them back. Unreadable gifts stop the count instead.
