@@ -68,7 +68,7 @@ const TRANSLATIONS_REGISTER = `mutation($resourceId: ID!, $translations: [Transl
   }
 }`;
 
-const SCOPES = `{ currentAppInstallation { accessScopes { handle } } }`;
+const SCOPES = `{ currentAppInstallation { app { title apiKey } accessScopes { handle } } }`;
 
 const ORDERS = `query($query: String!, $after: String) {
   orders(first: 100, after: $after, query: $query, sortKey: CREATED_AT) {
@@ -90,7 +90,10 @@ export async function promoScopes(gql = shopifyGraphql) {
   const data = await gql(SCOPES);
   const have = new Set((data.currentAppInstallation?.accessScopes ?? []).map((s) => s.handle));
   const need = ['write_products', 'read_translations', 'write_translations', 'read_orders', 'write_orders'];
-  return Object.fromEntries(need.map((s) => [s, have.has(s)]));
+  const scopes = Object.fromEntries(need.map((s) => [s, have.has(s)]));
+  // Which app the token belongs to, so a missing scope can be added to the right one.
+  const app = data.currentAppInstallation?.app ?? null;
+  return { scopes, missing: need.filter((s) => !have.has(s)), app: app && { title: app.title, clientId: app.apiKey } };
 }
 
 async function translationOf(gql, id, key) {

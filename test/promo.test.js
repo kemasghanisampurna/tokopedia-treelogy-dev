@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROMO, inPromo, recipesForOrder, setPromoEnded, promoPhase } from '../src/promo.js';
 import { itemsForOrder, openWarehouse, emptyWarehouse, applyOrders, OPENING_AT } from '../src/warehouse.js';
-import { planPromoNames, writePromoNames, tagPromoOrders } from '../src/shopify/promo-names.js';
+import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes } from '../src/shopify/promo-names.js';
 import { promoChip } from '../src/dashboard-page.js';
 
 /**
@@ -158,4 +158,12 @@ test('the header counts down, then says 12.12 is live now', () => {
   assert.match(promoChip(PROMO.from * 1000), /12\.12 is live now/);
   setPromoEnded(PROMO.from + 100);
   assert.equal(promoChip((PROMO.from + 200) * 1000), '');
+});
+
+test('the scope check names the app and what it still lacks', async () => {
+  const gql = async () => ({ currentAppInstallation: { app: { title: 'Omni', apiKey: 'abc' }, accessScopes: ['write_products', 'read_orders', 'write_orders'].map((handle) => ({ handle })) } });
+  const res = await promoScopes(gql);
+  assert.deepEqual(res.missing, ['read_translations', 'write_translations']);
+  assert.deepEqual(res.app, { title: 'Omni', clientId: 'abc' });
+  assert.equal(res.scopes.write_products, true);
 });

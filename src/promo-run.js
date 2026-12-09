@@ -22,6 +22,7 @@ import { findProduct } from './master.js';
 const TICK_MS = 20_000;
 const TAG_EVERY_MS = 2 * 60_000;
 const MAX_TRIES = 5;
+const RECHECK_MS = 10 * 60_000;
 
 const fmtWita = (at) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Makassar', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(at * 1000)) + ' WITA';
 
@@ -41,11 +42,12 @@ async function save(patch) {
 
 async function preflight(now) {
   let scopes = null;
+  let missing = [];
+  let app = null;
   let plan = [];
   const problems = [];
-  try { scopes = await promoScopes(); } catch (error) { problems.push(`scope: ${error.message}`); }
+  try { ({ scopes, missing, app } = await promoScopes()); } catch (error) { problems.push(`scope: ${error.message}`); }
   try { plan = await planPromoNames(); } catch (error) { problems.push(`rencana nama: ${error.message}`); }
-  const missing = scopes ? Object.entries(scopes).filter(([, ok]) => !ok).map(([s]) => s) : [];
   const left = Math.max(0, PROMO.from - Math.floor(now / 1000));
   const html = [
     `<b>🗓 12.12 offer dijadwalkan</b>`,
@@ -55,13 +57,13 @@ async function preflight(now) {
     '',
     `<b>Nama variant yang akan diganti (${plan.length})</b>\n${plan.map(changeLine).join('\n') || '-'}`,
     '',
-    `<b>Scope Shopify</b> ${scopes ? Object.entries(scopes).map(([s, ok]) => `${ok ? '✅' : '❌'} ${s}`).join('  ') : '?'}`,
-    missing.length ? `⚠️ Tanpa ${missing.join(', ')} langkah 00:01 akan gagal sebagian - tambahkan scope di app Shopify sebelum 00:01.` : '',
+    `<b>Scope Shopify</b>${app ? ` (app ${escapeHtml(app.title)}, client id ${escapeHtml(app.clientId)})` : ''} ${scopes ? Object.entries(scopes).map(([s, ok]) => `${ok ? '✅' : '❌'} ${s}`).join('  ') : '?'}`,
+    missing.length ? `⚠️ Tanpa ${missing.join(', ')} langkah 00:01 akan gagal sebagian - tambahkan scope di app Shopify sebelum 00:01. Dicek ulang tiap 10 menit.` : '',
     problems.length ? `⚠️ ${escapeHtml(problems.join('; '))}` : '',
   ].filter((l) => l !== '').join('\n');
   console.log(`promo: preflight - ${plan.length} perubahan nama, scope kurang: ${missing.join(', ') || 'tidak ada'}${problems.length ? `, masalah: ${problems.join('; ')}` : ''}`);
   await sendTelegram(html, { key: `promo-preflight-${PROMO.id}` });
-  await save(() => ({ preflightAt: Math.floor(now / 1000), scopes, missing }));
+  await save(() => ({ preflightAt: Math.floor(now / 1000), scopeCheckAt: Math.floor(now / 1000), scopes, missing, app }));
 }
 
 async function activate(doc, now) {
@@ -115,9 +117,11 @@ async function tagNew(doc, now) {
 }
 
 async function revert(doc, now) {
-  // Orders placed before the end are still tagged, then the names go back.
+  // Orders placed before the end are still tagged, then the names go back. Every change
+  // that was tried goes back, not only the ones that fully succeeded: a name can have
+  // changed while its translation failed.
   try { await tagPromoOrders({ endedAt: doc.endedAt }); } catch { /* reported by the next tick's log */ }
-  const changed = (doc.results ?? []).filter((r) => r.ok);
+  const changed = doc.results ?? [];
   const results = await writePromoNames(changed, { forward: false });
   const failed = results.filter((r) => !r.ok);
   const fresh = (await readDoc(PROMO_DOC).catch(() => null)) ?? doc;
@@ -130,6 +134,29 @@ async function revert(doc, now) {
     `Pesanan baru kembali memakai breakdown stok normal. Total pesanan bertag "${escapeHtml(PROMO.tag)}": ${(fresh.tagged ?? []).length}.`,
   ].join('\n');
   await sendTelegram(html, { key: `promo-end-${PROMO.id}` });
+}
+
+/** While a scope is missing, look again every 10 minutes and say so once it is there. */
+async function recheckScopes(doc, now) {
+  let res;
+  try { res = await promoScopes(); } catch (error) { console.warn(`promo: cek scope gagal - ${error.message}`); }
+  await save(() => ({ scopeCheckAt: Math.floor(now / 1000), ...(res ? { scopes: res.scopes, missing: res.missing, app: res.app } : {}) }));
+  if (res && !res.missing.length) {
+    await sendTelegram(`✅ 12.12: scope Shopify sudah lengkap (${escapeHtml(res.app?.title ?? '')}). Ganti nama variant EN + ID siap jalan${Math.floor(now / 1000) < PROMO.from ? ` ${fmtWita(PROMO.from)}` : ''}.`, { key: `promo-scopes-ok-${PROMO.id}` });
+  }
+}
+
+/** Changes that failed (a scope added late, a hiccup) are tried again every 10 minutes. */
+async function retryFailed(doc, now) {
+  const failed = (doc.results ?? []).filter((r) => !r.ok);
+  const again = await writePromoNames(failed, { forward: true });
+  const fixed = new Map(again.filter((r) => r.ok).map((r) => [`${r.kind}|${r.id}`, r]));
+  const results = (doc.results ?? []).map((r) => fixed.get(`${r.kind}|${r.id}`) ?? r);
+  await save(() => ({ results, retryAt: Math.floor(now / 1000) }));
+  if (fixed.size) {
+    const left = results.filter((r) => !r.ok).length;
+    await sendTelegram(`🔁 12.12: ${fixed.size} perubahan nama variant berhasil dicoba ulang${left ? `, ${left} masih gagal` : ' - semua sudah berhasil'}.\n${[...fixed.values()].map(changeLine).join('\n')}`, { key: `promo-retry-${PROMO.id}-${left}` });
+  }
 }
 
 let running = false;
@@ -146,12 +173,15 @@ export async function promoTick(now = Date.now()) {
       if (doc.activatedAt && !doc.revertedAt) await revert(doc, now);
       return;
     }
+    const due = (t) => !t || now - t * 1000 >= RECHECK_MS;
     if (at < PROMO.from) {
       if (!doc.preflightAt) await preflight(now);
+      else if (doc.missing?.length && due(doc.scopeCheckAt)) await recheckScopes(doc, now);
       return;
     }
     if (!doc.activatedAt) { await activate(doc, now); return; }
     if (!doc.lastTagAt || now - doc.lastTagAt * 1000 >= TAG_EVERY_MS) await tagNew(doc, now);
+    if ((doc.results ?? []).some((r) => !r.ok) && due(doc.retryAt ?? doc.activatedAt)) await retryFailed(doc, now);
   } catch (error) {
     console.warn(`promo: ${error.message}`);
   } finally {
