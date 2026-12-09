@@ -16,8 +16,9 @@
  * There is no end date: the quota below ends it, or a person on the Stok page, and from
  * that moment new orders take the usual contents again. The 3 mL oil gift stays its own gift line.
  *
- * The offer has a quota (operator, 9 Dec 2026): 1850 units of Capsules 3 months, counted
- * from Shopify's order webhooks the moment they arrive (src/promo-run.js). The order that
+ * The offer has a quota (operator, 9 Dec 2026): 1850 units of Capsules 3 months in paid
+ * orders, counted from Shopify's order webhooks the moment an order is paid
+ * (src/promo-run.js); an unpaid order counts nothing until it is paid. The order that
  * reaches it ends the whole offer at that second, Inside Out included, exactly as if a
  * person had pressed End: names, both rollout themes and the warehouse go back to normal.
  * Orders placed before that keep the offer even if they land a few units past 1850: the

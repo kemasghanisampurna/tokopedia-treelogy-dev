@@ -1,6 +1,6 @@
 import { readDoc, updateDoc } from './store/index.js';
 import { PROMO, PROMO_DOC, setPromoEnded, setCapsUnits } from './promo.js';
-import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, pollCapsOrders, flagPromoEnded } from './shopify/promo-names.js';
+import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, pollCapsOrders, flagPromoEnded, PAID } from './shopify/promo-names.js';
 import { sendTelegram, escapeHtml } from './notify/telegram.js';
 import { findProduct } from './master.js';
 
@@ -226,12 +226,13 @@ export async function noteCapsOrders(list, { now = Date.now(), onClose = () => p
   return doc;
 }
 
-/** A Shopify order webhook body (REST shape), counted the moment it arrives. */
+/** A Shopify order webhook body (REST shape), counted the moment it arrives paid. */
 export async function noteWebhookOrder(body) {
   if (!Array.isArray(body?.line_items) || !body.created_at) return null;
   const at = Math.floor(Date.parse(body.created_at) / 1000);
   if (!(at >= PROMO.from)) return null;
-  const units = body.cancelled_at ? 0 : body.line_items
+  // Unpaid (pending, authorized) or cancelled: nothing yet; the paid version counts it.
+  const units = body.cancelled_at || !PAID.has(String(body.financial_status ?? '').toLowerCase()) ? 0 : body.line_items
     .filter((l) => String(l.sku ?? '').trim() === CAPS.sku)
     .reduce((n, l) => n + (Number(l.current_quantity ?? l.quantity) || 0), 0);
   const id = body.admin_graphql_api_id || (body.id ? `gid://shopify/Order/${body.id}` : null);

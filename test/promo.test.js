@@ -4,7 +4,7 @@ import { PROMO, inPromo, recipesForOrder, setPromoEnded, promoPhase, PROMO_DOC }
 import { noteCapsOrders, noteWebhookOrder } from '../src/promo-run.js';
 import { writeDoc, readDoc } from '../src/store/index.js';
 import { itemsForOrder, openWarehouse, emptyWarehouse, applyOrders, OPENING_AT } from '../src/warehouse.js';
-import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, flagPromoEnded, PROMO_HANDLES } from '../src/shopify/promo-names.js';
+import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, flagPromoEnded, PROMO_HANDLES, pollCapsOrders } from '../src/shopify/promo-names.js';
 import { promoChip } from '../src/dashboard-page.js';
 
 /**
@@ -205,7 +205,7 @@ test('the quota counts units by order, once each, and the order that reaches 185
 test('a webhook body counts current quantities of the 3 months SKU only, and a cancel frees nothing twice', async () => {
   await writeDoc(PROMO_DOC, { activatedAt: PROMO.from + 5 });
   const created = new Date((PROMO.from + 30) * 1000).toISOString();
-  const body = { admin_graphql_api_id: 'gid://shopify/Order/9', created_at: created, line_items: [
+  const body = { admin_graphql_api_id: 'gid://shopify/Order/9', created_at: created, financial_status: 'paid', line_items: [
     { sku: 'OMC-270-001', quantity: 3, current_quantity: 2 }, { sku: 'Inside-Out-Protocol', quantity: 1 } ] };
   let doc = await noteWebhookOrder(body);
   assert.equal(doc.caps.units['gid://shopify/Order/9'], 2);
@@ -239,4 +239,27 @@ test('ending flags every offer product for both rollout themes, and one refusal 
   const again = await flagPromoEnded({ gql, skip: res.done });
   assert.deepEqual(again.done, []);
   assert.equal(PROMO_HANDLES.length, 3);
+});
+
+test('an order counts toward the quota only once it is paid', async () => {
+  await writeDoc(PROMO_DOC, { activatedAt: PROMO.from + 5 });
+  const created = new Date((PROMO.from + 30) * 1000).toISOString();
+  const body = { admin_graphql_api_id: 'gid://shopify/Order/77', created_at: created, line_items: [{ sku: 'OMC-270-001', quantity: 4, current_quantity: 4 }] };
+  let doc = await noteWebhookOrder({ ...body, financial_status: 'pending', updated_at: created });
+  assert.equal(doc.caps.units['gid://shopify/Order/77'], undefined);
+  doc = await noteWebhookOrder({ ...body, financial_status: 'authorized', updated_at: created });
+  assert.equal(doc.caps.units['gid://shopify/Order/77'], undefined);
+  const paidAt = new Date((PROMO.from + 90) * 1000).toISOString();
+  doc = await noteWebhookOrder({ ...body, financial_status: 'paid', updated_at: paidAt });
+  assert.equal(doc.caps.units['gid://shopify/Order/77'], 4);
+  // A late, older "pending" delivery does not take it back off.
+  doc = await noteWebhookOrder({ ...body, financial_status: 'pending', updated_at: created });
+  assert.equal(doc.caps.units['gid://shopify/Order/77'], 4);
+});
+
+test('the poll counts paid orders only', async () => {
+  const node = (id, status, qty) => ({ id, name: id, createdAt: new Date((PROMO.from + 30) * 1000).toISOString(), updatedAt: new Date().toISOString(), cancelledAt: null, displayFinancialStatus: status, lineItems: { nodes: [{ sku: 'OMC-270-001', currentQuantity: qty }] } });
+  const gql = async () => ({ orders: { pageInfo: { hasNextPage: false }, nodes: [node('a', 'PAID', 2), node('b', 'PENDING', 3), node('c', 'PARTIALLY_REFUNDED', 1), node('d', 'AUTHORIZED', 5)] } });
+  const list = await pollCapsOrders({ since: new Date().toISOString(), gql });
+  assert.deepEqual(list.map((o) => [o.id, o.units]), [['a', 2], ['b', 0], ['c', 1], ['d', 0]]);
 });

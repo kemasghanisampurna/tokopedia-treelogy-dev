@@ -80,7 +80,7 @@ const ORDERS = `query($query: String!, $after: String) {
 const CAPS_POLL = `query($query: String!, $after: String) {
   orders(first: 100, after: $after, query: $query, sortKey: UPDATED_AT) {
     pageInfo { hasNextPage endCursor }
-    nodes { id name createdAt updatedAt cancelledAt lineItems(first: 50) { nodes { sku currentQuantity } } }
+    nodes { id name createdAt updatedAt cancelledAt displayFinancialStatus lineItems(first: 50) { nodes { sku currentQuantity } } }
   }
 }`;
 
@@ -230,8 +230,15 @@ export async function tagPromoOrders({ endedAt = null, gql = shopifyGraphql } = 
 
 
 /**
+ * Payment states in which an order's units count toward the quota (operator, 9 Dec 2026:
+ * an order counts once it is paid). Refunded quantities leave through currentQuantity.
+ * Lower case, as the webhook's financial_status writes them.
+ */
+export const PAID = new Set(['paid', 'partially_paid', 'partially_refunded', 'refunded']);
+
+/**
  * The 3 months units in every Shopify order changed since `since` (ISO), for the quota:
- * the fallback for a webhook that never arrived. A cancelled order counts nothing.
+ * the fallback for a webhook that never arrived. A cancelled or unpaid order counts nothing.
  */
 export async function pollCapsOrders({ since, gql = shopifyGraphql } = {}) {
   const query = `created_at:>='${new Date(PROMO.from * 1000).toISOString()}' updated_at:>='${since}'`;
@@ -240,7 +247,7 @@ export async function pollCapsOrders({ since, gql = shopifyGraphql } = {}) {
   for (let page = 0; page < 20; page++) {
     const data = await gql(CAPS_POLL, { query, after });
     for (const o of data.orders.nodes) {
-      const units = o.cancelledAt ? 0 : o.lineItems.nodes
+      const units = o.cancelledAt || !PAID.has(String(o.displayFinancialStatus ?? '').toLowerCase()) ? 0 : o.lineItems.nodes
         .filter((l) => String(l.sku ?? '').trim() === PROMO.caps.sku)
         .reduce((n, l) => n + (Number(l.currentQuantity) || 0), 0);
       out.push({ id: o.id, name: o.name, at: Math.floor(Date.parse(o.createdAt) / 1000), updated: Date.parse(o.updatedAt) || 0, units });
