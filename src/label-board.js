@@ -3,6 +3,7 @@ import { PREFIXES } from './sales/prefix.js';
 import { labelReadiness } from './labels.js';
 import { findProduct } from './master.js';
 import { goodsLinesOf } from './gift-lines.js';
+import { packList } from './pack-list.js';
 export { shelfNames } from './warehouse.js';
 
 /**
@@ -89,6 +90,14 @@ export function boardGoods(lines, images = {}) {
 }
 
 /**
+ * A card's goods: the same breakdown the packer's own sheet shows (src/pack-list.js), so a
+ * parcel in the 12.12 offer lists the offer's contents on the board too, not the catalogue's.
+ */
+function goodsOf(order, images, shelf) {
+  return packList(order, images, shelf).goods.map(({ parts, ...g }) => ({ ...g, parts: parts.map(({ name, variant, qty }) => ({ name, variant, qty })) }));
+}
+
+/**
  * @param {object} p
  * @param {{orders?: Record<string, {to: string, name?: string, by?: string|null, at: number}>}} p.assignments
  * @param {Record<string, {at: number, by?: string, stale?: boolean, marked?: boolean}>} p.printed
@@ -98,8 +107,9 @@ export function boardGoods(lines, images = {}) {
  * @param {Record<string, string>} [p.people] email -> name
  * @param {number} [p.now] seconds
  * @param {Record<string, {thumb?: string, url?: string}>} [p.images] product pictures by SKU
+ * @param {object} [p.shelf] the warehouse document, so a bundle is taken apart by the recipe the shelf is counted by
  */
-export function boardSnapshot({ assignments, printed = {}, outstanding = [], arranged = {}, known = {}, people = {}, images = {}, now = Math.floor(Date.now() / 1000) }) {
+export function boardSnapshot({ assignments, printed = {}, outstanding = [], arranged = {}, known = {}, people = {}, images = {}, shelf = null, now = Math.floor(Date.now() / 1000) }) {
   const open = new Map(outstanding.map((o) => [`${o.channel}:${o.id}`, o]));
   // Where each parcel sits on the worklist: the packer's page breaks a tie between
   // hand-outs of the same moment (one "Tugaskan" of 43 parcels) by this, so the board does.
@@ -124,7 +134,7 @@ export function boardSnapshot({ assignments, printed = {}, outstanding = [], arr
       packer: a.name || nameOf(a.to),
       by: nameOf(a.by),
       assignedAt: Math.floor((a.at ?? 0) / 1000),
-      goods: boardGoods(order ? goodsLinesOf(order) : known[key]?.lines ?? [], images),
+      goods: goodsOf(order ?? { channel: channelOf(key), createdAt: known[key]?.createdAt, lines: known[key]?.lines ?? [] }, images, shelf),
     };
     // Printed, and the sheet still says what the order says. An edit since the print
     // (`stale`) sends the parcel back to the left: that label is not the one to pack.

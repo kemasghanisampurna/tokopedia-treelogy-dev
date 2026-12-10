@@ -384,7 +384,7 @@ async function readLabelBoard() {
   const outstanding = withHolds(refunds ? withoutRefunds(open, refunds) : open, holds).orders ?? [];
   // Buyer and goods of every parcel the board may show, kept for when it has left the
   // worklist (printed, then shipped) and the card still wants to say what was in it.
-  const slim = (o) => ({ buyer: o?.buyer ?? null, source: o?.source ?? null, lines: (o ? goodsLinesOf(o) : []).map((l) => ({ sku: l.sku ?? '', name: l.name ?? '', variant: l.variant ?? '', qty: l.qty, ...(l.gift ? { gift: true } : {}) })) });
+  const slim = (o) => ({ buyer: o?.buyer ?? null, source: o?.source ?? null, createdAt: o?.createdAt ?? null, lines: (o ? goodsLinesOf(o) : []).map((l) => ({ sku: l.sku ?? '', name: l.name ?? '', variant: l.variant ?? '', qty: l.qty, ...(l.gift ? { gift: true } : {}) })) });
   for (const o of outstanding) boardBuyers.set(`${o.channel}:${o.id}`, slim(o));
   const now = Math.floor(Date.now() / 1000);
   const known = Object.fromEntries(boardBuyers);
@@ -402,7 +402,8 @@ async function readLabelBoard() {
   }
   const people = Object.fromEntries(roster.map((u) => [u.email, u.name || u.email]));
   const images = await imagesByKey().catch(() => ({}));
-  return boardSnapshot({ assignments, printed, outstanding, arranged, known, people, images, now });
+  const shelf = await cached('warehouse', 15_000, () => loadWarehouse(), SWR).catch(() => null);
+  return boardSnapshot({ assignments, printed, outstanding, arranged, known, people, images, shelf, now });
 }
 
 /**

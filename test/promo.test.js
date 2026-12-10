@@ -368,3 +368,17 @@ test('the packer\'s breakdown follows the offer: offer contents for an offer ord
   assert.match(oil(line('Inside-Out-Protocol', inside)), /\|60 ml\|2$/);
   assert.match(oil(line('Inside-Out-Protocol', before)), /\|30 ml\|2$/);
 });
+
+test('the assignment board lists an offer parcel by the offer contents, like the packer sheet', async () => {
+  const { boardSnapshot } = await import('../src/label-board.js');
+  const NOW_S = PROMO.from + 3600;
+  const mk = (id, createdAt) => ({ id, channel: 'shopify', stage: 'to_ship', buyer: id, createdAt, lines: [{ sku: 'OMC-270-001', qty: 1 }] });
+  const open = [mk('#1', PROMO.from + 60), mk('#2', PROMO.from - 3600)];
+  const snap = boardSnapshot({
+    assignments: { orders: { 'shopify:#1': { to: 'a@x', at: NOW_S * 1000 }, 'shopify:#2': { to: 'a@x', at: NOW_S * 1000 } } },
+    outstanding: open, arranged: Object.fromEntries(open.map((o) => [o.id, { at: NOW_S }])), now: NOW_S,
+  });
+  const said = (id) => snap.pending.find((c) => c.id === id).goods[0].parts.map((p) => `${p.variant}|${p.qty}`);
+  assert.deepEqual(said('#1'), ['180 caps|2']);
+  assert.deepEqual(said('#2'), ['90 caps|3']);
+});
