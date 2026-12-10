@@ -2,6 +2,7 @@ import { findProduct } from './master.js';
 import { boardGoods } from './label-board.js';
 import { recipeOf, shelfProducts, OPENING_ITEMS } from './warehouse.js';
 import { goodsLinesOf } from './gift-lines.js';
+import { recipesForOrder } from './promo.js';
 
 /**
  * What a packer puts in the box, item by item.
@@ -60,8 +61,14 @@ export function packParts(sku, qty, images = {}, shelf = null) {
  * end up in the box - the number the packer counts against before closing it.
  */
 export function packList(order, images = {}, shelf = null) {
+  // An order in the 12.12 offer is packed with the offer's contents (two 180-capsule tins,
+  // 60 mL oil), the same recipes the shelf is counted by (src/promo.js recipesForOrder);
+  // any other order keeps the usual ones.
+  const own = shelf?.recipes ?? {};
+  const recipes = recipesForOrder(own, order);
+  const packed = recipes === own ? shelf : { ...(shelf ?? {}), recipes };
   const goods = boardGoods(goodsLinesOf(order), images).map(({ name, variant, qty, sku, img, gift }) => ({
-    name, variant, qty, sku, img, parts: packParts(sku, qty, images, shelf), ...(gift ? { gift: true } : {}),
+    name, variant, qty, sku, img, parts: packParts(sku, qty, images, packed), ...(gift ? { gift: true } : {}),
   }));
   const units = goods.reduce((n, g) => n + g.qty, 0);
   const items = goods.reduce((n, g) => n + (g.parts.length ? g.parts.reduce((m, p) => m + p.qty, 0) : g.qty), 0);

@@ -354,3 +354,17 @@ test('Process: an "only" chip counts parcels holding that pack and nothing else 
   // The only-form rides on the row beside the pack, which is what the Labels list reads.
   assert.match(html, /data-promo="12\.12 Capsules 270\|12\.12 Capsules 270 only"/);
 });
+
+test('the packer\'s breakdown follows the offer: offer contents for an offer order, the usual ones otherwise', async () => {
+  const { packList } = await import('../src/pack-list.js');
+  const said = (o) => packList(o).goods.map((g) => g.parts.map((p) => `${p.name}|${p.variant}|${p.qty}`));
+  const line = (sku, at, channel = 'shopify') => ({ id: '#1', channel, createdAt: at, lines: [{ sku, qty: 2 }] });
+  const inside = PROMO.from + 60, before = PROMO.from - 3600;
+
+  assert.deepEqual(said(line('OMC-270-001', inside)), [['Moringa Capsules|180 caps|4']], 'two 180-cap tins each, 360 capsules');
+  assert.deepEqual(said(line('OMC-270-001', before)), [['Moringa Capsules|90 caps|6']], 'the usual three jars');
+  assert.deepEqual(said(line('OMC-270-001', inside, 'shopee')), [['Moringa Capsules|90 caps|6']], 'a marketplace order is not in the offer');
+  const oil = (o) => said(o)[0].find((p) => /Oil/.test(p));
+  assert.match(oil(line('Inside-Out-Protocol', inside)), /\|60 ml\|2$/);
+  assert.match(oil(line('Inside-Out-Protocol', before)), /\|30 ml\|2$/);
+});
