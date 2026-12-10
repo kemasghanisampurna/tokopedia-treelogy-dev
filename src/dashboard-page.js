@@ -383,7 +383,21 @@ function channelLabel(order) {
  * The 12.12 packs a row holds (src/promo.js PROMO_PACKS): a badge each, so the team sees
  * which parcels take the offer's contents, and the value the 12.12 filters read.
  */
-const promoOf = (order) => promoPacksOf(order).map((pack) => pack.label).join(PROMO_SPLIT);
+const ONLY = ' only';
+/**
+ * "Only": the order holds that one pack and nothing else sold - free gifts ride along and do
+ * not count. Capsules 270 plus a powder, or both packs together, is not "only" either one.
+ */
+function promoOnlyOf(order) {
+  const packs = promoPacksOf(order);
+  if (packs.length !== 1) return [];
+  const sold = boardGoods(order.lines).filter((g) => !isGiftGood(g));
+  const [pack] = packs;
+  return sold.length && sold.every((g) => pack.skus.includes(String(g.sku ?? '').trim())) ? [pack] : [];
+}
+/** Every pack a row holds, then the "only" form of the one it holds alone. */
+const promoTokens = (order) => [...promoPacksOf(order).map((p) => p.label), ...promoOnlyOf(order).map((p) => p.label + ONLY)];
+const promoOf = (order) => promoTokens(order).join(PROMO_SPLIT);
 // Only on a row that holds a pack: every other row reads as "Not 12.12" without it.
 const promoAttr = (order) => { const v = promoOf(order); return v ? ` data-promo="${escape(v)}"` : ''; };
 const promoBadges = (order) => promoPacksOf(order)
@@ -2555,8 +2569,12 @@ export function renderProcess({ orders, range, errors, shopeeShop, generatedAt, 
   const promoChips = PROMO_PACKS
     .map((pack) => [pack, rows.filter(({ order }) => promoPacksOf(order).includes(pack)).length])
     .filter(([, n]) => n > 0)
-    .map(([pack, n]) => `<button class="chip" type="button" data-promo="${escape(pack.label)}" title="${escape(pack.note)}"
-      >${escape(pack.label)} <b>${n}</b></button>`)
+    .flatMap(([pack, n]) => {
+      const only = rows.filter(({ order }) => promoOnlyOf(order).includes(pack)).length;
+      const chip = (label, count, note) => `<button class="chip" type="button" data-promo="${escape(label)}" title="${escape(note)}"
+      >${escape(label)} <b>${count}</b></button>`;
+      return [chip(pack.label, n, pack.note), ...(only ? [chip(pack.label + ONLY, only, `${pack.label} and nothing else in the parcel`)] : [])];
+    })
     .join('');
   const carrierChips = [...carriers.entries()]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))

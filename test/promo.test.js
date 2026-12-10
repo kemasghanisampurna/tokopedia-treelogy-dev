@@ -337,3 +337,20 @@ test('Process: each offer row carries its badge and the 12.12 filters count them
   assert.match(html, /data-promo="12\.12 Inside Out"[^>]*>12\.12 Inside Out <b>1<\/b>/);
   assert.equal((html.match(/class="p12"/g) ?? []).length, 2);
 });
+
+test('Process: an "only" chip counts parcels holding that pack and nothing else sold', () => {
+  const at = PROMO.from + 60;
+  const multi = (id, skus) => ({ ...order(skus[0], at), id, buyer: id, total: 1, lines: skus.map((sku) => ({ sku, qty: 1 })) });
+  const orders = [
+    multi('#1', ['OMC-270-001']),
+    multi('#2', ['OMC-270-001', 'OMC-090-001']),
+    multi('#3', ['OMC-270-001', 'Inside-Out-Protocol']),
+    multi('#4', ['Inside-Out-Protocol']),
+  ];
+  const html = renderProcess({ orders, range: { label: '7 days' }, errors: {}, generatedAt: Date.now(), csrf: 'x' });
+  assert.match(html, /data-promo="12\.12 Capsules 270"[^>]*>12\.12 Capsules 270 <b>3<\/b>/);
+  assert.match(html, /data-promo="12\.12 Capsules 270 only"[^>]*>12\.12 Capsules 270 only <b>1<\/b>/);
+  assert.match(html, /data-promo="12\.12 Inside Out only"[^>]*>12\.12 Inside Out only <b>1<\/b>/);
+  // The only-form rides on the row beside the pack, which is what the Labels list reads.
+  assert.match(html, /data-promo="12\.12 Capsules 270\|12\.12 Capsules 270 only"/);
+});
