@@ -3,6 +3,7 @@ import { PROMO, PROMO_DOC, setPromoEnded, setCapsUnits } from './promo.js';
 import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, pollCapsOrders, flagPromoEnded, PAID } from './shopify/promo-names.js';
 import { sendTelegram, escapeHtml } from './notify/telegram.js';
 import { findProduct } from './master.js';
+import { maybeAlertHalfway } from './promo-alert.js';
 
 /**
  * Runs the 12.12 offer on its own clock, inside the web service.
@@ -227,6 +228,7 @@ export async function noteCapsOrders(list, { now = Date.now(), onClose = () => p
   }, {});
   if (doc?.endedAt) setPromoEnded(doc.endedAt);
   setCapsUnits(unitsOf(doc?.caps));
+  if (!closedNow) maybeAlertHalfway(doc, unitsOf(doc?.caps), { now }).catch((error) => console.warn(`promo: pesan setengah kuota - ${error.message}`));
   if (closedNow) Promise.resolve().then(onClose).catch((error) => console.warn(`promo: akhir kuota - ${error.message}`));
   return doc;
 }
