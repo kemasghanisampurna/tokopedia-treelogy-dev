@@ -41,7 +41,7 @@ import { benchSnapshot } from '../src/print-queue.js';
 import { prefetchLabels } from '../src/label-prefetch.js';
 import { loadAssignments, assignLabels, unassignLabels, assignmentFor, assignedTo, splitPrintable, heldText } from '../src/label-assign.js';
 import { boardSnapshot, boardUnknown, shelfNames } from '../src/label-board.js';
-import { reserveFor, shelfPulse, shortagesInTurn } from '../src/warehouse-reserve.js';
+import { reserveFor, shelfPulse, shortagesInTurn, marketplaceFirst, MARKETPLACE_FIRST_NOTE } from '../src/warehouse-reserve.js';
 import { shelfShortages, shortRefusal, handedOutShortages } from '../src/shelf-gate.js';
 import { labelReadiness } from '../src/labels.js';
 import { ringExpressBacklog } from '../src/alerts-express.js';
@@ -1218,7 +1218,7 @@ export async function handleWrite(form, ip, user, csrf) {
       message: short.length
         ? `${handed.length} orders assigned to ${who}. ${short.length} not assigned because there is not enough stock on the rack - ${shortRefusal(short)}`
         : `${handed.length} orders assigned to ${who}`,
-      audit: { menu: 'labels', verb: 'edit', target: `${handed.length} orders`, summary: `Assigned ${handed.length} labels to ${who}${short.length ? ` (${short.length} held: not enough stock on the rack)` : ''}`, changes: handed.map((key) => ({ field: key, to: who })) },
+      audit: { menu: 'labels', verb: 'edit', target: `${handed.length} orders`, summary: `Assigned ${handed.length} labels to ${who}${short.length ? ` (${short.length} held: not enough stock on the rack)` : ''}${marketplaceFirst() ? ` - note: ${MARKETPLACE_FIRST_NOTE}` : ''}`, changes: handed.map((key) => ({ field: key, to: who })) },
     };
   }
 

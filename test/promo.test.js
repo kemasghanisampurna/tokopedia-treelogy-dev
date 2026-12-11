@@ -382,3 +382,17 @@ test('the assignment board lists an offer parcel by the offer contents, like the
   assert.deepEqual(said('#1'), ['180 caps|2']);
   assert.deepEqual(said('#2'), ['90 caps|3']);
 });
+
+test('while 12.12 is live a marketplace parcel takes the shelf before a Shopify parcel that was handed out first', async (t) => {
+  const { shortagesInTurn } = await import('../src/warehouse-reserve.js');
+  const shelf = { items: { 'M-036': { qty: 1, name: 'Capsules 90' } }, orders: {}, recipes: {} };
+  const o = (channel, id) => ({ id, channel, stage: 'to_ship', createdAt: OPENING_AT + 86400 * 400, lines: [{ sku: 'OMC90', qty: 1 }] });
+  const shopify = o('shopify', '#1'), shopee = o('shopee', 'S1');
+  const handed = { orders: { 'shopify:#1': { to: 'a@x', at: 1 } } };
+  const verdict = () => { const m = shortagesInTurn(shelf, [shopify, shopee], handed, { fresh: ['shopee:S1'] }); return [m.get('shopify:#1').length, m.get('shopee:S1').length]; };
+
+  t.mock.timers.enable({ apis: ['Date'], now: (PROMO.from + 3600) * 1000 });
+  assert.deepEqual(verdict(), [1, 0], 'live: the marketplace parcel fits, the Shopify one is the one short');
+  t.mock.timers.setTime((PROMO.until + 3600) * 1000);
+  assert.deepEqual(verdict(), [0, 1], 'after the offer: the parcel handed out first keeps its goods, as before');
+});

@@ -1,4 +1,18 @@
 import { itemsForOrder, afterOpening, shelfItemName } from './warehouse.js';
+import { promoPhase } from './promo.js';
+import { isMarketplace } from './omni.js';
+
+/**
+ * TEMPORARY 12.12 RULE (operator, 11 Dec 2026): while the 12.12 offer is live, marketplace
+ * parcels (Shopee, Tokopedia, TikTok) queue for the shelf BEFORE everything else, so they
+ * can always be assigned and printed while the shelf is not at zero. Stock that Shopify
+ * parcels were holding moves to them: a Shopify parcel left without goods is flagged
+ * short instead, and waits for the next restock. Sales asked for marketplace to be
+ * prioritised. It lapses by itself when the offer ends (promoPhase is no longer 'live');
+ * delete this block and `tier` below to retire it for good.
+ */
+export const MARKETPLACE_FIRST_NOTE = '12.12 temporary rule: marketplace orders take stock first, so stock held by other orders moves to them';
+export const marketplaceFirst = () => promoPhase() === 'live';
 
 /**
  * What the open orders have already claimed from the shelf.
@@ -123,7 +137,15 @@ export function shortagesInTurn(doc, orders, assignments = null, { fresh = [] } 
   const holding = (o) => CLAIMING.has(o.stage) && handed[keyOf(o)] && !later.has(keyOf(o));
   const first = list.filter(holding)
     .sort((a, b) => (Number(handed[keyOf(a)].at) || 0) - (Number(handed[keyOf(b)].at) || 0) || keyOf(a).localeCompare(keyOf(b)));
-  const queue = [...first, ...list.filter((o) => !holding(o))];
+  const rest = list.filter((o) => !holding(o));
+  // Marketplace first while 12.12 is live (see the note at the top), each group keeping its
+  // own order: handed out earliest first, then as listed.
+  const queue = marketplaceFirst()
+    ? [
+        ...first.filter(isMarketplace), ...rest.filter(isMarketplace),
+        ...first.filter((o) => !isMarketplace(o)), ...rest.filter((o) => !isMarketplace(o)),
+      ]
+    : [...first, ...rest];
 
   const left = {};
   const have = (code) => (code in left ? left[code] : Number(doc.items[code]?.qty) || 0);
