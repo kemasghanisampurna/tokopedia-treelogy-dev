@@ -216,6 +216,32 @@ export async function ordersMatchingId(fragment, { limit = 30, ...options } = {}
   return rows.map((row) => row.payload).filter(Boolean).slice(0, limit);
 }
 
+const IDS_PER_READ = 60;
+const READS_IN_FLIGHT = 4;
+
+/** Run fn over items with at most `limit` in flight; results keep the items' order. */
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+/**
+ * Every order the platform reports as refunded in full, whatever its age. Few: a refund in
+ * full is rare, and the Refunded chip counts and lists them beside the ones the team marked.
+ */
+export async function platformRefundedOrders() {
+  const rows = await selectAll('orders', { select: 'payload', 'payload->>status': 'ilike.REFUNDED*' });
+  return rows.map((row) => row.payload).filter(Boolean);
+}
+
 /**
  * Many orders by id, in one round trip per channel.
  *
@@ -228,15 +254,6 @@ export async function ordersMatchingId(fragment, { limit = 30, ...options } = {}
  * @returns {Promise<object[]>} the orders it holds; anything missing is simply absent,
  *   which is the caller's cue to go and ask the platform for those and only those.
  */
-/**
- * Every order the platform reports as refunded in full, whatever its age. Few: a refund in
- * full is rare, and the Refunded chip counts and lists them beside the ones the team marked.
- */
-export async function platformRefundedOrders() {
-  const rows = await selectAll('orders', { select: 'payload', 'payload->>status': 'ilike.REFUNDED*' });
-  return rows.map((row) => row.payload).filter(Boolean);
-}
-
 export async function ordersByIds(selection) {
   const byChannel = new Map();
   for (const { channel, id } of selection) {
@@ -246,13 +263,21 @@ export async function ordersByIds(selection) {
   }
   if (byChannel.size === 0) return [];
 
-  const pages = await Promise.all([...byChannel].map(([channel, ids]) => selectAll('orders', {
+  // Hundreds of ids in one `in.(...)` make a URL and a request the gateway answers with
+  // "too many requests" (assigning 250 parcels at once did). So: small chunks, several in
+  // flight together but never all at once.
+  const jobs = [];
+  for (const [channel, ids] of byChannel) {
+    const list = [...ids];
+    for (let i = 0; i < list.length; i += IDS_PER_READ) jobs.push({ channel, ids: list.slice(i, i + IDS_PER_READ) });
+  }
+  const pages = await mapLimit(jobs, READS_IN_FLIGHT, ({ channel, ids }) => selectAll('orders', {
     select: 'payload',
     channel: `eq.${channel}`,
     // PostgREST reads a quoted list, and an order name carries characters - "#10926",
     // "260918C0F11PKT" - that must not be read as list syntax.
-    id: `in.(${[...ids].map((id) => `"${id.replace(/"/g, '')}"`).join(',')})`,
-  })));
+    id: `in.(${ids.map((id) => `"${id.replace(/"/g, '')}"`).join(',')})`,
+  }));
 
   return pages.flat().map((row) => row.payload).filter(Boolean);
 }
