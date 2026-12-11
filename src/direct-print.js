@@ -63,7 +63,7 @@ export function directPrinterFor(user) {
  * from their own page; everybody else prints to PDF or the bench (18 Nov) - except Agas,
  * who packs at the bench with the phone printer (18 Nov, the same afternoon).
  */
-export const LABEL_PAGE_PANEL = new Set(['agas@treelogy.com']);
+export const LABEL_PAGE_PANEL = new Set(['agas@treelogy.com', 'kemas@treelogy.com']);
 export const hasLabelPagePanel = (user) => LABEL_PAGE_PANEL.has(String(user?.email ?? '').toLowerCase());
 
 /** Where the host frame starts: only a dashboard path, never the host itself. */

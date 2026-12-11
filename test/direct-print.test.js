@@ -44,10 +44,11 @@ test('only the packers get the direct printer, and only their pages carry the pa
   const args = { orders: [], range: {}, errors: {}, shopeeShop: null, generatedAt: 0, csrf: 't', flash: null, sizes: { a6: { label: 'A6' } }, defaultSize: 'a6' };
   assert.doesNotMatch(renderLabels(args), /id="dp"/);
   const kemas = { email: 'kemas@treelogy.com', name: 'Kemas', role: 'owner' };
-  // Not on the label page for the rest (18 Nov): they print to PDF or the bench. Agas keeps it.
+  // Not on the label page for the rest (18 Nov): they print to PDF or the bench. Agas keeps it,
+  // and Kemas Ghani since 11 Dec, so the owner prints from the same page by Bluetooth.
   const his = renderLabels({ ...args, user: kemas, directPrinter: directPrinterFor(kemas) });
-  assert.doesNotMatch(his, /id="dp-go"/);
-  assert.doesNotMatch(his, /dp:hello/);
+  assert.match(his, /id="dp-go"/, 'Kemas prints by Bluetooth from the label page, like Agas');
+  assert.match(his, /dp:hello/);
   const agas = { email: 'agas@treelogy.com', name: 'Agas', role: 'operator', status: 'active' };
   const hers = renderLabels({ ...args, user: agas, directPrinter: directPrinterFor(agas) });
   assert.match(hers, /id="dp-go"/, 'Agas packs at the bench with the phone printer');
