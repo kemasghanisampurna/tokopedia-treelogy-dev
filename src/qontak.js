@@ -32,6 +32,7 @@ export function waNumber(raw) {
  * Sends one approved template. `params` fill {{1}}, {{2}}... in order.
  * Resolves {ok, status, id} and never throws, so a failed message cannot break the caller.
  */
+// The direct-send endpoint wants the short code ("en", "id"), although the template itself is listed as en_US.
 export async function sendTemplate({ to, name, templateId, params = [], language = 'en' }, { env = process.env, fetchImpl = fetch, now = () => new Date() } = {}) {
   const number = waNumber(to);
   if (!number) return { ok: false, error: 'not a phone number' };
