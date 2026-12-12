@@ -49,7 +49,7 @@ export async function maybeAlertHalfway(doc, units, { now = Date.now(), env = pr
   const results = await Promise.all(todo.map(async (p) => ({
     p,
     // The template has no variables: its text is fixed (925 of 1,850), so nothing is filled in.
-    r: await send({ to: p.number, name: p.name, templateId, params: [] }, { env }),
+    r: await send({ to: p.number, name: p.name, templateId, params: [], language: 'en_US' }, { env }),
   })));
 
   const failed = results.some(({ r }) => !r.ok);
