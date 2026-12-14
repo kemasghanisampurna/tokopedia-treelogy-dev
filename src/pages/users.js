@@ -1,5 +1,7 @@
 import { shell, svg, escape, initials } from '../dashboard-page.js';
 import { ROLES, ASSIGNABLE_ROLES, STATUS, OWNER_ID } from '../users.js';
+import { mcpEligible, mcpWhyNot, toolsFor } from '../mcp/access.js';
+import { TOOLS } from '../mcp/tools.js';
 
 /**
  * The Pengguna tab: who has a login, what they may do, and the door for adding one.
@@ -28,7 +30,19 @@ const STATUS_TONE = { active: 'good', invited: 'act', disabled: 'bad' };
 const hidden = (csrf, view = 'users') =>
   `<input type="hidden" name="csrf" value="${escape(csrf)}"><input type="hidden" name="view" value="${view}">`;
 
-function userRow({ u, me, csrf, now }) {
+/** The Claude column: what state the connector is in for this person, and the one or two buttons that change it. */
+function mcpCell({ u, token, csrf, now }) {
+  if (!mcpEligible(u)) return `<span class="um__note um__note--wide">${escape(mcpWhyNot(u))}</span>`;
+  const form = (action, label, icon, extra = '', cls = '') => `<form method="post"${extra}>${hidden(csrf)}<input type="hidden" name="action" value="${action}"><input type="hidden" name="id" value="${escape(u.id)}">
+      <button class="um__act ${cls}" type="submit" title="${escape(label)}">${svg(icon)}<span>${escape(label)}</span></button></form>`;
+  if (!token) return `<div class="um__mcp"><span class="pill pill--info">Off</span>${form('mcp_token_create', 'Connect', 'key')}</div>`;
+  return `<div class="um__mcp"><span class="pill pill--good">On</span>
+    <span class="um__note">${token.lastUsedAt ? `used ${escape(relative(token.lastUsedAt, now))}` : 'never used'} &middot; ends ${escape(token.hint)}</span>
+    ${form('mcp_token_create', 'New token', 'key', ` data-confirm-text="Make a new token for ${escape(u.name)}? The old one stops working at once."`)}
+    ${form('mcp_token_revoke', 'Revoke', 'ban', ` data-confirm-text="Revoke ${escape(u.name)}'s Claude access?"`, 'um__act--bad')}</div>`;
+}
+
+function userRow({ u, me, csrf, now, token }) {
   const isOwner = u.id === OWNER_ID;
   const isMe = u.id === me?.id;
   const inviteLeft = u.status === 'invited' && u.inviteExpiresAt ? u.inviteExpiresAt - now : 0;
@@ -77,6 +91,7 @@ function userRow({ u, me, csrf, now }) {
       </div>
     </td>
     <td>${roleCell}</td>
+    <td>${mcpCell({ u, token, csrf, now })}</td>
     <td>
       <span class="pill pill--${STATUS_TONE[u.status] ?? 'info'}">${escape(STATUS[u.status] ?? u.status)}</span>
       ${statusNote}
@@ -91,7 +106,24 @@ function userRow({ u, me, csrf, now }) {
 /**
  * @param {{users: object[], me: object, smtpReady: boolean, range, errors, shopeeShop, generatedAt, csrf, flash, user}} props
  */
-export function renderUsers({ users, me, smtpReady, csrf, flash, ...common }) {
+/** Shown once, right after a token is made: the three ways to use it, each with a copy button. */
+function revealPanel({ person, token, base }) {
+  const url = `${base}/api/mcp/${token}`;
+  const cmd = `claude mcp add --transport http treelogy ${base}/api/mcp --header "Authorization: Bearer ${token}"`;
+  const field = (label, value, hint) => `<div class="um__rv-f"><label>${escape(label)}<small>${escape(hint)}</small></label>
+    <div class="um__rv-row"><input readonly value="${escape(value)}" aria-label="${escape(label)}"><button type="button" class="um__act" data-copy>${svg('copy')}<span>Copy</span></button></div></div>`;
+  const seen = toolsFor(person, TOOLS).map((t) => t.title).join(', ');
+  return `<section class="panel um__reveal" aria-labelledby="um-rv-h">
+    <h2 id="um-rv-h">Claude access for ${escape(person.name)} <span class="pill pill--act">read-only</span></h2>
+    <p class="um__rv-warn">Shown once. Copy it now: it cannot be read again, only replaced. Anyone holding it can read what ${escape(person.name)} can read, and nothing more.</p>
+    ${field('claude.ai connector URL', url, 'Settings > Connectors > Add custom connector, paste, leave the rest empty')}
+    ${field('Claude Code command', cmd, 'Run in a terminal')}
+    ${field('Token', token, 'For any other MCP client, as a Bearer token')}
+    <p class="um__note um__note--wrap">Sees: ${escape(seen || 'nothing')}. Buyers appear as first name and initial; no phones, emails or addresses. Every question is recorded in Activity.</p>
+  </section>`;
+}
+
+export function renderUsers({ users, me, smtpReady, csrf, flash, tokens = {}, reveal = null, base = '', ...common }) {
   const now = Math.floor(Date.now() / 1000);
   const counts = {
     total: users.length,
@@ -137,12 +169,13 @@ export function renderUsers({ users, me, smtpReady, csrf, flash, ...common }) {
 
   const table = `<section class="panel um__list" aria-label="User list">
     <div class="scroll"><table>
-      <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Since</th><th class="num">Actions</th></tr></thead>
-      <tbody>${users.map((u) => userRow({ u, me, csrf, now })).join('')}</tbody>
+      <thead><tr><th>User</th><th>Role</th><th>Claude (read-only)</th><th>Status</th><th>Since</th><th class="num">Actions</th></tr></thead>
+      <tbody>${users.map((u) => userRow({ u, me, csrf, now, token: tokens[u.id] ?? null })).join('')}</tbody>
     </table></div>
   </section>`;
 
-  const body = `<div class="um">${invite}${table}</div>`;
+  const person = reveal ? users.find((u) => u.id === reveal.userId) : null;
+  const body = `${person ? revealPanel({ person, token: reveal.token, base }) : ''}<div class="um">${invite}${table}</div>`;
 
   return shell({
     csrf,
@@ -229,10 +262,33 @@ const STYLE = `
 .um__act:disabled{opacity:.35; cursor:not-allowed}
 .um__act:focus-visible{outline:2px solid var(--brand); outline-offset:2px}
 @media (max-width:900px){ .um__act span{display:none} .um__act{padding:.35rem .5rem} }
+.um__mcp{display:flex; align-items:center; gap:.4rem; flex-wrap:wrap}
+.um__mcp form{display:inline-block}
+.um__note--wide{white-space:normal; max-width:17rem}
+.um__note--wrap{white-space:normal}
+.um__reveal{padding:1.25rem; margin-bottom:1rem; border-color:color-mix(in srgb,var(--act) 55%,var(--line))}
+.um__reveal h2{margin:0 0 .5rem; font-size:1rem; font-weight:600; display:flex; align-items:center; gap:.6rem}
+.um__rv-warn{margin:0 0 1rem; font-size:.82rem; color:var(--warn)}
+.um__rv-f{margin-bottom:.8rem}
+.um__rv-f label{display:flex; flex-direction:column; font-size:.78rem; font-weight:600; margin-bottom:.3rem}
+.um__rv-f label small{font-weight:400; color:var(--dim)}
+.um__rv-row{display:flex; gap:.4rem}
+.um__rv-row input{flex:1; min-width:0; font:inherit; font-family:"Fira Code",ui-monospace,monospace; font-size:.76rem; padding:.5rem .6rem; border-radius:8px;
+  border:1px solid var(--line); background:var(--panel-2); color:var(--fg)}
 `;
 
 const SCRIPT = `
 document.documentElement.classList.add('js');
+document.querySelectorAll('[data-copy]').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var input = btn.parentNode.querySelector('input');
+    input.select();
+    var label = btn.querySelector('span');
+    var done = function () { if (label) { label.textContent = 'Copied'; setTimeout(function () { label.textContent = 'Copy'; }, 1500); } };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(input.value).then(done, function () { document.execCommand('copy'); done(); });
+    else { document.execCommand('copy'); done(); }
+  });
+});
 document.querySelectorAll('.um__role select').forEach(function (sel) {
   var form = sel.closest('form');
   var initial = sel.value;

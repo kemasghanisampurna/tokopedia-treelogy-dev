@@ -7,12 +7,14 @@ import { isSupabaseConfigured } from '../src/db/client.js';
 import { saveOrders } from '../src/db/orders.js';
 import { renderDashboard, renderProducts, renderLabels, renderLabelLookup, renderProcess, renderStock, renderManual, renderForecast, renderReviews, renderExpressLog, renderLogin, dashboardError, renderOrderPicks, VALID_VIEWS } from '../src/dashboard-page.js';
 import { renderUsers } from '../src/pages/users.js';
+import { issueToken, revokeToken, listTokens, dropTokenOf } from '../src/mcp/tokens.js';
+import { mcpEligible, mcpWhyNot } from '../src/mcp/access.js';
 import { renderActivity } from '../src/pages/activity.js';
 import { renderAgent } from '../src/pages/agent.js';
 import { loadCatalog, forgetStorefront } from '../src/agent/service.js';
 import { loadAgentConfig, saveShipping, saveItem, deleteItem } from '../src/agent/config-store.js';
 import { KINDS as AGENT_KINDS, witaToday, rupiahText as agentRupiah } from '../src/agent/catalog.js';
-import { can, canView, homeView, listUsers, inviteUser, renewInvite, updateUser, removeUser, touchLogin, ROLES, STATUS } from '../src/users.js';
+import { findUser, can, canView, homeView, listUsers, inviteUser, renewInvite, updateUser, removeUser, touchLogin, ROLES, STATUS } from '../src/users.js';
 import { recordActivity, readActivity, actorsIn, MENUS } from '../src/audit.js';
 import { sendMail, isSmtpConfigured } from '../src/mail/smtp.js';
 import { invitationMail } from '../src/mail/invitation.js';
@@ -496,8 +498,9 @@ const ACTION_MENU = {
   manual_update: 'manual',
   agent_shipping: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent',
   user_invite: 'users', user_resend: 'users', user_role: 'users', user_status: 'users', user_delete: 'users',
+  mcp_token_create: 'users', mcp_token_revoke: 'users',
 };
-const USER_ACTIONS = new Set(['user_invite', 'user_resend', 'user_role', 'user_status', 'user_delete']);
+const USER_ACTIONS = new Set(['user_invite', 'user_resend', 'user_role', 'user_status', 'user_delete', 'mcp_token_create', 'mcp_token_revoke']);
 
 /**
  * Where a write sends the operator back to.
@@ -2270,10 +2273,41 @@ export async function handleWrite(form, ip, user, csrf) {
     const id = String(form.get('id') ?? '');
     if (id === user.id) throw new Error('you cannot delete yourself');
     const removed = await removeUser(id);
+    await dropTokenOf(id);
     return {
       view: 'users', message: `${removed.name} deleted`,
       audit: { menu: 'users', verb: 'delete', target: removed.email, summary: `Deleted user ${removed.name} (${removed.email}, ${ROLES[removed.role]?.label ?? removed.role})`, changes: [{ field: 'status', from: STATUS[removed.status] ?? removed.status, to: 'deleted' }] },
     };
+  }
+
+  /*
+   * The read-only Claude connector. A token is made here, by an admin, for one person; it
+   * is shown on the page that answers this very request and nowhere else (src/mcp/tokens.js
+   * keeps only a hash). The answer is a page, not a redirect, so it never sits in a URL,
+   * in history or in a flash message.
+   */
+  if (action === 'mcp_token_create' || action === 'mcp_token_revoke') {
+    const id = String(form.get('id') ?? '');
+    const person = await findUser(id);
+    if (!person) throw new Error('user not found');
+    if (action === 'mcp_token_revoke') {
+      const had = await revokeToken(id);
+      return {
+        view: 'users', message: had ? `Claude access for ${person.name} revoked` : `${person.name} had no Claude access`,
+        audit: { menu: 'users', verb: 'delete', target: person.email, summary: `Revoked ${person.name}'s Claude (read-only) access`, changes: [{ field: 'claude access', from: 'on', to: 'off' }] },
+      };
+    }
+    if (!mcpEligible(person)) throw new Error(mcpWhyNot(person) || 'this account cannot use the connector');
+    const { token, hint } = await issueToken(id, { by: user.email });
+    await recordActivity({
+      actor: user, ip, action, status: 'ok', menu: 'users', verb: 'activate', target: person.email,
+      summary: `Made a Claude (read-only) token for ${person.name}`, changes: [{ field: 'claude access', to: `on (token ending ${hint})` }],
+    });
+    const html = renderUsers({
+      users: await listUsers(), me: user, smtpReady: isSmtpConfigured(), range: resolveRange({}), errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf,
+      flash: null, tokens: await listTokens(), reveal: { userId: id, token }, base: publicBaseUrl(),
+    });
+    return { html };
   }
 
   throw new Error(`unknown action: ${action}`);
@@ -2528,7 +2562,7 @@ export default async function handler(req, res) {
       const users = await listUsers();
       console.log(`dashboard/users: ${users.length} pengguna`);
       send(200, renderUsers({
-        users, me: user, smtpReady: isSmtpConfigured(), range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash,
+        users, me: user, smtpReady: isSmtpConfigured(), range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash, tokens: await listTokens().catch(() => ({})),
       }));
       return;
     }

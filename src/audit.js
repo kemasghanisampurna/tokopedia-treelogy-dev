@@ -38,6 +38,7 @@ export const VERBS = {
   delete: { label: 'Delete', tone: 'bad' },
   sync: { label: 'Sync', tone: 'done' },
   print: { label: 'Print', tone: 'info' },
+  read: { label: 'Read', tone: 'muted' },
   send: { label: 'Send', tone: 'act' },
   login: { label: 'Sign in', tone: 'good' },
   logout: { label: 'Sign out', tone: 'muted' },
