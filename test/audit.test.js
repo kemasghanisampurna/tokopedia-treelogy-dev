@@ -65,11 +65,11 @@ test('a failed action is part of the record, and unknown menus or verbs fall bac
   assert.equal(stored.status, 'failed');
 });
 
-test('long values are clipped and the change list is capped, so one batch cannot bloat a day', async () => {
+test('long values are clipped, but the change list is never cut: every order of a big batch stays searchable', async () => {
   const changes = Array.from({ length: 400 }, (_, i) => ({ field: `SKU-${i}`, from: i, to: i + 1 }));
   const stored = await recordActivity({ actor: kemas, menu: 'stock', action: 'ledger_batch', summary: 'x'.repeat(1000), changes });
-  assert.equal(stored.changes.length, 250);
-  assert.equal(stored.changesTruncated, 400);
+  assert.equal(stored.changes.length, 400);
+  assert.equal(stored.changesTruncated, null);
   assert.ok(stored.summary.length < 320);
 });
 

@@ -17,7 +17,6 @@ import { wibDate } from './range.js';
  */
 
 export const AUDIT_PREFIX = 'audit/';
-const MAX_CHANGES = 250;
 const MAX_TEXT = 300;
 
 /** Menus as the activity page names them. Keys match the dashboard's `view` ids. */
@@ -85,13 +84,13 @@ export async function recordActivity(entry) {
     summary: clip(String(entry.summary ?? '')),
     status: entry.status === 'failed' ? 'failed' : 'ok',
     error: entry.error ? clip(String(entry.error)) : null,
-    changes: (entry.changes ?? []).slice(0, MAX_CHANGES).map((c) => ({
+    changes: (entry.changes ?? []).map((c) => ({
       field: clip(String(c.field ?? '')),
       ...(c.from !== undefined ? { from: clip(c.from) } : {}),
       ...(c.to !== undefined ? { to: clip(c.to) } : {}),
       ...(c.note ? { note: clip(String(c.note)) } : {}),
     })),
-    changesTruncated: (entry.changes?.length ?? 0) > MAX_CHANGES ? entry.changes.length : null,
+    changesTruncated: null,
   };
   try {
     await updateDoc(dayKey(at), (doc) => {
