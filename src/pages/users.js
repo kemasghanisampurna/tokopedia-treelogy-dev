@@ -1,6 +1,7 @@
 import { shell, svg, escape, initials } from '../dashboard-page.js';
 import { ROLES, ASSIGNABLE_ROLES, STATUS, OWNER_ID } from '../users.js';
 import { mcpEligible, mcpWhyNot } from '../mcp/access.js';
+import { claudeLink } from './claude.js';
 
 /**
  * The Pengguna tab: who has a login, what they may do, and the door for adding one.
@@ -29,17 +30,27 @@ const STATUS_TONE = { active: 'good', invited: 'act', disabled: 'bad' };
 const hidden = (csrf, view = 'users') =>
   `<input type="hidden" name="csrf" value="${escape(csrf)}"><input type="hidden" name="view" value="${view}">`;
 
-/** The Claude column: whether this person has connected their own Claude, and the admin's way to end it. People connect themselves, from the Claude button. */
-function mcpCell({ u, conn, csrf, now }) {
+/**
+ * The Claude column. Connecting is always the person's own act, signed in as themselves, so
+ * the button depends on whose row it is: on your own row it opens Claude right away; on
+ * anybody else's it emails them the link, and once they are connected an admin can end it.
+ */
+function mcpCell({ u, me, conn, csrf, now, base }) {
   if (!mcpEligible(u)) return `<span class="um__note um__note--wide">${escape(mcpWhyNot(u))}</span>`;
-  if (!conn) return '<span class="pill pill--info">Not connected</span>';
-  return `<div class="um__mcp"><span class="pill pill--good">Connected</span>
+  const post = (action, label, icon, extra = '', cls = '') => `<form method="post"${extra}>${hidden(csrf)}<input type="hidden" name="action" value="${action}"><input type="hidden" name="id" value="${escape(u.id)}">
+      <button class="um__act ${cls}" type="submit" title="${escape(label)}">${svg(icon)}<span>${escape(label)}</span></button></form>`;
+  if (conn) {
+    return `<div class="um__mcp"><span class="pill pill--good">Connected</span>
     <span class="um__note">${conn.count} ${conn.count === 1 ? 'device' : 'devices'} &middot; used ${escape(relative(conn.lastUsedAt, now))}</span>
-    <form method="post" data-confirm-text="End ${escape(u.name)}'s Claude connection? They can connect again from the Claude button.">${hidden(csrf)}<input type="hidden" name="action" value="mcp_revoke_user"><input type="hidden" name="id" value="${escape(u.id)}">
-      <button class="um__act um__act--bad" type="submit" title="Disconnect">${svg('ban')}<span>Disconnect</span></button></form></div>`;
+    ${post('mcp_revoke_user', 'Disconnect', 'ban', ` data-confirm-text="End ${escape(u.name)}'s Claude connection? They can connect again."`, 'um__act--bad')}</div>`;
+  }
+  const own = u.id === me?.id;
+  return `<div class="um__mcp"><span class="pill pill--info">Not connected</span>${own
+    ? `<a class="um__act um__act--cta" href="${escape(claudeLink(base))}" target="_blank" rel="noopener" title="Open Claude with Treelogy filled in">${svg('spark')}<span>Connect</span></a>`
+    : post('mcp_send_link', 'Email link', 'send', '', 'um__act--cta')}</div>`;
 }
 
-function userRow({ u, me, csrf, now, conn }) {
+function userRow({ u, me, csrf, now, conn, base }) {
   const isOwner = u.id === OWNER_ID;
   const isMe = u.id === me?.id;
   const inviteLeft = u.status === 'invited' && u.inviteExpiresAt ? u.inviteExpiresAt - now : 0;
@@ -88,7 +99,7 @@ function userRow({ u, me, csrf, now, conn }) {
       </div>
     </td>
     <td>${roleCell}</td>
-    <td>${mcpCell({ u, conn, csrf, now })}</td>
+    <td>${mcpCell({ u, me, conn, csrf, now, base })}</td>
     <td>
       <span class="pill pill--${STATUS_TONE[u.status] ?? 'info'}">${escape(STATUS[u.status] ?? u.status)}</span>
       ${statusNote}
@@ -103,7 +114,7 @@ function userRow({ u, me, csrf, now, conn }) {
 /**
  * @param {{users: object[], me: object, smtpReady: boolean, range, errors, shopeeShop, generatedAt, csrf, flash, user}} props
  */
-export function renderUsers({ users, me, smtpReady, csrf, flash, connected = {}, ...common }) {
+export function renderUsers({ users, me, smtpReady, csrf, flash, connected = {}, base = '', ...common }) {
   const now = Math.floor(Date.now() / 1000);
   const counts = {
     total: users.length,
@@ -150,7 +161,7 @@ export function renderUsers({ users, me, smtpReady, csrf, flash, connected = {},
   const table = `<section class="panel um__list" aria-label="User list">
     <div class="scroll"><table>
       <thead><tr><th>User</th><th>Role</th><th>Claude</th><th>Status</th><th>Since</th><th class="num">Actions</th></tr></thead>
-      <tbody>${users.map((u) => userRow({ u, me, csrf, now, conn: connected[u.id] ?? null })).join('')}</tbody>
+      <tbody>${users.map((u) => userRow({ u, me, csrf, now, conn: connected[u.id] ?? null, base })).join('')}</tbody>
     </table></div>
   </section>`;
 
@@ -241,6 +252,9 @@ const STYLE = `
 .um__act:disabled{opacity:.35; cursor:not-allowed}
 .um__act:focus-visible{outline:2px solid var(--brand); outline-offset:2px}
 @media (max-width:900px){ .um__act span{display:none} .um__act{padding:.35rem .5rem} }
+.um__act--cta{color:#fff; border-color:transparent; background:linear-gradient(155deg,var(--cta-a),var(--cta-b))}
+.um__act--cta:hover{color:#fff; filter:brightness(1.1); border-color:transparent}
+a.um__act{text-decoration:none}
 .um__mcp{display:flex; align-items:center; gap:.4rem; flex-wrap:wrap}
 .um__mcp form{display:inline-block}
 .um__note--wide{white-space:normal; max-width:17rem}

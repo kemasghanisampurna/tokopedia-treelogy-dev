@@ -1595,7 +1595,8 @@ a.rv__product:hover{color:var(--accent)}
 .who__t{display:flex; flex-direction:column; line-height:1.15; min-width:0}
 .who__n{font-size:.8rem; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:11rem}
 .who__r{font-size:.62rem; color:var(--muted); letter-spacing:.06em; text-transform:uppercase}
-@media (max-width:640px){ .who__t{display:none} .who{padding:.2rem} }
+/* Below a wide desktop the name and role fold into the avatar, so every tab and tool still fits. */
+@media (max-width:1440px){ .who__t{display:none} .who{padding:.2rem} }
 /* ---- the doorbell: an instant order arriving while somebody is looking elsewhere ----
    Fixed, top right, under the pill rather than over it - the navigation must never be
    the thing an alert covers. Not auto-dismissed: a parcel does not stop needing packing

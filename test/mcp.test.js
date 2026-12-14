@@ -370,3 +370,16 @@ test('the Users page shows who has connected Claude and lets an admin end it', (
   assert.match(html, /Packers see only their own parcels/);
   assert.ok(!/mcp_token/.test(html), 'no token buttons any more');
 });
+
+test('the Users page has a real button on every eligible row: Connect on your own, Email link on others', () => {
+  const me = { id: 'owner', role: 'owner', name: 'Kemas', email: 'k@t.com', status: 'active' };
+  const users = [
+    me,
+    { id: 'a', name: 'Agas', email: 'a@t.com', role: 'operator', status: 'active', activatedAt: 1, invitedBy: { email: 'k@t.com' } },
+    { id: 'c', name: 'Cici', email: 'c@t.com', role: 'viewer', status: 'active', activatedAt: 1, invitedBy: { email: 'k@t.com' } },
+  ];
+  const html = renderUsers({ users, me, smtpReady: true, csrf: 'c', flash: null, range: {}, errors: {}, shopeeShop: null, generatedAt: 0, base: 'https://api.example.test', connected: { c: { count: 1, lastUsedAt: null } } });
+  assert.equal((html.match(/value="mcp_send_link"/g) ?? []).length, 1, 'Agas is emailed the link');
+  assert.equal((html.match(/value="mcp_revoke_user"/g) ?? []).length, 1, 'Cici can be disconnected');
+  assert.match(html, /<a class="um__act um__act--cta" href="https:\/\/claude\.ai\/customize\/connectors\?modal=add-custom-connector/, 'your own row opens Claude');
+});

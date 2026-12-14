@@ -9,6 +9,8 @@ import { renderDashboard, renderProducts, renderLabels, renderLabelLookup, rende
 import { renderUsers } from '../src/pages/users.js';
 import { connections, disconnectUser } from '../src/mcp/oauth.js';
 import { renderClaudePage } from '../src/pages/claude.js';
+import { claudeLinkMail } from '../src/mail/claude-link.js';
+import { mcpEligible, mcpWhyNot } from '../src/mcp/access.js';
 import { renderActivity } from '../src/pages/activity.js';
 import { renderAgent } from '../src/pages/agent.js';
 import { loadCatalog, forgetStorefront } from '../src/agent/service.js';
@@ -498,9 +500,9 @@ const ACTION_MENU = {
   manual_update: 'manual',
   agent_shipping: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent',
   user_invite: 'users', user_resend: 'users', user_role: 'users', user_status: 'users', user_delete: 'users',
-  mcp_disconnect: 'users', mcp_revoke_user: 'users',
+  mcp_disconnect: 'users', mcp_revoke_user: 'users', mcp_send_link: 'users',
 };
-const USER_ACTIONS = new Set(['user_invite', 'user_resend', 'user_role', 'user_status', 'user_delete', 'mcp_revoke_user']);
+const USER_ACTIONS = new Set(['user_invite', 'user_resend', 'user_role', 'user_status', 'user_delete', 'mcp_revoke_user', 'mcp_send_link']);
 
 /**
  * Where a write sends the operator back to.
@@ -2294,6 +2296,18 @@ export async function handleWrite(form, ip, user, csrf) {
    * login (api/oauth.js); here they can end their own connections, and an admin can end
    * anybody's. Nothing is ever shown that could be copied and used elsewhere.
    */
+  if (action === 'mcp_send_link') {
+    const person = await findUser(String(form.get('id') ?? ''));
+    if (!person) throw new Error('user not found');
+    if (!mcpEligible(person)) throw new Error(mcpWhyNot(person) || 'this account cannot use the connector');
+    if (!isSmtpConfigured()) throw new Error('SMTP is not configured, the email was not sent');
+    await sendMail({ to: person.email, ...claudeLinkMail({ name: person.name, link: `${publicBaseUrl()}/api/dashboard?view=claude`, sender: user }) });
+    return {
+      view: 'users', message: `Link to connect Claude emailed to ${person.email}`,
+      audit: { menu: 'users', verb: 'send', target: person.email, summary: `Emailed ${person.name} the link to connect Claude (read-only)`, changes: [{ field: 'claude link', to: 'emailed' }] },
+    };
+  }
+
   if (action === 'mcp_revoke_user') {
     const id = String(form.get('id') ?? '');
     const person = await findUser(id);
@@ -2564,7 +2578,7 @@ export default async function handler(req, res) {
       const users = await listUsers();
       console.log(`dashboard/users: ${users.length} pengguna`);
       send(200, renderUsers({
-        users, me: user, smtpReady: isSmtpConfigured(), range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash, connected: await connections().catch(() => ({})),
+        users, me: user, smtpReady: isSmtpConfigured(), range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash, connected: await connections().catch(() => ({})), base: publicBaseUrl(),
       }));
       return;
     }
