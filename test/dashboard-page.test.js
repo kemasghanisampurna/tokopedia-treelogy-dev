@@ -162,11 +162,11 @@ test('the reprint view offers only documents that can still be fetched', () => {
   assert.ok(!html.includes(':TIKTOKLAMA"'), 'an unavailable reprint must not be offered');
 });
 
-test('the list never offers more rows than one print run accepts', () => {
+test('the list has no cap: every row of a big day is offered and ticked', () => {
   const many = Array.from({ length: 330 }, (_, i) => labelOrder('shopee', 'PROCESSED', `SN${i}`));
   const html = labelPage(many);
-  assert.equal((html.match(/class="pick"/g) ?? []).length, 300);
-  assert.ok(html.includes('>300</span> label'));
+  assert.equal((html.match(/class="pick"/g) ?? []).length, 330);
+  assert.ok(html.includes('>330</span> label'));
 });
 
 test('a busy day of 140 labels prints as one batch, every row ticked', () => {

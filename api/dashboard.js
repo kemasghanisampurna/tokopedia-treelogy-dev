@@ -1184,15 +1184,13 @@ export async function handleWrite(form, ip, user, csrf) {
    * printed. Handing an order that already has a packer moves it; nothing is split.
    */
   // Assigning, releasing and marking read the orders in small chunks (ordersByIds), so a big
-  // hand-out (250+ parcels at once) is fine; the cap only guards against a runaway form.
-  const MAX_LABEL_BATCH = 1000;
+  // hand-out (250+ parcels at once) is fine, and there is no cap.
   if (action === 'label_assign' || action === 'label_unassign') {
     const LABEL_SELECTION = /^(tokopedia|tiktok_shop|shopee|shopify|manual):([A-Za-z0-9_#-]{1,64})$/;
     // One row's button takes back that row only, whatever else is ticked.
     const one = form.get('unassign');
     const keys = (one ? [one] : form.getAll('order')).map(String).filter((value) => LABEL_SELECTION.test(value));
     if (keys.length === 0) throw new Error('no orders selected');
-    if (keys.length > MAX_LABEL_BATCH) throw new Error(`too many at once (at most ${MAX_LABEL_BATCH})`);
     if (action === 'label_unassign') {
       await unassignLabels(keys);
       return {
@@ -1232,7 +1230,6 @@ export async function handleWrite(form, ip, user, csrf) {
     const LABEL_SELECTION = /^(tokopedia|tiktok_shop|shopee|shopify|manual):([A-Za-z0-9_#-]{1,64})$/;
     const keys = form.getAll('order').map(String).filter((value) => LABEL_SELECTION.test(value));
     if (keys.length === 0) throw new Error('no orders selected');
-    if (keys.length > MAX_LABEL_BATCH) throw new Error(`too many at once (at most ${MAX_LABEL_BATCH})`);
     // The same rule as printing: a parcel handed to a packer is theirs to finish.
     const { held } = splitPrintable(await loadAssignments(), keys, user);
     if (held.length) throw new Error(heldText(held, user));
@@ -2345,7 +2342,7 @@ export default async function handler(req, res) {
       // "Data formulir terlalu besar" rather than as anything an operator could act on.
       // Product pictures arrive as multipart and get forty megabytes: nine pictures at the
       // channels' own limits. nginx carries the same cap (deploy/nginx-api.conf).
-      form = await readFormBody(req, 64 * 1024, { multipartLimitBytes: 40 * 1024 * 1024 });
+      form = await readFormBody(req, 8 * 1024 * 1024, { multipartLimitBytes: 40 * 1024 * 1024 });
     } catch {
       send(400, dashboardError('Invalid request', 'Form data is too large.'));
       return;

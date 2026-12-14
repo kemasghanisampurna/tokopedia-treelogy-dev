@@ -281,8 +281,6 @@ export function dispatchCutoff(nowEpochSeconds) {
 const AWAITING_AWB = new Set(['to_ship', 'shipping']);
 /** Stages whose carrier waybill can exist; mirrors PRINTABLE_STAGES in labels.js. */
 const PRINTABLE = new Set(['to_ship', 'shipping']);
-/** Mirrors MAX_LABELS in api/labels.js; the button must not offer more than the server takes. */
-const MAX_PRESELECT = 300;
 /** Mirrors ID_SEARCH_MIN in db/orders.js: shorter than this, the server does not search. */
 const ID_SEARCH_MIN = 4;
 
@@ -6709,28 +6707,18 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
       ? (Number(a.row.assigned?.at) || 0) - (Number(b.row.assigned?.at) || 0)
       : (showReprints ? 0 : Number(Boolean(b.row.readiness.changed)) - Number(Boolean(a.row.readiness.changed)))) || a.index - b.index)
     .map(({ row }) => row);
-  /*
-   * Printing is capped server-side; ticking past it would hand the operator a button that
-   * always errors.
-   *
-   * The daily list is cut at the cap. The reprint list is not: it is grouped and filtered
-   * by when it was printed, and cutting the first hundred orders before that - in
-   * whatever order the channels came back in - dropped whole days. Yesterday's filter
-   * showed Shopee and nothing else, because Shopee filled the hundred. There the cap is
-   * on what starts ticked instead.
-   */
-  const candidates = showReprints ? printable : printable.slice(0, MAX_PRESELECT);
+  // No cap: every printable row is on the page and starts ticked.
+  const candidates = printable;
 
   let ticked = 0;
 
   const labelRow = ({ order: o, readiness, entry = null, assigned = null }, batchKey = null, out = false) => {
     // Everything printable starts ticked - except a run the filter left out, which is
-    // only on the page so the search can reach it, and anything past what one print run
-    // accepts.
+    // only on the page so the search can reach it.
     const gone = Boolean(readiness.unavailable);
     const held = Boolean(assigned && !mayPrint(user, assigned, { printed: printedStill(entry) }));
     const short = showReprints ? [] : shortOnShelf(shelf, shelfTurn, o);
-    const on = !gone && !out && !held && !short.length && ticked < MAX_PRESELECT;
+    const on = !gone && !out && !held && !short.length;
     if (on) ticked += 1;
     return labelRowHtml({ order: o, readiness, entry, assigned }, { batchKey, out, on, gone, viewer: user, short, stock: showReprints ? '' : stockData(shelf, o, assigned) });
   };
@@ -6983,7 +6971,6 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
           </table></div>`}
           <div class="apply">
             <button type="submit" id="go">Print <span id="n">${ticked}</span> labels</button>
-            <span class="dim" id="over" hidden>Up to ${MAX_PRESELECT} labels per print &mdash; split into several batches.</span>
             ${candidates.length > 0 && !showReprints
               ? `<button class="chip" type="submit" formaction="/api/dashboard" formtarget="_self"
                    name="action" value="label_printed"
@@ -7130,11 +7117,8 @@ export function renderLabels({ orders, range, errors, shopeeShop, generatedAt, c
     var live = visible();
     var n = live.filter(function (p) { return p.checked; }).length;
     counter.textContent = n;
-    // The server refuses a run past the cap, so the button says so before it is pressed.
     var go = document.getElementById('go');
-    var over = document.getElementById('over');
-    if (go) go.disabled = n > ${MAX_PRESELECT} || n === 0;
-    if (over) over.hidden = n <= ${MAX_PRESELECT};
+    if (go) go.disabled = n === 0;
     var all = tickable();
     var on = all.filter(function (p) { return p.checked; }).length;
     head.checked = all.length > 0 && on === all.length;

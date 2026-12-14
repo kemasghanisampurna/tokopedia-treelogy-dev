@@ -29,12 +29,11 @@ import { cachedPages, rememberPages, aheadOfTime, resolvers } from '../src/label
 // Shopify names an order "#10926", so the id charset carries the hash it prints with.
 const SELECTION = /^(tokopedia|tiktok_shop|shopee|shopify|manual):([A-Za-z0-9_#-]{1,64})$/;
 /*
- * A guard against one runaway job, not a working limit. It was 100 when this ran on
- * Vercel with a 180-second function budget; on the VPS a request may take ten minutes,
- * Shopee documents go 50 to a call three calls at a time and TikTok six at a time, so
- * a busy day's whole backlog (140 on 30 Nov 2026) prints as one batch.
+ * No limit on how many labels one print takes. The platforms have their own, and they are
+ * met where the documents are fetched: Shopee goes 50 to a call three calls at a time,
+ * TikTok six at a time. The selection itself only has to fit the request body.
  */
-const MAX_LABELS = 300;
+const FORM_BODY_BYTES = 8 * 1024 * 1024;
 
 /*
  * A label sent to a phone's own printer is not printed until the phone says so.
@@ -96,8 +95,8 @@ export default async function handler(req, res) {
 
   let form;
   try {
-    // A hundred selections of ~30 bytes each still fits comfortably.
-    form = await readFormBody(req, 16384);
+    // A selection is ~40 bytes an order; eight megabytes is hundreds of thousands.
+    form = await readFormBody(req, FORM_BODY_BYTES);
     wantsJson = ['json', 'queue', 'tspl', 'confirm'].includes(form.get('format'));
   } catch {
     fail(400, 'Request too large', 'Select fewer orders at once.');
@@ -151,10 +150,6 @@ export default async function handler(req, res) {
   if (short.length) { fail(409, 'Not enough stock on the rack', shortRefusal(short)); return; }
   if (selected.size === 0) {
     fail(400, 'Nothing selected', 'Tick at least one order before printing.');
-    return;
-  }
-  if (selected.size > MAX_LABELS) {
-    fail(400, 'Too many labels', `At most ${MAX_LABELS} labels per print. Split into several batches.`);
     return;
   }
 

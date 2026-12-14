@@ -326,14 +326,14 @@ test('a filtered day is never cut short by the hundred orders that came back fir
   assert.match(html, /<span id="n">1<\/span> label/);
 });
 
-test('the unfiltered reprint list keeps every row but ticks no more than one print run', () => {
+test('the unfiltered reprint list keeps every row and ticks every one', () => {
   const many = Array.from({ length: 330 }, (_, i) => order('shopee', `SN${i}`));
   const printed = Object.fromEntries(many.map((o) => [`shopee:${o.id}`, { at: 1790200000, by: 'vanya@treelogy.com', batch: 'b' }]));
   const html = page({ orders: many, showReprints: true, printed, people: staff });
   const picks = html.match(/<input class="pick"[^>]*>/g) ?? [];
   assert.equal(picks.length, 330);
-  assert.equal(picks.filter((p) => / checked/.test(p)).length, 300);
-  assert.match(html, /<span id="n">300<\/span> label/);
+  assert.equal(picks.filter((p) => / checked/.test(p)).length, 330);
+  assert.match(html, /<span id="n">330<\/span> label/);
 });
 
 test('a parcel the courier took is still found in its run, with no way to print it', () => {

@@ -24,7 +24,6 @@ export { shelfNames } from './warehouse.js';
 // Three calendar days back (the board filters today, yesterday and the day before), with
 // a day's margin so the oldest of them is whole whatever the hour.
 export const BOARD_PRINTED_WINDOW_SEC = 4 * 86400;
-export const BOARD_PRINTED_MAX = 400;
 
 const idOf = (key) => key.slice(key.indexOf(':') + 1);
 const channelOf = (key) => key.slice(0, key.indexOf(':'));
@@ -161,7 +160,7 @@ export function boardSnapshot({ assignments, printed = {}, outstanding = [], arr
   return {
     at: now,
     pending,
-    printed: done.slice(0, BOARD_PRINTED_MAX),
+    printed: done,
     printedTotal: done.length,
   };
 }
