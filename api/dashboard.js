@@ -41,7 +41,7 @@ import { benchSnapshot } from '../src/print-queue.js';
 import { prefetchLabels } from '../src/label-prefetch.js';
 import { loadAssignments, assignLabels, unassignLabels, assignmentFor, assignedTo, splitPrintable, heldText } from '../src/label-assign.js';
 import { boardSnapshot, boardUnknown, shelfNames } from '../src/label-board.js';
-import { reserveFor, shelfPulse, shortagesInTurn, marketplaceFirst, MARKETPLACE_FIRST_NOTE } from '../src/warehouse-reserve.js';
+import { reserveFor, shelfPulse, shortagesInTurn, oldestFirst, marketplaceFirst, MARKETPLACE_FIRST_NOTE } from '../src/warehouse-reserve.js';
 import { shelfShortages, shortRefusal, handedOutShortages } from '../src/shelf-gate.js';
 import { labelReadiness } from '../src/labels.js';
 import { ringExpressBacklog } from '../src/alerts-express.js';
@@ -381,7 +381,7 @@ async function readLabelBoard() {
     cached('users:roster', 30_000, () => listUsers().catch(() => [])),
   ]);
   const [holds, refunds] = await Promise.all([heldOrders().catch(() => ({})), loadRefunds().catch(() => null)]);
-  const outstanding = withHolds(refunds ? withoutRefunds(open, refunds) : open, holds).orders ?? [];
+  const outstanding = oldestFirst(withHolds(refunds ? withoutRefunds(open, refunds) : open, holds).orders ?? []);
   // Buyer and goods of every parcel the board may show, kept for when it has left the
   // worklist (printed, then shipped) and the card still wants to say what was in it.
   const slim = (o) => ({ buyer: o?.buyer ?? null, source: o?.source ?? null, createdAt: o?.createdAt ?? null, lines: (o ? goodsLinesOf(o) : []).map((l) => ({ sku: l.sku ?? '', name: l.name ?? '', variant: l.variant ?? '', qty: l.qty, ...(l.gift ? { gift: true } : {}) })) });
@@ -2914,6 +2914,8 @@ export default async function handler(req, res) {
       const labelling = await settleWorklist(data, arrangedNow);
       // A buyer paying for a change right now: the label waits (src/shopify/hold.js).
       data = withHolds(await markRearranged(labelling.data), await heldOrders().catch(() => ({})));
+      // The worklist reads oldest to newest, the order the shelf is shared out in.
+      data = { ...data, orders: oldestFirst(data.orders) };
       /*
        * Who packs what. A packer is shown their parcels and nothing else - not as a
        * filter they could clear, as the whole list. Everybody else can look at one

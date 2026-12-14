@@ -107,8 +107,7 @@ export function needsFor(doc, order) {
  * sample oils on the shelf cover any single order that needs one, so fifteen of them
  * were handed to one packer. The shelf is one pile, so the parcels queue for it. First
  * the ones already handed to a packer and not yet printed - they were promised their
- * goods when they were handed over - oldest hand-out first; then the rest in the order
- * given. Each takes its goods off what is left; one the remainder cannot fill is short
+ * goods when they were handed over - oldest hand-out first; then the rest oldest order first. Each takes its goods off what is left; one the remainder cannot fill is short
  * and takes nothing, so a smaller parcel further down may still fit.
  *
  * Only paid parcels waiting for their label hold goods (as in reserveFor); one the shelf
@@ -121,6 +120,16 @@ export function needsFor(doc, order) {
  *   behind every parcel already handed out, wherever they were before
  * @returns {Map<string, Array<{code, name, need, have, shelf}>>} by "channel:id"; empty array when it fits
  */
+/**
+ * Oldest first: the parcel whose buyer paid first is the first to be filled. Orders with
+ * no time on them go last, and equal times keep the order they came in (a stable sort),
+ * so the result never depends on how a list happened to be fetched.
+ */
+export const oldestFirst = (orders) => (orders ?? [])
+  .map((o, i) => ({ o, i, t: Number(o?.createdAt) || Infinity }))
+  .sort((a, b) => (a.t === b.t ? a.i - b.i : a.t - b.t))
+  .map(({ o }) => o);
+
 export function shortagesInTurn(doc, orders, assignments = null, { fresh = [] } = {}) {
   const out = new Map();
   if (!doc?.items) return out;
@@ -137,7 +146,9 @@ export function shortagesInTurn(doc, orders, assignments = null, { fresh = [] } 
   const holding = (o) => CLAIMING.has(o.stage) && handed[keyOf(o)] && !later.has(keyOf(o));
   const first = list.filter(holding)
     .sort((a, b) => (Number(handed[keyOf(a)].at) || 0) - (Number(handed[keyOf(b)].at) || 0) || keyOf(a).localeCompare(keyOf(b)));
-  const rest = list.filter((o) => !holding(o));
+  // First come, first served: what nobody was promised queues by when the order was placed,
+  // not by how the page lists it (newest first, which gave the last buyers the goods).
+  const rest = oldestFirst(list.filter((o) => !holding(o)));
   // Marketplace first while 12.12 is live (see the note at the top), each group keeping its
   // own order: handed out earliest first, then as listed.
   const queue = marketplaceFirst()

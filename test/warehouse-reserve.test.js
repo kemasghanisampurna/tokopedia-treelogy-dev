@@ -90,3 +90,18 @@ test('a shelf item reads under its catalogue name; one no single product stands 
   assert.equal(shelfItemName(doc, 'M-087'), 'Moringa Seed Oil 3 ml');
   assert.equal(shelfItemName(doc, 'M-999'), 'Kardus kecil');
 });
+
+test('first come, first served: with too little on the shelf the earliest orders are filled, however the list is ordered', async () => {
+  const { shortagesInTurn, oldestFirst } = await import('../src/warehouse-reserve.js');
+  const doc = { items: { [caps90]: { name: 'Caps 90', qty: 2 } }, orders: {}, recipes: {} };
+  const one = (id, createdAt) => order(id, [{ sku: 'OMC-90-001', qty: 1 }], { createdAt });
+  // Listed newest first, as the page used to: the two newest used to win the shelf.
+  const newestFirst = [one('#4', 400), one('#3', 300), one('#2', 200), one('#1', 100)];
+  const turn = shortagesInTurn(doc, newestFirst, null);
+  const short = (id) => turn.get(`shopify:${id}`).length > 0;
+  assert.deepEqual(['#1', '#2', '#3', '#4'].map(short), [false, false, true, true]);
+  assert.deepEqual(oldestFirst(newestFirst).map((o) => o.id), ['#1', '#2', '#3', '#4']);
+  // No time on an order: last, and ties keep their order.
+  const mixed = oldestFirst([{ id: 'x' }, one('b', 5), one('a', 5), one('c', 1)]);
+  assert.deepEqual(mixed.map((o) => o.id), ['c', 'b', 'a', 'x']);
+});
