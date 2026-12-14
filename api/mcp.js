@@ -1,19 +1,20 @@
 import { handleRpc, SERVER_INFO } from '../src/mcp/protocol.js';
 import { TOOLS } from '../src/mcp/tools.js';
 import { toolsFor, mcpEligible, mcpWhyNot } from '../src/mcp/access.js';
-import { resolveToken, touchToken, looksLikeToken } from '../src/mcp/tokens.js';
+import { verifyAccess, touchGrant } from '../src/mcp/oauth.js';
+import { publicBaseUrl } from '../src/config.js';
 import { findUser } from '../src/users.js';
-import { callerIp, attemptState, isLockedOut, recordFailure } from '../src/dashboard-auth.js';
+import { callerIp } from '../src/dashboard-auth.js';
 import { recordActivity } from '../src/audit.js';
 
 /**
  * POST /api/mcp - the read-only Claude connector.
  *
- * Two ways to present the personal token, because the two Claude front doors differ:
- * Claude Code sends `Authorization: Bearer tlm_...`; the claude.ai connector form has no
- * header field, so the same token may ride in the path (/api/mcp/tlm_...). server.js
- * takes it out of the path before anything can log it. Either way the token only says
- * who is asking; what they may see is decided here, per call, from their live account.
+ * The caller proves who they are with the access token Claude got when the person pressed
+ * Allow (src/mcp/oauth.js): `Authorization: Bearer tla_...`. A call without one is answered
+ * 401 with a pointer to the discovery document, which is what makes Claude start the
+ * sign-in. The token only says who is asking; what they may see is decided here, per call,
+ * from their live account.
  */
 
 const BODY_LIMIT = 64 * 1024;
@@ -57,27 +58,22 @@ export default async function handler(req, res) {
   }
 
   const ip = callerIp(req);
+  const challenge = (extra = '') => ({ 'WWW-Authenticate': `Bearer resource_metadata="${publicBaseUrl()}/.well-known/oauth-protected-resource"${extra}` });
   const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
-  const raw = req.mcpPathToken || bearer || '';
-  if (!raw) return rpcError(res, 401, -32001, 'Missing token. Send "Authorization: Bearer <token>" or use the connector URL from the Users page.', { 'WWW-Authenticate': 'Bearer realm="treelogy"' });
+  if (!bearer) return rpcError(res, 401, -32001, 'Sign in required: connect Claude to Treelogy with the Claude button in the dashboard.', challenge());
 
-  const bucket = `mcp:${ip}`;
-  if (isLockedOut(await attemptState(bucket))) return rpcError(res, 429, -32002, 'Too many wrong tokens from this address. Wait 15 minutes.');
-  const found = looksLikeToken(raw) ? await resolveToken(raw) : null;
-  if (!found) {
-    await recordFailure(bucket);
-    return rpcError(res, 401, -32001, 'That token is not valid or was revoked. Ask an admin for a new one on the Users page.', { 'WWW-Authenticate': 'Bearer realm="treelogy", error="invalid_token"' });
-  }
+  const found = await verifyAccess(bearer);
+  if (!found) return rpcError(res, 401, -32001, 'The connection expired or was disconnected. Connect again.', challenge(', error="invalid_token"'));
   const user = await findUser(found.userId).catch(() => null);
   if (!mcpEligible(user)) return rpcError(res, 403, -32003, `This account cannot use the connector. ${mcpWhyNot(user)}`.trim());
-  if (overRate(found.hash)) return rpcError(res, 429, -32004, `Slow down: at most ${RATE_PER_MINUTE} calls a minute per token.`, { 'Retry-After': '30' });
+  if (overRate(found.gid)) return rpcError(res, 429, -32004, `Slow down: at most ${RATE_PER_MINUTE} calls a minute.`, { 'Retry-After': '30' });
 
   let body;
   try { body = JSON.parse(await readBody(req)); } catch { return rpcError(res, 400, -32700, 'Parse error: the body must be one JSON-RPC message.'); }
   const batch = Array.isArray(body);
   if (batch && (body.length === 0 || body.length > BATCH_LIMIT)) return rpcError(res, 400, -32600, `A batch holds 1 to ${BATCH_LIMIT} messages.`);
 
-  void touchToken(found.hash, found.lastUsedAt);
+  void touchGrant(found.gid, found.lastUsedAt);
   const env = {
     tools: toolsFor(user, TOOLS),
     ctx: { user },

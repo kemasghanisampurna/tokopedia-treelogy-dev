@@ -64,6 +64,8 @@ export const can = (user, permission) =>
 /** Whether this person may open a dashboard view at all. */
 export const canView = (user, view) => {
   if (!user || user.status !== 'active') return false;
+  // The Claude button's page is for everyone the connector serves: every role but the packer.
+  if (view === 'claude') return user.role !== 'packer';
   const only = ROLE_VIEWS[user.role];
   return !only || only.has(view);
 };

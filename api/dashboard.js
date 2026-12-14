@@ -7,8 +7,8 @@ import { isSupabaseConfigured } from '../src/db/client.js';
 import { saveOrders } from '../src/db/orders.js';
 import { renderDashboard, renderProducts, renderLabels, renderLabelLookup, renderProcess, renderStock, renderManual, renderForecast, renderReviews, renderExpressLog, renderLogin, dashboardError, renderOrderPicks, VALID_VIEWS } from '../src/dashboard-page.js';
 import { renderUsers } from '../src/pages/users.js';
-import { issueToken, revokeToken, listTokens, dropTokenOf } from '../src/mcp/tokens.js';
-import { mcpEligible, mcpWhyNot } from '../src/mcp/access.js';
+import { connections, disconnectUser } from '../src/mcp/oauth.js';
+import { renderClaudePage } from '../src/pages/claude.js';
 import { renderActivity } from '../src/pages/activity.js';
 import { renderAgent } from '../src/pages/agent.js';
 import { loadCatalog, forgetStorefront } from '../src/agent/service.js';
@@ -498,9 +498,9 @@ const ACTION_MENU = {
   manual_update: 'manual',
   agent_shipping: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent',
   user_invite: 'users', user_resend: 'users', user_role: 'users', user_status: 'users', user_delete: 'users',
-  mcp_token_create: 'users', mcp_token_revoke: 'users',
+  mcp_disconnect: 'users', mcp_revoke_user: 'users',
 };
-const USER_ACTIONS = new Set(['user_invite', 'user_resend', 'user_role', 'user_status', 'user_delete', 'mcp_token_create', 'mcp_token_revoke']);
+const USER_ACTIONS = new Set(['user_invite', 'user_resend', 'user_role', 'user_status', 'user_delete', 'mcp_revoke_user']);
 
 /**
  * Where a write sends the operator back to.
@@ -686,6 +686,15 @@ async function handleAgentWrite(action, form, user) {
 export async function handleWrite(form, ip, user, csrf) {
   // The row's own "lepas" button carries its order instead of an action.
   const action = form.get('unassign') ? 'label_unassign' : form.get('action');
+
+  // A person may always end their own Claude connection, whatever their role.
+  if (action === 'mcp_disconnect') {
+    const n = await disconnectUser(user.id);
+    return {
+      view: 'claude', message: n ? 'Claude disconnected from your account' : 'Claude was not connected',
+      audit: { menu: 'users', verb: 'delete', target: user.email, summary: `${user.name} disconnected Claude`, changes: [{ field: 'claude connections', from: String(n), to: '0' }] },
+    };
+  }
 
   // Permission first, before any field is read: a viewer's POST is refused whatever it says.
   if (USER_ACTIONS.has(action)) {
@@ -2273,7 +2282,7 @@ export async function handleWrite(form, ip, user, csrf) {
     const id = String(form.get('id') ?? '');
     if (id === user.id) throw new Error('you cannot delete yourself');
     const removed = await removeUser(id);
-    await dropTokenOf(id);
+    await disconnectUser(id);
     return {
       view: 'users', message: `${removed.name} deleted`,
       audit: { menu: 'users', verb: 'delete', target: removed.email, summary: `Deleted user ${removed.name} (${removed.email}, ${ROLES[removed.role]?.label ?? removed.role})`, changes: [{ field: 'status', from: STATUS[removed.status] ?? removed.status, to: 'deleted' }] },
@@ -2281,33 +2290,19 @@ export async function handleWrite(form, ip, user, csrf) {
   }
 
   /*
-   * The read-only Claude connector. A token is made here, by an admin, for one person; it
-   * is shown on the page that answers this very request and nowhere else (src/mcp/tokens.js
-   * keeps only a hash). The answer is a page, not a redirect, so it never sits in a URL,
-   * in history or in a flash message.
+   * The read-only Claude connector. A person connects from the Claude button with their own
+   * login (api/oauth.js); here they can end their own connections, and an admin can end
+   * anybody's. Nothing is ever shown that could be copied and used elsewhere.
    */
-  if (action === 'mcp_token_create' || action === 'mcp_token_revoke') {
+  if (action === 'mcp_revoke_user') {
     const id = String(form.get('id') ?? '');
     const person = await findUser(id);
     if (!person) throw new Error('user not found');
-    if (action === 'mcp_token_revoke') {
-      const had = await revokeToken(id);
-      return {
-        view: 'users', message: had ? `Claude access for ${person.name} revoked` : `${person.name} had no Claude access`,
-        audit: { menu: 'users', verb: 'delete', target: person.email, summary: `Revoked ${person.name}'s Claude (read-only) access`, changes: [{ field: 'claude access', from: 'on', to: 'off' }] },
-      };
-    }
-    if (!mcpEligible(person)) throw new Error(mcpWhyNot(person) || 'this account cannot use the connector');
-    const { token, hint } = await issueToken(id, { by: user.email });
-    await recordActivity({
-      actor: user, ip, action, status: 'ok', menu: 'users', verb: 'activate', target: person.email,
-      summary: `Made a Claude (read-only) token for ${person.name}`, changes: [{ field: 'claude access', to: `on (token ending ${hint})` }],
-    });
-    const html = renderUsers({
-      users: await listUsers(), me: user, smtpReady: isSmtpConfigured(), range: resolveRange({}), errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf,
-      flash: null, tokens: await listTokens(), reveal: { userId: id, token }, base: publicBaseUrl(),
-    });
-    return { html };
+    const n = await disconnectUser(id);
+    return {
+      view: 'users', message: n ? `${person.name}'s Claude connection ended` : `${person.name} had no Claude connection`,
+      audit: { menu: 'users', verb: 'delete', target: person.email, summary: `Ended ${person.name}'s Claude (read-only) access`, changes: [{ field: 'claude connections', from: String(n), to: '0' }] },
+    };
   }
 
   throw new Error(`unknown action: ${action}`);
@@ -2554,6 +2549,13 @@ export default async function handler(req, res) {
   const csrf = csrfToken(session);
 
   try {
+    if (view === 'claude') {
+      if (!canView(user, 'claude')) { send(403, dashboardError('Not available', 'Packers see only their own parcels, so there is nothing for Claude to read.')); return; }
+      const conn = (await connections().catch(() => ({})))[user.id] ?? null;
+      send(200, renderClaudePage({ user, conn, base: publicBaseUrl(), csrf, flash, range, errors: {}, shopeeShop: null, generatedAt: Date.now() }));
+      return;
+    }
+
     if (view === 'users') {
       if (!can(user, 'users')) {
         send(403, dashboardError('Not authorised', 'Only admins and the owner can open the users page.'));
@@ -2562,7 +2564,7 @@ export default async function handler(req, res) {
       const users = await listUsers();
       console.log(`dashboard/users: ${users.length} pengguna`);
       send(200, renderUsers({
-        users, me: user, smtpReady: isSmtpConfigured(), range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash, tokens: await listTokens().catch(() => ({})),
+        users, me: user, smtpReady: isSmtpConfigured(), range, errors: {}, shopeeShop: null, generatedAt: Date.now(), csrf, flash, connected: await connections().catch(() => ({})),
       }));
       return;
     }

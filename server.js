@@ -19,6 +19,13 @@ const PUBLIC_DIR = path.join(process.cwd(), 'public');
 const ROUTES = {
   '/api/dashboard': './api/dashboard.js',
   '/api/mcp': './api/mcp.js',
+  '/api/oauth/register': './api/oauth.js',
+  '/api/oauth/authorize': './api/oauth.js',
+  '/api/oauth/token': './api/oauth.js',
+  '/.well-known/oauth-protected-resource': './api/oauth.js',
+  '/.well-known/oauth-protected-resource/api/mcp': './api/oauth.js',
+  '/.well-known/oauth-authorization-server': './api/oauth.js',
+  '/.well-known/oauth-authorization-server/api/mcp': './api/oauth.js',
   '/api/activate': './api/activate.js',
   '/api/invoice': './api/invoice.js',
   '/api/labels': './api/labels.js',
@@ -65,12 +72,6 @@ function serveStatic(pathname, res) {
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
-  // The Claude connector's token may ride in the path (the claude.ai form has no header
-  // field). It is lifted out here, before a log line or an error can name the path.
-  if (url.pathname.startsWith('/api/mcp/')) {
-    req.mcpPathToken = decodeURIComponent(url.pathname.slice('/api/mcp/'.length));
-    url.pathname = '/api/mcp';
-  }
   // The same headers vercel.json set on every API response.
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'no-referrer');
