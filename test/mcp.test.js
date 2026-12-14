@@ -203,3 +203,28 @@ test('the owner connects by header or by path and sees every tool; a revoked tok
   await revokeToken('owner');
   assert.equal((await post(rpc('ping'), { pathToken: token })).status, 401, 'a revoked token is dead on the next call');
 });
+
+/* ---- the Users page ---- */
+import { renderUsers } from '../src/pages/users.js';
+
+test('the Users page has a Claude button per eligible person, shows a token once, and explains the rest', () => {
+  const common = { me: { id: 'owner', role: 'owner', name: 'Owner', email: 'o@t.com', status: 'active' }, smtpReady: true, csrf: 'c', flash: null, range: {}, errors: {}, shopeeShop: null, generatedAt: 0 };
+  const users = [
+    { id: 'owner', name: 'Owner', email: 'o@t.com', role: 'owner', status: 'active' },
+    { id: 'a', name: 'Agas', email: 'a@t.com', role: 'viewer', status: 'active', activatedAt: 1, invitedBy: { email: 'o@t.com' } },
+    { id: 'p', name: 'Rifal', email: 'r@t.com', role: 'packer', status: 'active', activatedAt: 1, invitedBy: { email: 'o@t.com' } },
+    { id: 'i', name: 'Newbie', email: 'n@t.com', role: 'viewer', status: 'invited', invitedBy: { email: 'o@t.com' } },
+  ];
+  const html = renderUsers({ users, ...common, tokens: { a: { hint: 'ab12', lastUsedAt: null } }, base: 'https://x.test' });
+  assert.match(html, /Claude \(read-only\)/);
+  assert.match(html, /value="mcp_token_create"/);
+  assert.match(html, /value="mcp_token_revoke"/, 'a person with a token can be revoked');
+  assert.match(html, /Packers see only their own parcels/);
+  assert.match(html, /Not activated yet/);
+  assert.ok(!/<section class="panel um__reveal"/.test(html), 'no token panel unless one was just made');
+  const shown = renderUsers({ users, ...common, tokens: {}, reveal: { userId: 'a', token: 'tlm_SECRETVALUE' }, base: 'https://x.test' });
+  assert.match(shown, /https:\/\/x\.test\/api\/mcp\/tlm_SECRETVALUE/);
+  assert.match(shown, /claude mcp add --transport http treelogy https:\/\/x\.test\/api\/mcp --header/);
+  assert.match(shown, /Shown once/);
+  assert.match(shown, /Sees: .*Search orders/);
+});

@@ -176,7 +176,7 @@ const salesSummary = {
     const label = (k) => (a.group_by === 'channel' ? chan(k) : a.group_by === 'day' ? dm(k) : k);
     return out(a.response_format, data, lines(
       `**${span(range)}** · ${num(now.orders)} orders · ${num(now.units)} units · ${rp(now.revenue)}${prev ? ` · vs previous ${days + 1} d: orders ${delta(now.orders, prev.orders)}, revenue ${delta(now.revenue, prev.revenue)}` : ''}`,
-      table([a.group_by, 'Orders', 'Units', ...(skuView ? [] : ['Rp', 'Share'])],
+      table([a.group_by[0].toUpperCase() + a.group_by.slice(1), 'Orders', 'Units', ...(skuView ? [] : ['Rp', 'Share'])],
         rows.map((r) => [label(r.key), num(r.orders), num(r.units), ...(skuView ? [] : [idr(r.revenue), pct(r.revenue, now.revenue)])]), ['', 'r', 'r', 'r', 'r']),
       skuView ? 'Revenue is per order, so it is not split by SKU.' : '',
     ));
