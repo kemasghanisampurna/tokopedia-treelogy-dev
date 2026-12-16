@@ -105,3 +105,12 @@ test('first come, first served: with too little on the shelf the earliest orders
   const mixed = oldestFirst([{ id: 'x' }, one('b', 5), one('a', 5), one('c', 1)]);
   assert.deepEqual(mixed.map((o) => o.id), ['c', 'b', 'a', 'x']);
 });
+
+test('a parcel already shipped or completed holds nothing, even with no record on the shelf', async () => {
+  const { shortagesInTurn } = await import('../src/warehouse-reserve.js');
+  const doc = { items: { [caps90]: { name: 'Caps 90', qty: 2 } }, orders: {}, recipes: {} };
+  const one = (id, createdAt, stage) => order(id, [{ sku: 'OMC-90-001', qty: 1 }], { createdAt, stage });
+  // Three old uncounted shipped/completed parcels must not queue ahead of the waiting buyer.
+  const turn = shortagesInTurn(doc, [one('#9', 900, 'to_ship'), one('#1', 100, 'completed'), one('#2', 200, 'shipping'), one('#3', 300, 'delivered')], null);
+  assert.deepEqual(['#9', '#1', '#2', '#3'].map((id) => turn.get(`shopify:${id}`).length), [0, 0, 0, 0]);
+});

@@ -161,6 +161,11 @@ export function shortagesInTurn(doc, orders, assignments = null, { fresh = [] } 
   const left = {};
   const have = (code) => (code in left ? left[code] : Number(doc.items[code]?.qty) || 0);
   for (const o of queue) {
+    // Only a paid parcel still waiting for its label holds goods (the same test as
+    // reserveFor). One already shipped or completed with no record on the shelf (a manual
+    // or older order) used to queue too, oldest first, and ate the pile before the buyers
+    // actually waiting: 15 on the shelf, yet "not enough stock".
+    if (!CLAIMING.has(o.stage)) { out.set(keyOf(o), []); continue; }
     const need = needsFor(doc, o);
     const short = [];
     for (const [code, qty] of Object.entries(need)) {
