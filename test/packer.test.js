@@ -352,8 +352,8 @@ test('the label table filters by channel, courier and product from checkbox list
   assert.match(html, /return multis\.every\(function \(x\) \{ return x === skip \|\| passesOne\(row, x\); \}\);/);
   assert.match(html, /var through = passes\(row, x\);/, 'counts skip their own list');
   assert.match(html, /if \(through\) here\[k\] = \(here\[k\] \|\| 0\) \+ 1;/, 'and a row counts under each value it holds');
-  // 12.12 (src/promo.js PROMO_PACKS): one row can hold both packs, so its list splits the value.
-  assert.match(html, /data-multi="promo" data-blank="Not 12\.12" data-split="\|"/);
+  // The 12.12 filter is gone: the offer is over.
+  assert.doesNotMatch(html, /data-multi="promo"/);
   assert.match(html, /var hit = searched\(row, needle\) && passes\(row\);/, 'applied with the search, so hidden rows are not printed');
   assert.match(html, /recount\(needle\);/, 'recounted on every change');
 });

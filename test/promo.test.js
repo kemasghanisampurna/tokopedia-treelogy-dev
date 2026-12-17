@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PROMO, inPromo, recipesForOrder, setPromoEnded, promoPhase, PROMO_DOC, PROMO_PACKS, promoPacksOf } from '../src/promo.js';
-import { summarizePromo } from '../src/omni.js';
 import { noteCapsOrders, noteWebhookOrder, endIfDue } from '../src/promo-run.js';
 import { writeDoc, readDoc } from '../src/store/index.js';
 import { itemsForOrder, openWarehouse, emptyWarehouse, applyOrders, OPENING_AT } from '../src/warehouse.js';
 import { planPromoNames, writePromoNames, tagPromoOrders, promoScopes, flagPromoEnded, PROMO_HANDLES, pollCapsOrders } from '../src/shopify/promo-names.js';
-import { promoChip, promoStrip, renderProcess } from '../src/dashboard-page.js';
+import { promoChip, renderProcess } from '../src/dashboard-page.js';
 
 /**
  * The 12.12 offer: a Shopify order placed from 10 Dec 00:01 WITA ships more than the
@@ -301,31 +300,7 @@ test('the 12.12 badges: which packs an offer order holds, none outside the offer
   assert.deepEqual(promoPacksOf(order('OMC-090-001', PROMO.from + 60)), []);
 });
 
-test('12.12 so far: paid offer orders only, units per pack, revenue as the cards count it', () => {
-  const at = PROMO.from + 60;
-  const paid = (sku, qty, total, stage = 'to_ship') => ({ ...order(sku, at, 'shopify', qty), stage, total });
-  const so = summarizePromo([
-    paid('OMC-270-001', 2, 2_290_000),
-    paid('Inside-Out-Protocol', 1, 900_000, 'completed'),
-    paid('OMC-270-001', 5, 5_000_000, 'cancelled'),
-    paid('OMC-270-001', 1, 1_145_000, 'unpaid'),
-    paid('OMC-090-001', 1, 400_000),
-    { ...order('OMC-270-001', at, 'shopee', 3), total: 3_000_000 },
-    { ...order('OMC-270-001', PROMO.from - 60, 'shopify', 1), total: 1_145_000 },
-  ]);
-  assert.deepEqual(so, { orders: 2, revenue: 3_190_000, units: { caps: 2, io: 1 } });
-});
-
-test('the orders page strip shows 12.12 revenue and Capsules 270 sold, and nothing before it opens', () => {
-  assert.equal(promoStrip(null), '');
-  const html = promoStrip({ orders: 12, revenue: 13_740_000, units: { caps: 24, io: 3 }, at: Date.parse('2026-12-10T00:30:00Z') });
-  assert.match(html, /Rp13\.740\.000/);
-  assert.match(html, /data-p12="caps">24</);
-  assert.match(html, /data-p12="io">3</);
-  assert.match(html, /07:30:00 WIB/);
-});
-
-test('Process: each offer row carries its badge and the 12.12 filters count them', () => {
+test('Process: each offer row carries its badge, and there is no 12.12 filter', () => {
   const at = PROMO.from + 60;
   const orders = [
     { ...order('OMC-270-001', at), id: '#1', buyer: 'A', total: 1 },
@@ -333,26 +308,8 @@ test('Process: each offer row carries its badge and the 12.12 filters count them
     { ...order('OMC-090-001', at), id: '#3', buyer: 'C', total: 1 },
   ];
   const html = renderProcess({ orders, range: { label: '7 days' }, errors: {}, generatedAt: Date.now(), csrf: 'x' });
-  assert.match(html, /data-promo="12\.12 Capsules 270"[^>]*>12\.12 Capsules 270 <b>1<\/b>/);
-  assert.match(html, /data-promo="12\.12 Inside Out"[^>]*>12\.12 Inside Out <b>1<\/b>/);
   assert.equal((html.match(/class="p12"/g) ?? []).length, 2);
-});
-
-test('Process: an "only" chip counts parcels holding that pack and nothing else sold', () => {
-  const at = PROMO.from + 60;
-  const multi = (id, skus) => ({ ...order(skus[0], at), id, buyer: id, total: 1, lines: skus.map((sku) => ({ sku, qty: 1 })) });
-  const orders = [
-    multi('#1', ['OMC-270-001']),
-    multi('#2', ['OMC-270-001', 'OMC-090-001']),
-    multi('#3', ['OMC-270-001', 'Inside-Out-Protocol']),
-    multi('#4', ['Inside-Out-Protocol']),
-  ];
-  const html = renderProcess({ orders, range: { label: '7 days' }, errors: {}, generatedAt: Date.now(), csrf: 'x' });
-  assert.match(html, /data-promo="12\.12 Capsules 270"[^>]*>12\.12 Capsules 270 <b>3<\/b>/);
-  assert.match(html, /data-promo="12\.12 Capsules 270 only"[^>]*>12\.12 Capsules 270 only <b>1<\/b>/);
-  assert.match(html, /data-promo="12\.12 Inside Out only"[^>]*>12\.12 Inside Out only <b>1<\/b>/);
-  // The only-form rides on the row beside the pack, which is what the Labels list reads.
-  assert.match(html, /data-promo="12\.12 Capsules 270\|12\.12 Capsules 270 only"/);
+  assert.doesNotMatch(html, /data-promo=/);
 });
 
 test('the packer\'s breakdown follows the offer: offer contents for an offer order, the usual ones otherwise', async () => {
