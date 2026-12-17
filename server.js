@@ -27,6 +27,8 @@ const ROUTES = {
   '/.well-known/oauth-authorization-server': './api/oauth.js',
   '/.well-known/oauth-authorization-server/api/mcp': './api/oauth.js',
   '/api/activate': './api/activate.js',
+  '/api/forgot': './api/reset.js',
+  '/api/reset': './api/reset.js',
   '/api/invoice': './api/invoice.js',
   '/api/labels': './api/labels.js',
   '/api/print-agent': './api/print-agent.js',

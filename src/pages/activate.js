@@ -103,13 +103,13 @@ export function renderActivateInvalid({ dashboardUrl = '/api/dashboard' } = {}) 
 /**
  * @param {{invitee: {name: string, email: string, role: string}, token: string, error?: string|null, action?: string}} props
  */
-export function renderActivate({ invitee, token, error = null, action = '/api/activate' }) {
+export function renderActivate({ invitee, token, error = null, action = '/api/activate', reset = false }) {
   const initial = String(invitee.name || invitee.email).trim().split(/[\s@._-]+/).filter(Boolean);
   const av = (initial.length > 1 ? initial[0][0] + initial[initial.length - 1][0] : (initial[0] ?? '?').slice(0, 2)).toUpperCase();
-  return `${head('Activate account')}
+  return `${head(reset ? 'Reset password' : 'Activate account')}
 <main class="card">
   <div class="mark">${svg('key')}</div>
-  <h1>Create your password</h1>
+  <h1>${reset ? 'Choose a new password' : 'Create your password'}</h1>
   <div class="you" aria-label="Account being activated">
     <span class="you__av" aria-hidden="true">${escape(av)}</span>
     <span class="you__t"><span class="you__n">${escape(invitee.name)}</span><span class="you__e">${escape(invitee.email)}</span></span>
@@ -135,7 +135,7 @@ export function renderActivate({ invitee, token, error = null, action = '/api/ac
       <button class="toggle" type="button" data-toggle="confirm" aria-label="Show password" aria-pressed="false">${svg('eye')}</button>
     </div>
     <p class="hint" id="cf-hint"></p>
-    <button class="go" type="submit" id="go">Activate &amp; sign in</button>
+    <button class="go" type="submit" id="go">${reset ? 'Save &amp; sign in' : 'Activate &amp; sign in'}</button>
   </form>
 </main>
 <script>
@@ -185,9 +185,49 @@ export function renderActivate({ invitee, token, error = null, action = '/api/ac
   });
 
   document.getElementById('f').addEventListener('submit', function () {
-    go.disabled = true; go.textContent = 'Activating…';
+    go.disabled = true; go.textContent = ${JSON.stringify(reset ? 'Saving…' : 'Activating…')};
   });
 })();
 </script>
+</body></html>`;
+}
+
+/** The reset link is unknown, already used, or past its hour. */
+export function renderResetInvalid() {
+  return `${head('Link not valid')}
+<main class="card dead">
+  <div class="mark">${svg('warn')}</div>
+  <h1>Reset link is not valid</h1>
+  <p class="lead">This link has already been used or has expired.</p>
+  <p class="foot"><a href="/api/forgot">Send a new link</a> &middot; <a href="/api/dashboard">Sign in</a></p>
+</main>
+</body></html>`;
+}
+
+/** "Forgot password": the email field, or the same answer whoever it was. */
+export function renderForgot({ sent = false, email = '', error = null } = {}) {
+  if (sent) {
+    return `${head('Check your email')}
+<main class="card dead">
+  <div class="mark">${svg('key')}</div>
+  <h1>Check your email</h1>
+  <p class="lead">If <b>${escape(email)}</b> belongs to an active account, a reset link is on its way. It is valid for 1 hour.</p>
+  <p class="foot"><a href="/api/dashboard">Back to sign in</a></p>
+</main>
+</body></html>`;
+  }
+  return `${head('Forgot password')}
+<main class="card">
+  <div class="mark">${svg('key')}</div>
+  <h1>Forgot your password?</h1>
+  <p class="lead">Enter your email and we will send you a link to choose a new one.</p>
+  ${error ? `<p class="err" role="alert">${svg('warn')}<span>${escape(error)}</span></p>` : ''}
+  <form method="post" action="/api/forgot">
+    <label for="email">Email</label>
+    <div class="pw"><input id="email" name="email" type="email" required autofocus autocomplete="username" value="${escape(email)}" placeholder="name@treelogy.com" style="padding-right:.85rem"></div>
+    <button class="go" type="submit">Send reset link</button>
+  </form>
+  <p class="foot"><a href="/api/dashboard">Back to sign in</a></p>
+</main>
 </body></html>`;
 }

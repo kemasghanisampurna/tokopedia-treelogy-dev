@@ -148,3 +148,39 @@ test('publicUser strips secrets and reports expiry', () => {
   assert.equal(past.inviteExpired, true);
   assert.equal(publicUser(null), null);
 });
+
+test('forgot password: a one-hour, one-use link; the old password and sessions stop working', async () => {
+  const { startReset, findReset, completeReset } = await import('../src/users.js');
+  const { token } = await inviteUser({ email: 'dewi@treelogy.com', name: 'Dewi', role: 'operator', by });
+  await activateUser({ token, password: 'kopi-susu-pagi', confirm: 'kopi-susu-pagi' });
+  const user = await findByEmail('dewi@treelogy.com');
+  const oldSession = issueSession(user);
+
+  assert.equal(await startReset('nobody@treelogy.com'), null, 'unknown address: nothing sent, nothing said');
+  assert.equal(await startReset('kemas@treelogy.com'), null, 'the owner password lives in the environment');
+  const made = await startReset('Dewi@Treelogy.com');
+  assert.ok(made.token.length > 30);
+  assert.equal(made.user.reset, undefined, 'the hash never leaves the module');
+  assert.equal(await startReset('dewi@treelogy.com'), null, 'a second request within a minute sends nothing');
+
+  assert.equal((await findReset(made.token)).email, 'dewi@treelogy.com');
+  assert.equal(await findReset('x'.repeat(43)), null);
+  await assert.rejects(completeReset({ token: made.token, password: 'pendek', confirm: 'pendek' }), /at least/);
+  await completeReset({ token: made.token, password: 'kopi-susu-sore', confirm: 'kopi-susu-sore' });
+
+  assert.equal(await findReset(made.token), null, 'works once');
+  await assert.rejects(completeReset({ token: made.token, password: 'kopi-susu-lagi', confirm: 'kopi-susu-lagi' }), /not valid/);
+  assert.equal(await verifyLogin('dewi@treelogy.com', 'kopi-susu-pagi'), null);
+  assert.ok(await verifyLogin('dewi@treelogy.com', 'kopi-susu-sore'));
+  assert.equal(await authenticate(oldSession), null, 'the session from before the reset is dead');
+});
+
+test('the login page links to forgot password, and the pages render', async () => {
+  const { renderLogin } = await import('../src/dashboard-page.js');
+  const { renderForgot, renderResetInvalid, renderActivate } = await import('../src/pages/activate.js');
+  assert.match(renderLogin(), /href="\/api\/forgot"/);
+  assert.match(renderForgot(), /action="\/api\/forgot"/);
+  assert.match(renderForgot({ sent: true, email: 'a@b.c' }), /Check your email/);
+  assert.match(renderResetInvalid(), /Reset link is not valid/);
+  assert.match(renderActivate({ invitee: { name: 'D', email: 'd@t.c', role: 'operator' }, token: 't', reset: true }), /Choose a new password/);
+});

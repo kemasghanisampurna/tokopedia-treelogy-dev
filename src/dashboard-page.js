@@ -9493,7 +9493,8 @@ button:disabled,input:disabled{opacity:.5;cursor:not-allowed}
 .err{margin:0 0 1rem;padding:.6rem .8rem;border-radius:9px;font-size:.83rem;color:var(--bad);
   border:1px solid color-mix(in srgb,var(--bad) 40%,transparent);
   background:color-mix(in srgb,var(--bad) 12%,transparent)}
-.hint{margin:1.1rem 0 0;font-size:.75rem;color:var(--dim);text-align:center}
+.hint{margin:1.1rem 0 0;font-size:.8rem;color:var(--dim);text-align:center}
+.hint a{color:var(--muted);text-underline-offset:3px}.hint a:hover{color:var(--fg)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
 <main class="card">
@@ -9514,6 +9515,7 @@ button:disabled,input:disabled{opacity:.5;cursor:not-allowed}
       autocomplete="current-password" placeholder="Password">
     <button type="submit" ${lockedFor > 0 ? 'disabled' : ''}>Sign in</button>
   </form>
+  <p class="hint"><a href="/api/forgot">Forgot password?</a></p>
 </main>
 </body></html>`;
 }

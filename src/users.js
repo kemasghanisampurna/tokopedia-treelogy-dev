@@ -127,7 +127,7 @@ const EMPTY = { version: 1, users: {} };
 /** Everything the page may see. The hash and the invite token never leave this module. */
 export function publicUser(user) {
   if (!user) return null;
-  const { passwordHash, invite, ...safe } = user;
+  const { passwordHash, invite, reset, ...safe } = user;
   return {
     ...safe,
     inviteExpiresAt: invite?.expiresAt ?? null,
@@ -263,6 +263,66 @@ export async function activateUser({ token, password, confirm }) {
     return next;
   }, structuredClone(EMPTY));
   return activated;
+}
+
+/* ---------------------------------------------------------- password reset */
+
+export const RESET_TTL_SECONDS = 3600;
+const RESET_COOLDOWN_SECONDS = 60;
+
+/**
+ * "Forgot password": a one-hour link for an active person with a password of their own.
+ * Returns {user, token}, or null for anyone else (unknown, invited, disabled, the owner,
+ * whose password lives in the environment) so the page answers the same either way. A
+ * second request within a minute returns null too: the first mail is still on its way.
+ */
+export async function startReset(email) {
+  const found = await findByEmail(email);
+  if (!found || found.id === OWNER_ID || found.status !== 'active' || !found.passwordHash) return null;
+  const token = crypto.randomBytes(32).toString('base64url');
+  let granted = null;
+  await updateDoc(USERS_DOC, (current) => {
+    const next = current ?? structuredClone(EMPTY);
+    const user = next.users[found.id];
+    if (!user || user.status !== 'active') return next;
+    if (user.reset && user.reset.requestedAt > nowSeconds() - RESET_COOLDOWN_SECONDS) return next;
+    user.reset = { tokenHash: tokenHash(token), expiresAt: nowSeconds() + RESET_TTL_SECONDS, requestedAt: nowSeconds() };
+    granted = user;
+    return next;
+  }, structuredClone(EMPTY));
+  return granted ? { user: publicUser(granted), token } : null;
+}
+
+/** The person a reset link belongs to, or null when it is unknown, used or past its hour. */
+export async function findReset(token) {
+  if (!token || String(token).length < 20) return null;
+  const hash = tokenHash(token);
+  const doc = await loadDoc();
+  const user = Object.values(doc.users).find((u) => u.reset?.tokenHash === hash);
+  if (!user || user.status !== 'active' || user.reset.expiresAt < nowSeconds()) return null;
+  return publicUser(user);
+}
+
+/**
+ * Sets the new password inside one transaction, so the link works once. Every session
+ * and Claude connection signed with the old password stops working: sessions are signed
+ * with the credential hash, and the grants are ended by the caller.
+ */
+export async function completeReset({ token, password, confirm }) {
+  const hash = tokenHash(token ?? '');
+  let done = null;
+  await updateDoc(USERS_DOC, (current) => {
+    const next = current ?? structuredClone(EMPTY);
+    const user = Object.values(next.users).find((u) => u.reset?.tokenHash === hash);
+    if (!user || user.status !== 'active' || user.reset.expiresAt < nowSeconds()) throw new Error('reset link is not valid');
+    const problem = passwordProblem(password, confirm, { email: user.email });
+    if (problem) throw new Error(problem);
+    user.passwordHash = hashPassword(password);
+    user.reset = null;
+    done = user;
+    return next;
+  }, structuredClone(EMPTY));
+  return done;
 }
 
 /* -------------------------------------------------------------- management */
