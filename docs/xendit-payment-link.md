@@ -27,8 +27,8 @@ x-api-key: <PAYMENT_API_KEY>
   "note": "optional" }
 ```
 
-`201 { ok, ref, status: "PENDING", total, payment_url, expires_at }`. `variant_id` is a Shopify gid or the bare
-number; the same variant listed twice is added up; quantity is a whole number 1-9999, at most 50 lines.
+`201 { ok, ref, status: "PENDING", total, payment_url, expires_at }`. Each item is `variant_id` (a Shopify gid or the bare number) or `key` (a catalog key such as
+`kapsul_90`, used by the AI agent: see `docs/ai-agent-payment.md`); the same variant listed twice is added up; quantity is a whole number 1-9999, at most 50 lines.
 Errors: 400 bad basket, 401 key, 422 variant unknown / not on sale / not enough stock (variants that deny
 overselling), 502 Xendit refused or unreachable, 503 server not configured. The link is valid for 24 hours.
 

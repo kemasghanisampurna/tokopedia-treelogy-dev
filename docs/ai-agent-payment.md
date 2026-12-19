@@ -61,7 +61,7 @@ Pembeli: "mau kapsul 90 dua box + oil 30ml"
 5. Aturan (policy): "Link pembayaran hanya dari create_payment_link, jangan mengarang URL. Status lunas
    hanya dari check_payment (paid=true). Jangan pernah menyebut atau meminta data kartu/rekening.
    Kalau action gagal, teruskan ke tim."
-6. Catatan komentar di `get_catalog`: parameter action Qontak kadang tidak terkirim utuh. Setelah dibuat,
+6. Parameter action Qontak kadang tidak terkirim utuh (lihat `src/agent`/`api/catalog.js`). Setelah dibuat,
    uji `create_payment_link` dari simulator Qontak dan pastikan array `items` sampai (lihat log
    `/api/payment-link`). Kalau Qontak tidak bisa mengirim array, kabari saya, nanti dibuatkan versi
    parameter datar.
