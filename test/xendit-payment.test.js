@@ -228,3 +228,19 @@ test('status: needs the key, and an unknown reference is a 404', async () => {
   assert.equal((await call(paymentLink, { method: 'GET', url: '/api/payment-link', headers: KEY }, {})).status, 400);
   assert.equal((await call(paymentLink, { method: 'PUT', headers: KEY }, {})).status, 405);
 });
+
+test('the AI agent can name a product by its catalog key instead of a Shopify id; an unknown key is refused by name', async () => {
+  const xendit = fakeXendit();
+  const oil30 = 'gid://shopify/ProductVariant/44527091318972';
+  const seen = [];
+  const lookup = async (ids) => { seen.push(...ids); return ids.map(() => ({ id: oil30, title: '30 ml', price: '189000.00', product: { title: 'Moringa Oil', status: 'ACTIVE' } })); };
+  const ok = await call(paymentLink, { headers: KEY, body: { items: [{ key: 'oil_30', quantity: 2 }] } }, { variants: lookup, fetchImpl: xendit.fetchImpl });
+  assert.equal(ok.status, 201);
+  assert.deepEqual(seen, [oil30]);
+  assert.equal(ok.json.total, 378000);
+
+  const bad = await call(paymentLink, { headers: KEY, body: { items: [{ key: 'tidak_ada', quantity: 1 }] } }, { variants: lookup, fetchImpl: xendit.fetchImpl });
+  assert.equal(bad.status, 400);
+  assert.match(bad.json.error, /tidak_ada/);
+  assert.equal(xendit.calls.length, 1, 'only the good basket reached Xendit');
+});

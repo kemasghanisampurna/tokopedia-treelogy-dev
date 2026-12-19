@@ -3,6 +3,7 @@ import { createInvoice, getInvoice, xenditConfig } from './xendit.js';
 import { fetchVariants } from './variants.js';
 import { readDoc, writeDoc, updateDoc } from '../store/index.js';
 import { publicBaseUrl } from '../config.js';
+import { VARIANT_MAP } from '../agent/catalog.js';
 
 /**
  * Turning a basket of variants into a Xendit payment link, and remembering it.
@@ -35,9 +36,12 @@ export function cleanBasket(items) {
   if (items.length > MAX_LINES) throw new BasketError(`maksimal ${MAX_LINES} baris per pembayaran`);
   const merged = new Map();
   for (const [i, item] of items.entries()) {
-    const raw = String(item?.variant_id ?? '').trim();
+    // A product can be named by its catalog key (what the AI agent reads from /api/catalog).
+    const named = item?.key == null ? null : VARIANT_MAP.find((row) => row.key === String(item.key).trim());
+    if (item?.key != null && !named) throw new BasketError(`items[${i}].key "${String(item.key).slice(0, 40)}" bukan produk di katalog`);
+    const raw = named ? String(named.id) : String(item?.variant_id ?? '').trim();
     const match = /^(?:gid:\/\/shopify\/ProductVariant\/)?(\d{1,20})$/.exec(raw);
-    if (!match) throw new BasketError(`items[${i}].variant_id tidak valid - pakai id variant Shopify, mis. gid://shopify/ProductVariant/123`);
+    if (!match) throw new BasketError(`items[${i}] butuh key produk katalog (mis. kapsul_90) atau variant_id Shopify`);
     const quantity = item.quantity;
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
       throw new BasketError(`items[${i}].quantity harus bilangan bulat 1-${MAX_QUANTITY}`);
