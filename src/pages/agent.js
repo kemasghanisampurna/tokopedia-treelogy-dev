@@ -125,6 +125,7 @@ const DC_STATUS = {
   scheduled: { tone: 'info', label: 'Scheduled' },
   expired: { tone: 'off', label: 'Ended' },
 };
+const DC_WHO = { everyone: 'For everyone', customers: 'For specific customers', segments: 'For a customer segment', restricted: 'Restricted audience' };
 const DC_KIND = { amount_off: 'Amount off', buy_x_get_y: 'Buy X get Y', free_shipping: 'Free shipping', app: 'App discount', other: 'Discount' };
 
 function discountRow(d, i) {
@@ -136,7 +137,7 @@ function discountRow(d, i) {
   return `<li class="ag-it ag-it--${d.status}" data-dc data-hay="${escape(hay)}">
     <div class="ag-it__head">
       <h4 class="ag-it__name">${escape(d.name)}</h4>
-      <span class="ag-st ag-st--${spent ? 'off' : status.tone}"><i aria-hidden="true"></i>${spent ? 'Used up' : status.label}${isOffered(d) ? '<span class="ag-st__n">· sent to the bot</span>' : ''}</span>
+      <span class="ag-st ag-st--${spent ? 'off' : status.tone}"><i aria-hidden="true"></i>${spent ? 'Used up' : status.label}<span class="ag-st__n">· ${isOffered(d) ? 'sent to the bot' : d.status === 'active' && !spent ? 'not sent to the bot' : 'not sent'}</span></span>
     </div>
     <div class="ag-it__row">
       <code class="ag-code" id="ag-dc-code-${i}">${escape(d.code)}</code>
@@ -144,7 +145,7 @@ function discountRow(d, i) {
       <span class="ag-it__when">${escape(when)}</span>
     </div>
     ${d.summary ? `<p class="ag-it__detail">${escape(d.summary)}</p>` : ''}
-    <p class="ag-it__meta"><span>${escape(DC_KIND[d.kind] ?? 'Discount')} &middot; ${escape(used)}${d.codes?.length > 1 ? ` &middot; ${d.codes.length} codes` : ''}</span></p>
+    <p class="ag-it__meta"><span>${escape(DC_KIND[d.kind] ?? 'Discount')} &middot; ${escape(DC_WHO[d.audience] ?? DC_WHO.restricted)} &middot; ${escape(used)}${d.codes?.length > 1 ? ` &middot; ${d.codes.length} codes` : ''}</span></p>
   </li>`;
 }
 
@@ -176,7 +177,7 @@ function discountSection({ discounts = { status: 'not_configured', items: [] }, 
       <span class="ag-sec__ico" aria-hidden="true">${ico('vouchers')}</span>
       <div class="ag-sec__t">
         <h3 id="ag-h-discounts">Discount voucher <span class="ag-sec__count">${discounts.status === 'ok' ? `${offered} active of ${items.length}` : 'not read'}</span></h3>
-        <p>Read live from Shopify discount codes. Make or end them in Shopify; the bot only offers the ones a buyer can use today.</p>
+        <p>Read live from Shopify discount codes. Make or end them in Shopify. The bot is only given active codes that are for everyone; personal and segment codes stay here and are never sent.</p>
       </div>
       ${open}
     </header>

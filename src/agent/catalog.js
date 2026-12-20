@@ -252,8 +252,13 @@ export function catalogProducts(storefrontProducts) {
 /** The gifts that come with one variant. An empty `applies_to` means every product. */
 export const giftsFor = (gifts, key) => (gifts ?? []).filter((g) => !g.applies_to?.length || g.applies_to.includes(key));
 
-/** A Shopify code discount a buyer can use today: Shopify says active and it has not run out of uses. */
-export const isOffered = (row) => row.status === 'active' && !(row.usage_limit && row.times_used >= row.usage_limit);
+/**
+ * A Shopify code discount the bot may hand to any buyer: Shopify says active, it has not run out
+ * of uses, and it is for everyone. A code made for one customer or a segment (a 100%-off make-good,
+ * a Klaviyo list's welcome code) is real and active, and still not something to read out to
+ * whoever asks - so it is listed on the dashboard and never sent to the bot.
+ */
+export const isOffered = (row) => row.status === 'active' && row.audience === 'everyone' && !(row.usage_limit && row.times_used >= row.usage_limit);
 
 /** The shape the bot has always had for a voucher. */
 export const toVoucher = (row) => ({ id: row.id, name: row.name, code: row.code, detail: row.summary || row.name, ends_at: row.ends_at });

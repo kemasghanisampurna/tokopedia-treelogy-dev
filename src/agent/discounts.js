@@ -27,10 +27,10 @@ export const CODE_DISCOUNTS_QUERY = `query TreelogyCodeDiscounts($cursor: String
       id
       discount {
         __typename
-        ... on DiscountCodeBasic { title summary status startsAt endsAt usageLimit asyncUsageCount codes(first: 3) { nodes { code } } }
-        ... on DiscountCodeBxgy { title summary status startsAt endsAt usageLimit asyncUsageCount codes(first: 3) { nodes { code } } }
-        ... on DiscountCodeFreeShipping { title summary status startsAt endsAt usageLimit asyncUsageCount codes(first: 3) { nodes { code } } }
-        ... on DiscountCodeApp { title status startsAt endsAt usageLimit asyncUsageCount codes(first: 3) { nodes { code } } }
+        ... on DiscountCodeBasic { title summary status startsAt endsAt usageLimit asyncUsageCount context { __typename } codes(first: 3) { nodes { code } } }
+        ... on DiscountCodeBxgy { title summary status startsAt endsAt usageLimit asyncUsageCount context { __typename } codes(first: 3) { nodes { code } } }
+        ... on DiscountCodeFreeShipping { title summary status startsAt endsAt usageLimit asyncUsageCount context { __typename } codes(first: 3) { nodes { code } } }
+        ... on DiscountCodeApp { title status startsAt endsAt usageLimit asyncUsageCount context { __typename } codes(first: 3) { nodes { code } } }
       }
     }
   }
@@ -42,6 +42,8 @@ const KINDS = {
   DiscountCodeFreeShipping: 'free_shipping',
   DiscountCodeApp: 'app',
 };
+/** Who a code is for, from Shopify's own buyer selection. Anything not plainly "everyone" is held back. */
+const AUDIENCES = { DiscountBuyerSelectionAll: 'everyone', DiscountCustomers: 'customers', DiscountCustomerSegments: 'segments' };
 const STATUSES = { ACTIVE: 'active', SCHEDULED: 'scheduled', EXPIRED: 'expired' };
 const STATUS_ORDER = { active: 0, scheduled: 1, expired: 2 };
 
@@ -61,6 +63,7 @@ export function normalizeDiscount(node) {
     kind: KINDS[d.__typename] ?? 'other',
     summary: d.summary ?? '',
     status: STATUSES[d.status] ?? 'expired',
+    audience: AUDIENCES[d.context?.__typename] ?? 'restricted',
     starts_at: date(d.startsAt),
     ends_at: date(d.endsAt),
     usage_limit: d.usageLimit ?? null,

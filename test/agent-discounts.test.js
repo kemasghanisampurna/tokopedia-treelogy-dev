@@ -17,13 +17,13 @@ const node = (over = {}) => ({
   discount: {
     __typename: 'DiscountCodeBasic', title: 'Potongan 10%', summary: '10% off entire order • Minimum purchase of Rp700,000', status: 'ACTIVE',
     startsAt: '2026-12-01T00:00:00Z', endsAt: '2026-12-31T16:00:00Z', usageLimit: null, asyncUsageCount: 3,
-    codes: { nodes: [{ code: 'HEMAT10' }] }, ...over,
+    context: { __typename: 'DiscountBuyerSelectionAll' }, codes: { nodes: [{ code: 'HEMAT10' }] }, ...over,
   },
 });
 
 test('a Shopify code discount becomes one tidy row, dates read as WITA', () => {
   assert.deepEqual(normalizeDiscount(node()), {
-    id: '1', code: 'HEMAT10', codes: ['HEMAT10'], name: 'Potongan 10%', kind: 'amount_off',
+    id: '1', code: 'HEMAT10', codes: ['HEMAT10'], name: 'Potongan 10%', kind: 'amount_off', audience: 'everyone',
     summary: '10% off entire order • Minimum purchase of Rp700,000', status: 'active',
     starts_at: '2026-12-01', ends_at: '2027-01-01', usage_limit: null, times_used: 3,
   });
@@ -167,4 +167,32 @@ test('a viewer sees the same list', async () => {
 
 test('the toVoucher shape is what the bot has always had', () => {
   assert.deepEqual(toVoucher(normalizeDiscount(node())), { id: '1', name: 'Potongan 10%', code: 'HEMAT10', detail: '10% off entire order • Minimum purchase of Rp700,000', ends_at: '2027-01-01' });
+});
+
+// --- a personal code is not for the bot to hand out -------------------------------------------
+
+test('who a code is for is read from Shopify\'s own buyer selection', () => {
+  const audience = (typename) => normalizeDiscount(node({ context: typename ? { __typename: typename } : undefined })).audience;
+  assert.equal(audience('DiscountBuyerSelectionAll'), 'everyone');
+  assert.equal(audience('DiscountCustomers'), 'customers');
+  assert.equal(audience('DiscountCustomerSegments'), 'segments');
+  assert.equal(audience('DiscountMarkets'), 'restricted');
+  assert.equal(audience(undefined), 'restricted', 'not knowing who it is for is not "everyone"');
+});
+
+test('only a code for everyone is offered: CARE10163BACK (100% off, one customer) never reaches the bot', () => {
+  const personal = normalizeDiscount(node({ title: 'CARE10163BACK', summary: '100% off Organic Moringa Capsules (2 months) • For 1 customer', context: { __typename: 'DiscountCustomers' }, codes: { nodes: [{ code: 'CARE10163BACK' }] } }));
+  const segment = normalizeDiscount(node({ context: { __typename: 'DiscountCustomerSegments' }, codes: { nodes: [{ code: 'WHATSAPP5' }] } }));
+  const open = normalizeDiscount(node());
+  const body = buildCatalog({ storefrontProducts: storefront(), config: defaultConfig(), configSource: 'dashboard', discounts: { status: 'ok', items: [personal, segment, open] } }).body;
+  assert.deepEqual(body.vouchers.map((v) => v.code), ['HEMAT10']);
+});
+
+test('the page shows a personal code but says it is not sent to the bot', async () => {
+  const personal = normalizeDiscount(node({ context: { __typename: 'DiscountCustomers' }, codes: { nodes: [{ code: 'CARE10163BACK' }] } }));
+  const html = await page({ discounts: { status: 'ok', items: [normalizeDiscount(node()), personal] } });
+  assert.match(html, /1 active of 2/);
+  assert.match(html, /specific customers/i);
+  assert.match(html, />CARE10163BACK</);
+  assert.match(html, /not sent to the bot/i);
 });

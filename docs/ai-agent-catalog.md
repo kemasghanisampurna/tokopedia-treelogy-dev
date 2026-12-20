@@ -18,7 +18,7 @@ never read. A row that cannot be found is sent as `available: false`, `price_tex
 dashboard shows a warning.
 
 Dates are WITA (Asia/Makassar). An offer is sent while `starts_at <= today <= ends_at`; `null`
-means no limit, and `ends_at` counts: a promo ending 30 Nov is offered all of 30 Nov. Vouchers follow Shopify's own status instead: `vouchers` holds the codes Shopify calls active that have not run out of uses; `vouchers_status` is `ok`, or `unavailable` when they could not be read (no `read_discounts` scope, or Shopify down) - then `vouchers` is empty and the bot must say it cannot check codes right now, not that none exist.
+means no limit, and `ends_at` counts: a promo ending 30 Nov is offered all of 30 Nov. Vouchers follow Shopify's own status instead: `vouchers` holds the codes Shopify calls active, that have not run out of uses **and are for everyone** (a code made for one customer or a segment, e.g. a 100%-off make-good, is listed on the dashboard and never sent to the bot); `vouchers_status` is `ok`, or `unavailable` when they could not be read (no `read_discounts` scope, or Shopify down) - then `vouchers` is empty and the bot must say it cannot check codes right now, not that none exist.
 
 ## Env (`/etc/treelogy/env` on the VPS, never committed)
 
