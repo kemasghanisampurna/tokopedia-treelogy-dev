@@ -1,0 +1,310 @@
+import { fold, phoneDigits, searchOrders } from './fuzzy.js';
+import { maskName } from './mcp/format.js';
+import { courierFor } from './shipments/couriers.js';
+import { trackWaybill, isKlikResiConfigured, KlikResiError } from './shipments/klikresi.js';
+
+/**
+ * "Where is my order?" - for the WhatsApp bot.
+ *
+ * The orders are ours (the omnichannel database: Shopify, Shopee, Tokopedia, TikTok Shop and
+ * typed-in WhatsApp sales), which replaces the Jubelio lookup the old no-invoice-qontak
+ * service did. Where a parcel is comes from Klik Resi, the same account the daily shipment
+ * sync uses (KLIK_RESI_API / KLIKRESI_API_KEY), and it is a paid question (Rp15 a success),
+ * so it is asked only when the answer is not already known:
+ *
+ *   - only for an order that is on its way (stage shipping) and has a waybill whose courier
+ *     we can place; every other stage already says all there is to say;
+ *   - a journey the daily sync stored in the last six hours is used as it is;
+ *   - what was asked in the last half hour is remembered, so a buyer who asks three times in
+ *     a row costs one question;
+ *   - a daily ceiling per process, so a loop somewhere cannot spend the balance.
+ *
+ * Privacy: a buyer is a first name and an initial. Phone, email and address never leave,
+ * for anybody. A name is only a way to find orders, so it opens one buyer's orders only when
+ * it fits exactly one buyer; two buyers, or a spelling that merely sounds right, get a short
+ * list of candidates and no detail until the person confirms with something only they know
+ * (the order number, or the last digits of the phone).
+ */
+
+export class LookupError extends Error {
+  constructor(message) { super(message); this.name = 'LookupError'; }
+}
+
+const WIB = 'Asia/Jakarta';
+const DAY_MS = 86_400_000;
+const TRACKER_CACHE_MS = 30 * 60_000;
+const STORED_FRESH_MS = 6 * 3_600_000;
+export const DAILY_TRACK_LIMIT = 300;
+const NAME_WINDOW_DAYS = 90;
+const MAX_DETAILED = 5;
+
+export const CHANNEL_LABEL = { shopify: 'Shopify', shopee: 'Shopee', tokopedia: 'Tokopedia', tiktok_shop: 'TikTok Shop', manual: 'WhatsApp' };
+
+/** What each stage means to the person who bought. */
+const STAGE_TEXT = {
+  unpaid: 'Menunggu pembayaran',
+  to_ship: 'Sudah dibayar, pesanan sedang disiapkan dan belum diserahkan ke kurir',
+  shipping: 'Dalam pengiriman',
+  delivered: 'Sudah sampai di tujuan',
+  completed: 'Selesai',
+  cancelled: 'Dibatalkan',
+  returned: 'Dikembalikan (retur)',
+  refunded: 'Dana sudah dikembalikan',
+};
+export const statusText = (stage) => STAGE_TEXT[stage] ?? 'Status belum diketahui';
+
+/** Klik Resi's normalised statuses, in the buyer's words. */
+const TRACKER_TEXT = {
+  InfoReceived: 'Data pengiriman sudah diterima kurir',
+  InTransit: 'Paket dalam perjalanan',
+  OutForDelivery: 'Paket sedang diantar kurir ke alamat tujuan',
+  FailedAttempt: 'Pengantaran belum berhasil, kurir akan mencoba lagi',
+  Delivered: 'Paket sudah diterima',
+  ReturnToSender: 'Paket dikembalikan ke pengirim',
+  Exception: 'Ada kendala pada pengiriman paket',
+  Expired: 'Data pelacakan sudah kedaluwarsa',
+  Pending: 'Menunggu update dari kurir',
+  NotFound: 'Belum ada update dari kurir. Resi biasanya baru terbaca beberapa jam setelah paket diserahkan ke kurir.',
+  Unavailable: 'Info pelacakan terbaru belum bisa diambil, coba lagi nanti.',
+};
+export const trackerText = (status) => TRACKER_TEXT[status] ?? 'Status pelacakan belum diketahui';
+
+// --- the question -------------------------------------------------------------------------
+
+const pick = (body, keys) => {
+  for (const key of keys) {
+    const value = body?.[key];
+    if (value !== undefined && value !== null && String(value).trim() !== '') return String(value).trim();
+  }
+  return '';
+};
+
+const CHANNELS = [
+  [/^(shopify|web|website|web resmi|treelogy\.?com)$/, 'shopify'],
+  [/^(shopee|shope|shoppe)$/, 'shopee'],
+  [/^(tokopedia|tokped|toped|tokpedia)$/, 'tokopedia'],
+  [/^(tiktok|tik tok|tiktok shop|tt)$/, 'tiktok_shop'],
+  [/^(manual|wa|whatsapp|chat|wholesale|grosir|dp|telepon)$/, 'manual'],
+];
+
+function cleanChannel(value) {
+  const text = fold(value);
+  if (!text) return '';
+  for (const [pattern, id] of CHANNELS) if (pattern.test(text)) return id;
+  throw new LookupError(`channel "${value}" tidak dikenal; pakai shopify, shopee, tokopedia, tiktok, atau whatsapp (atau kosongkan)`);
+}
+
+const wibDate = (ms) => new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
+
+function cleanDate(value, now) {
+  const text = String(value ?? '').trim().toLowerCase();
+  if (!text) return '';
+  if (text === 'hari ini') return wibDate(now);
+  if (text === 'kemarin') return wibDate(now - DAY_MS);
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
+  let y; let mo; let d;
+  if (m) [, y, mo, d] = m;
+  else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(text))) { [, d, mo, y] = m; if (y.length === 2) y = `20${y}`; }
+  else throw new LookupError('tanggal tidak terbaca; pakai format 18/12/2026 atau 2026-12-18');
+  const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  if (Number.isNaN(Date.parse(`${iso}T00:00:00Z`)) || wibDate(Date.parse(`${iso}T00:00:00Z`)) !== iso) throw new LookupError('tanggal tidak terbaca; pakai format 18/12/2026 atau 2026-12-18');
+  return iso;
+}
+
+/** @returns {{orderId: string, name: string, phone: string, channel: string, date: string}} */
+export function cleanLookup(body, { now = Date.now() } = {}) {
+  const orderId = pick(body, ['order_id', 'order_no', 'no_pesanan', 'kode_pesanan', 'salesorder_no']);
+  const name = pick(body, ['name', 'nama', 'customer_name', 'shipping_name']);
+  if (!orderId && !name) throw new LookupError('kirim order_id (nomor pesanan) atau name (nama pemesan)');
+  if (orderId && orderId.replace(/[^A-Za-z0-9]/g, '').length < 4) throw new LookupError('order_id minimal 4 karakter');
+  if (!orderId && fold(name).replace(/ /g, '').length < 3) throw new LookupError('name minimal 3 huruf');
+  const phoneRaw = pick(body, ['phone', 'no_hp', 'telepon']);
+  const phone = phoneRaw ? phoneDigits(phoneRaw) : '';
+  if (phoneRaw && phone.length < 4) throw new LookupError('phone minimal 4 digit terakhir');
+  return {
+    orderId, name, phone,
+    channel: cleanChannel(pick(body, ['channel', 'kanal', 'marketplace'])),
+    date: cleanDate(pick(body, ['date', 'tanggal', 'payment_date']), now),
+  };
+}
+
+// --- the parcel -----------------------------------------------------------------------------
+
+const track = { cache: new Map(), spent: 0, day: '' };
+
+/** For tests: forget what was asked; `keepBudget` leaves today's spending in place. */
+export function resetTrackerState({ keepBudget = false } = {}) {
+  track.cache.clear();
+  if (!keepBudget) { track.spent = 0; track.day = ''; }
+}
+
+const shapeJourney = (status, histories, deliveredAt) => ({
+  source: 'klikresi',
+  status,
+  status_text: trackerText(status),
+  last_update: histories[0]?.date ?? null,
+  delivered_at: deliveredAt ?? null,
+  history: histories.slice(0, 5).map((h) => ({ at: h.date ?? null, status: h.status, message: h.message })),
+});
+const withoutJourney = (status) => ({ source: 'klikresi', status, status_text: trackerText(status), last_update: null, delivered_at: null, history: [] });
+
+async function trackerFor(order, deps) {
+  if (order.stage !== 'shipping' || !order.tracking) return null;
+  const courier = courierFor(order.carrier, order.tracking);
+  if (!courier) return null;
+  const awb = String(order.tracking).trim();
+  const now = deps.now();
+
+  const row = await deps.stored(order.channel, order.id, awb).catch(() => null);
+  if (row?.status && row.checked_at && now - Date.parse(row.checked_at) <= STORED_FRESH_MS) {
+    const histories = (Array.isArray(row.histories) ? row.histories : []).map((h) => ({ status: h.status ?? '', message: h.message ?? '', date: h.date ?? null }));
+    return shapeJourney(row.status, histories, row.delivered_at);
+  }
+
+  const key = `${courier}:${awb}`;
+  const hit = track.cache.get(key);
+  if (hit && now - hit.at <= TRACKER_CACHE_MS) return hit.value;
+
+  if (!deps.configured()) return withoutJourney('Unavailable');
+  const today = wibDate(now);
+  if (track.day !== today) { track.day = today; track.spent = 0; }
+  if (track.spent >= (deps.dailyLimit ?? DAILY_TRACK_LIMIT)) return withoutJourney('Unavailable');
+
+  let value;
+  try {
+    track.spent += 1;
+    const journey = await deps.track(awb, courier);
+    value = shapeJourney(journey.status || 'Pending', journey.histories ?? [], journey.deliveredAt);
+  } catch (error) {
+    if (error instanceof KlikResiError && error.notFound) value = withoutJourney('NotFound');
+    else {
+      // The vendor's message (a balance, an HTTP code) is nothing a buyer should read.
+      console.warn(`order-status: klik resi ${courier} gagal - ${error.message}`);
+      return withoutJourney('Unavailable');
+    }
+  }
+  track.cache.set(key, { at: now, value });
+  return value;
+}
+
+// --- one order, as the buyer may see it -----------------------------------------------------
+
+const when = (epochSeconds) => (Number(epochSeconds) > 0
+  ? `${new Intl.DateTimeFormat('id-ID', { timeZone: WIB, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(epochSeconds * 1000)).replace(/\./g, ':').replace(' pukul ', ', ')} WIB`
+  : '');
+const whenIso = (epochSeconds) => (Number(epochSeconds) > 0 ? new Date(epochSeconds * 1000).toISOString() : null);
+
+/** Who and when only - enough to tell candidates apart, nothing that opens the order. */
+const candidate = (o) => ({
+  channel: o.channel, channel_label: CHANNEL_LABEL[o.channel] ?? o.channel, buyer: maskName(o.buyer),
+  ordered_at_text: when(o.createdAt).replace(/, \d{2}:\d{2} WIB$/, ''), items_count: (o.lines ?? []).reduce((n, l) => n + (Number(l?.qty) || 0), 0),
+});
+
+async function detail(o, deps) {
+  const tracker = await trackerFor(o, deps);
+  return {
+    order_id: String(o.id),
+    channel: o.channel,
+    channel_label: CHANNEL_LABEL[o.channel] ?? o.channel,
+    ordered_at: whenIso(o.createdAt),
+    ordered_at_text: when(o.createdAt),
+    buyer: maskName(o.buyer),
+    status: { stage: o.stage, text: statusText(o.stage) },
+    total: Math.round(Number(o.total) || 0),
+    items: (o.lines ?? []).map((l) => ({ name: String(l?.name ?? l?.sku ?? ''), quantity: Number(l?.qty) || 0 })),
+    shipping: { courier: o.carrier || '', tracking_number: o.tracking || '', tracker },
+  };
+}
+
+const rp = (n) => `Rp ${Math.round(n).toLocaleString('id-ID')}`;
+
+function describe(d) {
+  const parts = [`Pesanan ${d.order_id} (${d.channel_label}, ${d.ordered_at_text}): ${d.status.text}.`, `Total ${rp(d.total)}.`];
+  if (d.items.length) parts.push(`Barang: ${d.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}.`);
+  if (d.shipping.tracking_number) parts.push(`Kurir ${d.shipping.courier || '-'}, resi ${d.shipping.tracking_number}.`);
+  const t = d.shipping.tracker;
+  if (t) {
+    const last = t.history[0];
+    parts.push(`Status kurir: ${t.status_text}${last ? ` (update terakhir ${last.at ? when(Date.parse(last.at) / 1000) : ''}: ${last.message})` : ''}.`);
+  }
+  return parts.join(' ');
+}
+
+// --- the lookup ------------------------------------------------------------------------------
+
+const defaults = () => ({
+  now: () => Date.now(),
+  byId: async (fragment) => (await import('./db/orders.js')).ordersMatchingId(fragment, { limit: 50 }),
+  recent: async () => {
+    const { loadOrders } = await import('./orders-source.js');
+    const { resolveRange } = await import('./range.js');
+    const now = Date.now();
+    const { orders } = await loadOrders({ range: resolveRange({ from: wibDate(now - (NAME_WINDOW_DAYS - 1) * DAY_MS), to: wibDate(now), now }) });
+    return orders ?? [];
+  },
+  stored: async (channel, id, awb) => (await import('./shipments/store.js')).readTrackingFor(channel, id, awb),
+  configured: isKlikResiConfigured,
+  track: trackWaybill,
+});
+
+const newestFirst = (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
+const idKey = (id) => String(id ?? '').replace(/^#/, '').toLowerCase();
+
+function answer(extra, orders, message = '') {
+  return { ok: true, found: orders.length > 0, count: orders.length, is_ambiguous: false, needs_confirmation: false, confidence: 'exact', orders, message, ...extra };
+}
+
+async function confirmed(list, deps, extra = {}) {
+  const shown = list.sort(newestFirst).slice(0, MAX_DETAILED);
+  const orders = [];
+  for (const o of shown) orders.push(await detail(o, deps));
+  const summary = orders.map(describe).join('\n');
+  return answer({ summary, ...extra }, orders);
+}
+
+function needMore(list, { fuzzy }) {
+  const shown = list.sort(newestFirst).slice(0, MAX_DETAILED).map(candidate);
+  const message = fuzzy
+    ? 'Ada nama yang mirip tapi belum pasti. Konfirmasi dulu ke pelanggan (nomor pesanan, atau 4 digit terakhir nomor HP) sebelum menyebut detail pesanan.'
+    : 'Ada lebih dari satu pesanan yang cocok. Minta nomor pesanan, atau 4 digit terakhir nomor HP pelanggan, untuk memastikan yang mana.';
+  return answer({ is_ambiguous: !fuzzy, needs_confirmation: true, confidence: fuzzy ? 'probable' : 'exact', summary: message }, shown, message);
+}
+
+/**
+ * @param {ReturnType<typeof cleanLookup>} q
+ */
+export async function lookupOrders(q, injected = {}) {
+  const deps = { ...defaults(), ...injected };
+
+  if (q.orderId) {
+    const needle = q.orderId.replace(/[^A-Za-z0-9-]/g, '');
+    const hits = await deps.byId(needle);
+    const exact = hits.filter((o) => idKey(o.id) === idKey(q.orderId.replace(/^#/, '')));
+    const chosen = exact.length ? exact : hits;
+    if (!chosen.length) {
+      return answer({ summary: 'Pesanan tidak ditemukan. Minta pelanggan memeriksa kembali nomor pesanannya.' }, [], 'Pesanan dengan nomor itu tidak ditemukan.');
+    }
+    // A fragment that fits several orders is not an identity.
+    if (!exact.length && chosen.length > 1) return needMore(chosen, { fuzzy: false });
+    return confirmed(chosen, deps);
+  }
+
+  let orders = await deps.recent();
+  if (q.channel) orders = orders.filter((o) => o.channel === q.channel);
+  if (q.date) {
+    const lo = Date.parse(`${q.date}T00:00:00Z`) - DAY_MS;
+    const hi = Date.parse(`${q.date}T00:00:00Z`) + DAY_MS;
+    orders = orders.filter((o) => { const day = Date.parse(`${wibDate((Number(o.createdAt) || 0) * 1000)}T00:00:00Z`); return day >= lo && day <= hi; });
+  }
+  const { orders: hits, fuzzy } = searchOrders(orders, q.name);
+  let matched = hits;
+  if (q.phone) matched = matched.filter((o) => phoneDigits(o.buyerPhone).endsWith(q.phone) || (q.phone.length >= 9 && phoneDigits(o.buyerPhone) === q.phone));
+  if (!matched.length) {
+    return answer({ summary: 'Pesanan atas nama itu tidak ditemukan. Minta nomor pesanan, atau coba ejaan/tanggal/kanal lain.' }, [], 'Tidak ada pesanan yang cocok dengan nama itu.');
+  }
+  if (fuzzy) return needMore(matched, { fuzzy: true });
+  // The same name with another phone is another person.
+  const buyers = new Set(matched.map((o) => `${fold(o.buyer)}|${phoneDigits(o.buyerPhone)}`));
+  if (buyers.size > 1) return needMore(matched, { fuzzy: false });
+  return confirmed(matched, deps);
+}

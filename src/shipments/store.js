@@ -75,3 +75,19 @@ export async function saveTrackingRows(rows) {
   });
   return rows.length;
 }
+
+/**
+ * One parcel's stored journey, or null. The daily sync keeps these for Shopify and typed-in
+ * orders; the WhatsApp bot reads it first so a parcel checked this morning is not paid for
+ * again this afternoon.
+ */
+export async function readTrackingFor(channel, orderId, awb) {
+  const rows = await selectAll(TABLE, {
+    select: '*',
+    channel: `eq.${channel}`,
+    order_id: `eq.${orderId}`,
+    awb: `eq.${awb}`,
+    limit: 1,
+  }, { timeout: 5_000, retries: 1 });
+  return rows[0] ?? null;
+}

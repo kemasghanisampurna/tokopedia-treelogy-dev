@@ -14,6 +14,7 @@ import { renderActivity } from '../src/pages/activity.js';
 import { renderAgent } from '../src/pages/agent.js';
 import { loadCatalog, forgetStorefront } from '../src/agent/service.js';
 import { revealKeys, keyStatus } from '../src/agent/reveal-keys.js';
+import { isKlikResiConfigured } from '../src/shipments/klikresi.js';
 import { loadAgentConfig, saveShipping, saveItem, deleteItem } from '../src/agent/config-store.js';
 import { KINDS as AGENT_KINDS, witaToday, rupiahText as agentRupiah } from '../src/agent/catalog.js';
 import { findUser, can, canView, homeView, listUsers, inviteUser, renewInvite, updateUser, removeUser, touchLogin, ROLES, STATUS } from '../src/users.js';
@@ -2583,7 +2584,7 @@ export default async function handler(req, res) {
       const catalog = await loadCatalog({ config: async () => meta });
       console.log(`dashboard/agent: katalog ${catalog.status}, config ${meta.source}`);
       send(200, renderAgent({
-        catalog, meta, endpoint: `${publicBaseUrl()}/api/catalog`, keyed: Boolean(process.env.CATALOG_API_KEY), keys: keyStatus(),
+        catalog, meta, endpoint: `${publicBaseUrl()}/api/catalog`, keyed: Boolean(process.env.CATALOG_API_KEY), keys: keyStatus(), klikresi: isKlikResiConfigured(),
         today: catalog.today ?? witaToday(), user, csrf, flash, range, errors: {}, shopeeShop: null, generatedAt: Date.now(),
       }));
       return;

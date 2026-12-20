@@ -1,6 +1,7 @@
 import { shell, svg, escape } from '../dashboard-page.js';
 import { can } from '../users.js';
 import { KINDS, VARIANT_MAP, itemStatus, rupiahText, giftsFor } from '../agent/catalog.js';
+import { statusText, trackerText } from '../order-status.js';
 
 /**
  * The AI Agent tab: what the WhatsApp bot on Qontak is allowed to say about prices and
@@ -231,6 +232,7 @@ const ACTIONS = [
   { name: 'check_shipping', method: 'POST', path: '/api/checkout-quote' },
   { name: 'create_payment_link', method: 'POST', path: '/api/payment-link' },
   { name: 'check_payment', method: 'GET', path: '/api/payment-link?ref=…' },
+  { name: 'get_order_status', method: 'POST', path: '/api/order-status' },
 ];
 
 function keysPanel({ keys = [], canReveal, endpoint, csrf }) {
@@ -259,6 +261,79 @@ function keysPanel({ keys = [], canReveal, endpoint, csrf }) {
     <dl class="ag-kv ag-kv--actions">${actions}</dl>
   </section>
   ${canReveal ? keyDialog() : ''}`;
+}
+
+const FLOW_STAGES = ['unpaid', 'to_ship', 'shipping', 'delivered', 'completed', 'cancelled', 'returned', 'refunded'];
+const FLOW_TRACKER = ['InfoReceived', 'InTransit', 'OutForDelivery', 'FailedAttempt', 'Delivered', 'ReturnToSender', 'Exception', 'NotFound', 'Unavailable'];
+
+const FLOW_REQUEST = `POST /api/order-status
+x-api-key: <Payment & order key>
+
+{ "order_id": "#17253" }
+
+// no order number? the name, and whatever narrows it down:
+{ "name": "Dhini Ardhini", "phone": "7890", "date": "18/12/2026", "channel": "shopify" }`;
+
+const FLOW_RESPONSE = `{
+  "ok": true, "found": true, "count": 1,
+  "is_ambiguous": false, "needs_confirmation": false, "confidence": "exact",
+  "orders": [{
+    "order_id": "#17253", "channel_label": "Shopify",
+    "ordered_at_text": "18 Desember 2026, 11:00 WIB",
+    "buyer": "Dhini A.",
+    "status": { "stage": "shipping", "text": "Dalam pengiriman" },
+    "total": 411750,
+    "items": [{ "name": "Moringa Capsules 90 kapsul", "quantity": 1 }],
+    "shipping": {
+      "courier": "Lion Parcel", "tracking_number": "11LP1794499838883",
+      "tracker": { "source": "klikresi", "status": "InTransit",
+        "status_text": "Paket dalam perjalanan", "last_update": "2026-12-20T02:00:00.000Z",
+        "history": [{ "at": "...", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
+    }
+  }],
+  "summary": "Pesanan #17253 (Shopify, ...): Dalam pengiriman. Total Rp 411.750. ..."
+}`;
+
+const FLOW_RULES = [
+  'Ask for the <b>order number</b> first. Only if the buyer does not have it, ask for the name they ordered under, plus the order date or channel.',
+  'Say only what the answer contains. Phone, email and address are never in it and the bot must never ask the buyer to repeat them back.',
+  '<code>needs_confirmation: true</code> or <code>is_ambiguous: true</code>: the answer is a short list of candidates, not an identity. Ask for the order number or the last 4 digits of the phone, then call again. Never read out details from a candidate.',
+  'Report the courier position from <code>shipping.tracker.status_text</code> and its last history line. <code>NotFound</code> or <code>Unavailable</code> means "no update yet", not "lost": say it will show up within a day and offer a human if it has been longer than 3 days.',
+  'Never promise a delivery date. Courier ETAs are not in the data.',
+  '<code>cancelled</code>, <code>returned</code> or <code>refunded</code>: state the status and hand over to a human for anything about money.',
+  'Do not call the action twice for the same order in one conversation; the answer does not change within minutes and every fresh courier check is paid.',
+];
+
+function orderFlowPanel({ klikresi }) {
+  const steps = [
+    ['Buyer asks', 'where an order or parcel is. The bot asks for the order number (or name + date) and calls <code>get_order_status</code>.'],
+    ['We find the order', 'in our own omnichannel orders: Shopify, Shopee, Tokopedia, TikTok Shop and WhatsApp sales. Not Jubelio.'],
+    ['Parcel position', 'for an order that is on its way and has a waybill, the live position is read from Klik Resi. Anything already known is answered without a paid check.'],
+    ['Safe answer', 'status in plain Indonesian, items, total, courier, waybill and the last tracking events. A buyer is a first name and an initial.'],
+    ['Bot replies', 'from <code>summary</code>, and asks the buyer to confirm when the answer says it is not sure who they are.'],
+  ].map(([t, d], i) => `<li><span class="ag-flow__n" aria-hidden="true">${i + 1}</span><div><b>${t}</b><p>${d}</p></div></li>`).join('');
+  const stageRows = FLOW_STAGES.map((s) => `<tr><td><code>${s}</code></td><td>${escape(statusText(s))}</td></tr>`).join('');
+  const trackRows = FLOW_TRACKER.map((s) => `<tr><td><code>${s}</code></td><td>${escape(trackerText(s))}</td></tr>`).join('');
+  const key = klikresi
+    ? `<span class="ag-st ag-st--good"><i aria-hidden="true"></i>Klik Resi connected</span> <span class="dim">key read from <code>KLIK_RESI_API</code> / <code>KLIKRESI_API_KEY</code></span>`
+    : `<span class="ag-st ag-st--warn"><i aria-hidden="true"></i>Klik Resi not set</span> <span class="dim">add <code>KLIKRESI_API_KEY</code> on the server. Until then answers carry no courier position.</span>`;
+  return `<section class="panel ag-flow" aria-labelledby="ag-h-flow">
+    <header class="ag-keys__head">
+      <div><h3 id="ag-h-flow">${ico('bot')}Order status &amp; tracking</h3>
+        <p>How the bot answers &ldquo;where is my order?&rdquo; Action <code>get_order_status</code> &middot; same <code>x-api-key</code> as the payment actions.</p></div>
+    </header>
+    <p class="ag-flow__key">${key}</p>
+    <ol class="ag-flow__steps">${steps}</ol>
+    <details class="ag-json"><summary><span>Request</span></summary>
+      <div class="ag-json__box"><button class="ag-copy" type="button" data-copy="#ag-flow-req" aria-label="Copy request">${ico('copy')}<span>Copy</span></button><pre id="ag-flow-req" class="mono" tabindex="0">${escape(FLOW_REQUEST)}</pre></div></details>
+    <details class="ag-json"><summary><span>Response</span></summary>
+      <div class="ag-json__box"><button class="ag-copy" type="button" data-copy="#ag-flow-res" aria-label="Copy response">${ico('copy')}<span>Copy</span></button><pre id="ag-flow-res" class="mono" tabindex="0">${escape(FLOW_RESPONSE)}</pre></div></details>
+    <details class="ag-json"><summary><span>What each status says</span></summary>
+      <table class="ag-flow__t"><thead><tr><th>Order stage</th><th>The bot says</th></tr></thead><tbody>${stageRows}</tbody></table>
+      <table class="ag-flow__t"><thead><tr><th>Courier status</th><th>The bot says</th></tr></thead><tbody>${trackRows}</tbody></table></details>
+    <details class="ag-json" open><summary><span>Rules for the bot</span></summary>
+      <ul class="ag-flow__rules">${FLOW_RULES.map((r) => `<li>${r}</li>`).join('')}</ul></details>
+  </section>`;
 }
 
 function keyDialog() {
@@ -340,7 +415,7 @@ function editorDialog(csrf) {
 /**
  * @param {{catalog: {status:number, body:object, warnings?:object[], today?:string}, meta: object, endpoint: string, keyed: boolean, today: string, user, csrf, flash, range}} props
  */
-export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], today, user, csrf, flash, ...common }) {
+export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikresi = false, today, user, csrf, flash, ...common }) {
   const editable = can(user, 'write');
   const { config } = meta;
   const activeCount = (kind) => config[kind].filter((item) => itemStatus(item, today) === 'active').length;
@@ -368,7 +443,7 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], today, 
       ${shippingCard({ shipping: config.free_shipping, csrf, editable })}
       ${['promos', 'vouchers'].map((kind) => kindSection({ kind, items: config[kind], today, csrf, editable })).join('')}
     </div>
-    <aside class="ag__side">${previewPanel({ catalog, warnings: catalog.warnings ?? [], endpoint, keyed, today, gifts: config.gifts, editable })}${keysPanel({ keys, canReveal: can(user, 'users'), endpoint, csrf })}</aside>
+    <aside class="ag__side">${previewPanel({ catalog, warnings: catalog.warnings ?? [], endpoint, keyed, today, gifts: config.gifts, editable })}${keysPanel({ keys, canReveal: can(user, 'users'), endpoint, csrf })}${orderFlowPanel({ klikresi })}</aside>
   </div>
   ${editable ? editorDialog(csrf) : ''}
   <script type="application/json" id="ag-icons">${JSON.stringify({ promos: ico('promos'), vouchers: ico('vouchers'), gifts: ico('gifts') }).replace(/</g, '\\u003c')}</script>`;
@@ -548,6 +623,21 @@ button.ag-gift--add:hover{color:var(--fg); border-color:var(--brand); background
 .ag-kv--actions div{grid-template-columns:3.2rem minmax(0,1fr); align-items:start}
 .ag-kv--actions dd{flex-direction:column; align-items:flex-start; gap:.1rem}
 .ag-kv--actions dd .mono{font-size:.7rem; word-break:break-all}
+.ag-flow{padding:1.15rem 1.25rem}
+.ag-flow__key{margin:.8rem 0 0; font-size:.78rem; display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
+.ag-flow__steps{list-style:none; margin:.9rem 0 .4rem; padding:0; display:flex; flex-direction:column; gap:.65rem}
+.ag-flow__steps li{display:grid; grid-template-columns:1.7rem minmax(0,1fr); gap:.7rem; align-items:start}
+.ag-flow__n{width:1.7rem; height:1.7rem; border-radius:50%; display:grid; place-items:center; font-size:.75rem; font-weight:600; color:var(--brand); border:1px solid color-mix(in srgb,var(--brand) 45%,transparent); background:color-mix(in srgb,var(--brand) 10%,transparent)}
+.ag-flow__steps b{font-size:.84rem; font-weight:600}
+.ag-flow__steps p{margin:.15rem 0 0; font-size:.78rem; line-height:1.5; color:var(--muted)}
+.ag-flow .ag-json{margin-top:.7rem}
+.ag-flow__t{width:100%; border-collapse:collapse; margin:.6rem 0 0; font-size:.78rem}
+.ag-flow__t th{text-align:left; font-size:.7rem; font-weight:500; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); padding:.3rem .5rem}
+.ag-flow__t td{padding:.4rem .5rem; border-top:1px solid var(--line); vertical-align:top}
+.ag-flow__t td:first-child{white-space:nowrap}
+.ag-flow__rules{margin:.7rem 0 0; padding:0 0 0 1.1rem; display:flex; flex-direction:column; gap:.5rem; font-size:.8rem; line-height:1.55; color:var(--muted)}
+.ag-flow__rules b{color:var(--fg); font-weight:600}
+
 .ag-pw .ag-ed__body{gap:.6rem}
 .ag-pw__err{margin:0; font-size:.8rem; color:var(--bad)}
 
