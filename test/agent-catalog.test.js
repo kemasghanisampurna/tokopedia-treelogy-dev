@@ -16,6 +16,9 @@ import { deleteDoc, writeDoc, readDoc, closeStore } from '../src/store/index.js'
  * stops being offered, and what the endpoint says when a source is down.
  */
 
+// The deploy runs this suite with the server's environment loaded, and the server has a
+// CATALOG_API_KEY: a test that means "no key" has to say so itself.
+test.before(() => { delete process.env.CATALOG_API_KEY; });
 test.after(async () => { await closeStore(); });
 test.beforeEach(async () => { await deleteDoc(CONFIG_DOC); });
 
