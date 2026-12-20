@@ -216,6 +216,19 @@ export async function ordersMatchingId(fragment, { limit = 30, ...options } = {}
   return rows.map((row) => row.payload).filter(Boolean).slice(0, limit);
 }
 
+/** Orders carrying exactly this waybill, newest first - a buyer pasting the resi from the courier's message. */
+export async function ordersByTracking(awb, { limit = 5 } = {}) {
+  const needle = String(awb ?? '').replace(/[^A-Za-z0-9]/g, '');
+  if (needle.length < 6) return [];
+  const rows = await selectAll('orders', {
+    select: 'payload',
+    tracking: `eq.${needle}`,
+    order: 'created_at.desc',
+    limit,
+  }, { timeout: 8_000, retries: 1 });
+  return rows.map((row) => row.payload).filter(Boolean);
+}
+
 const IDS_PER_READ = 60;
 const READS_IN_FLIGHT = 4;
 

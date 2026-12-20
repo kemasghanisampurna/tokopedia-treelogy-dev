@@ -28,6 +28,7 @@ const world = (orders = [order()], { tracker, stored = null, configured = true }
     deps: {
       now: () => NOW,
       byId: async (fragment) => { calls.byId.push(fragment); return orders.filter((o) => String(o.id).toLowerCase().includes(String(fragment).toLowerCase().replace(/^#/, ''))); },
+      byTracking: async (awb) => orders.filter((o) => o.tracking === awb),
       recent: async () => { calls.recent += 1; return orders; },
       stored: async () => stored,
       configured: () => configured,
@@ -337,4 +338,63 @@ test('the guide says plainly when the Klik Resi key is missing, and never shows 
   assert.match(html, /Klik Resi not set/);
   assert.match(html, /KLIKRESI_API_KEY/);
   assert.ok(!/[0-9a-f]{32,}/i.test(html.replace(/csrf[^"]*"[^"]*"/g, '')), 'a long secret-looking value is on the page');
+});
+
+
+// --- made for a model to read -----------------------------------------------------------------
+
+test('a buyer who pastes the waybill number is found by it', async () => {
+  const { deps } = world();
+  const q = cleanLookup({ resi: ' 11LP1794499838883 ' });
+  assert.equal(q.resi, '11LP1794499838883');
+  const out = await lookupOrders(q, deps);
+  assert.equal(out.found, true);
+  assert.equal(out.orders[0].order_id, '#17253');
+  const none = await lookupOrders(cleanLookup({ no_resi: 'JD0000000000' }), deps);
+  assert.equal(none.found, false);
+  assert.throws(() => cleanLookup({ awb: 'AB1' }), /resi/);
+});
+
+test('the answer opens with what to say and what to do next, before any data', async () => {
+  const { deps } = world();
+  const out = await lookupOrders(cleanLookup({ order_id: '#17253' }), deps);
+  assert.deepEqual(Object.keys(out).slice(0, 3), ['ok', 'summary', 'next_step']);
+  assert.ok(out.next_step.length > 20);
+});
+
+test('every situation tells the bot its next move, in plain words and without technical talk', async () => {
+  const next = async (orders, q, opts) => { resetTrackerState(); return (await lookupOrders(cleanLookup(q), world(orders, opts).deps)).next_step; };
+  assert.match(await next([order()], { order_id: '99999' }), /nomor pesanan/i);
+  assert.match(await next([order({ stage: 'cancelled' })], { order_id: '#17253' }), /tim CS/i);
+  assert.match(await next([order({ stage: 'unpaid', tracking: '' })], { order_id: '#17253' }), /pembayaran/i);
+  assert.match(await next([order({ stage: 'to_ship', tracking: '' })], { order_id: '#17253' }), /belum diserahkan/i);
+  assert.match(await next([order({ stage: 'delivered' })], { order_id: '#17253' }), /diterima/i);
+  assert.match(await next([order()], { order_id: '#17253' }), /jangan.*tanggal|tanpa.*tanggal/i);
+  const noNews = await next([order()], { order_id: '#17253' }, { tracker: new KlikResiError('tracking information not found or expired', { status: 400 }) });
+  assert.match(noNews, /belum muncul/i);
+  const down = await next([order()], { order_id: '#17253' }, { tracker: new KlikResiError('HTTP 500', { status: 500 }) });
+  assert.match(down, /coba lagi/i);
+  assert.ok(!/error|gagal|klik ?resi|api/i.test(down), 'the bot is not told to say anything technical');
+  const stuck = await next([order()], { order_id: '#17253' }, { tracker: { status: 'FailedAttempt', deliveredAt: null, histories: [{ status: 'FailedAttempt', message: 'Penerima tidak di tempat', date: '2026-12-20T02:00:00.000Z' }] } });
+  assert.match(stuck, /tim CS/i);
+  const ambiguous = await next([order({ id: '#1', buyer: 'Komang Rahayu', buyerPhone: '+6281111112222' }), order({ id: '#2', buyer: 'Komang Rahayu', buyerPhone: '+6283333334444' })], { name: 'Komang Rahayu' });
+  assert.match(ambiguous, /4 digit/i);
+});
+
+test('times read the way a person says them: today, yesterday, then the date', async () => {
+  const { deps } = world();
+  const out = await lookupOrders(cleanLookup({ order_id: '#17253' }), deps);
+  const t = out.orders[0].shipping.tracker;
+  assert.equal(t.last_update_text, 'hari ini, 09:00 WIB');
+  assert.equal(t.history[1].at_text, '18 Des, 16:00 WIB');
+  assert.equal(out.orders[0].ordered_ago, '2 hari lalu');
+  assert.match(out.summary, /hari ini, 09:00 WIB/);
+});
+
+test('the guide hands over text to paste into Qontak, and it names every parameter the API reads', async () => {
+  const html = await guide(true);
+  for (const field of ['order_id', 'resi', 'name', 'phone', 'date', 'channel']) assert.match(html, new RegExp(`id="ag-flow-params"[^>]*>[^<]*${field} `), field);
+  assert.match(html, /id="ag-flow-desc"/);
+  assert.match(html, /next_step/);
+  assert.match(html, /id="ag-flow-replies"/);
 });

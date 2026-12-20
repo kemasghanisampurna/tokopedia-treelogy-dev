@@ -271,15 +271,21 @@ x-api-key: <Payment & order key>
 
 { "order_id": "#17253" }
 
-// no order number? the name, and whatever narrows it down:
+// the buyer pasted the courier's waybill:
+{ "resi": "11LP1794499838883" }
+
+// neither? the name, and whatever narrows it down:
 { "name": "Dhini Ardhini", "phone": "7890", "date": "18/12/2026", "channel": "shopify" }`;
 
 const FLOW_RESPONSE = `{
-  "ok": true, "found": true, "count": 1,
+  "ok": true,
+  "summary": "Pesanan #17253 (Shopify, ...): Dalam pengiriman. Total Rp 411.750. ...",
+  "next_step": "Sampaikan posisi terakhir paket apa adanya, dengan waktunya. Jangan menjanjikan tanggal tiba...",
+  "found": true, "count": 1,
   "is_ambiguous": false, "needs_confirmation": false, "confidence": "exact",
   "orders": [{
     "order_id": "#17253", "channel_label": "Shopify",
-    "ordered_at_text": "18 Desember 2026, 11:00 WIB",
+    "ordered_at_text": "18 Desember 2026, 11:00 WIB", "ordered_ago": "2 hari lalu",
     "buyer": "Dhini A.",
     "status": { "stage": "shipping", "text": "Dalam pengiriman" },
     "total": 411750,
@@ -287,15 +293,40 @@ const FLOW_RESPONSE = `{
     "shipping": {
       "courier": "Lion Parcel", "tracking_number": "11LP1794499838883",
       "tracker": { "source": "klikresi", "status": "InTransit",
-        "status_text": "Paket dalam perjalanan", "last_update": "2026-12-20T02:00:00.000Z",
-        "history": [{ "at": "...", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
+        "status_text": "Paket dalam perjalanan", "last_update_text": "hari ini, 09:00 WIB",
+        "history": [{ "at_text": "hari ini, 09:00 WIB", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
     }
-  }],
-  "summary": "Pesanan #17253 (Shopify, ...): Dalam pengiriman. Total Rp 411.750. ..."
+  }]
 }`;
 
+const QONTAK_DESCRIPTION = `Cek status pesanan dan posisi paket seorang pelanggan.
+Panggil saat pelanggan menanyakan pesanannya sudah sampai mana, sudah dikirim atau belum, atau meminta lacak resi.
+Jangan panggil untuk harga, stok, atau membuat pembayaran.
+Isi order_id kalau pelanggan menyebut nomor pesanan, resi kalau menyebut nomor resi; name hanya jika keduanya tidak ada.
+Hasilnya: bacakan isi "summary" dengan bahasamu sendiri dan ikuti "next_step". Jangan menyebut detail yang tidak ada di hasil.`;
+
+const QONTAK_PARAMS = `order_id  Nomor pesanan persis seperti ditulis pelanggan, mis. #17253, 261220CYQC0N69, atau 18 digit TikTok. Kosongkan kalau tidak ada.
+resi      Nomor resi kurir, mis. 11LP1794499838883 atau JD0605968343. Kosongkan kalau tidak ada.
+name      Nama pemesan. Hanya jika pelanggan tidak punya nomor pesanan maupun resi.
+phone     4 digit terakhir nomor HP pelanggan. Isi hanya setelah hasil sebelumnya meminta konfirmasi (needs_confirmation).
+date      Tanggal belanja, mis. 18/12/2026 atau kemarin. Opsional, mempersempit pencarian nama.
+channel   Tempat belanja: shopify (website), shopee, tokopedia, tiktok, whatsapp. Opsional.`;
+
+const FLOW_REPLIES = `Dalam perjalanan
+"Halo Kak Dhini, pesanan #17253 sudah dalam perjalanan ya. Update terakhir dari Lion Parcel hari ini jam 09:00: paket tiba di hub Bandung. Kami kabari lagi kalau ada perkembangan, Kak."
+
+Resi belum terbaca
+"Pesanannya sudah dikirim, Kak, cuma update dari kurirnya belum muncul. Biasanya baru terbaca beberapa jam setelah paket diserahkan. Boleh dicek lagi nanti sore ya."
+
+Perlu memastikan orangnya
+"Biar tidak salah orang, boleh sebutkan nomor pesanan atau 4 digit terakhir nomor HP yang dipakai memesan, Kak?"
+
+Ada kendala
+"Mohon maaf Kak, kurir mencatat paketnya belum berhasil diantar. Saya sambungkan ke tim CS supaya langsung ditindaklanjuti ya."`;
+
 const FLOW_RULES = [
-  'Ask for the <b>order number</b> first. Only if the buyer does not have it, ask for the name they ordered under, plus the order date or channel.',
+  'Ask for the <b>order number</b> first, or the waybill if they have the courier\'s message. Only if they have neither, ask for the name they ordered under, plus the order date or channel.',
+  'Read <code>summary</code> and do what <code>next_step</code> says, in your own words and tone. Do not paste the JSON, and do not read raw times or ids aloud.',
   'Say only what the answer contains. Phone, email and address are never in it and the bot must never ask the buyer to repeat them back.',
   '<code>needs_confirmation: true</code> or <code>is_ambiguous: true</code>: the answer is a short list of candidates, not an identity. Ask for the order number or the last 4 digits of the phone, then call again. Never read out details from a candidate.',
   'Report the courier position from <code>shipping.tracker.status_text</code> and its last history line. <code>NotFound</code> or <code>Unavailable</code> means "no update yet", not "lost": say it will show up within a day and offer a human if it has been longer than 3 days.',
@@ -328,6 +359,12 @@ function orderFlowPanel({ klikresi }) {
       <div class="ag-json__box"><button class="ag-copy" type="button" data-copy="#ag-flow-req" aria-label="Copy request">${ico('copy')}<span>Copy</span></button><pre id="ag-flow-req" class="mono" tabindex="0">${escape(FLOW_REQUEST)}</pre></div></details>
     <details class="ag-json"><summary><span>Response</span></summary>
       <div class="ag-json__box"><button class="ag-copy" type="button" data-copy="#ag-flow-res" aria-label="Copy response">${ico('copy')}<span>Copy</span></button><pre id="ag-flow-res" class="mono" tabindex="0">${escape(FLOW_RESPONSE)}</pre></div></details>
+    <details class="ag-json"><summary><span>Paste into Qontak: action description</span></summary>
+      <div class="ag-json__box"><button class="ag-copy" type="button" data-copy="#ag-flow-desc" aria-label="Copy action description">${ico('copy')}<span>Copy</span></button><pre id="ag-flow-desc" class="mono" tabindex="0">${escape(QONTAK_DESCRIPTION)}</pre></div></details>
+    <details class="ag-json"><summary><span>Paste into Qontak: parameters</span></summary>
+      <div class="ag-json__box"><button class="ag-copy" type="button" data-copy="#ag-flow-params" aria-label="Copy parameter descriptions">${ico('copy')}<span>Copy</span></button><pre id="ag-flow-params" class="mono" tabindex="0">${escape(QONTAK_PARAMS)}</pre></div></details>
+    <details class="ag-json"><summary><span>Example replies (tone)</span></summary>
+      <div class="ag-json__box"><button class="ag-copy" type="button" data-copy="#ag-flow-replies" aria-label="Copy example replies">${ico('copy')}<span>Copy</span></button><pre id="ag-flow-replies" class="mono" tabindex="0">${escape(FLOW_REPLIES)}</pre></div></details>
     <details class="ag-json"><summary><span>What each status says</span></summary>
       <table class="ag-flow__t"><thead><tr><th>Order stage</th><th>The bot says</th></tr></thead><tbody>${stageRows}</tbody></table>
       <table class="ag-flow__t"><thead><tr><th>Courier status</th><th>The bot says</th></tr></thead><tbody>${trackRows}</tbody></table></details>

@@ -12,22 +12,26 @@ Panduan yang sama ada di dashboard: menu **AI Agent**, kartu "Order status & tra
 `POST /api/order-status` dengan header `x-api-key` (kunci yang sama dengan action payment; lihat
 kartu "API keys" di menu AI Agent).
 
-Body, salah satu:
+Body, salah satu (prioritas: `order_id`, lalu `resi`, lalu `name`):
 
 | Cara | Body | Catatan |
 |---|---|---|
 | Nomor pesanan | `{ "order_id": "#17253" }` | Alias: `order_no`, `no_pesanan`, `kode_pesanan`, `salesorder_no`. Minimal 4 karakter. Nomor yang pas menang atas yang hanya mengandung. |
+| Nomor resi | `{ "resi": "11LP1794499838883" }` | Alias: `no_resi`, `awb`, `tracking_number`. Minimal 6 karakter. Untuk pelanggan yang menempel resi dari kurir. |
 | Nama pemesan | `{ "name": "Dhini Ardhini", "phone": "7890", "date": "18/12/2026", "channel": "shopify" }` | Hanya `name` yang wajib (min. 3 huruf; alias `nama`, `customer_name`). `phone` = 4+ digit terakhir. `date` = dd/mm/yyyy, yyyy-mm-dd, `hari ini`, `kemarin` (±1 hari). `channel` = shopify/web, shopee, tokopedia/tokped, tiktok, whatsapp. Dicari di 90 hari terakhir. |
 
 Respons 200:
 
 ```json
 {
-  "ok": true, "found": true, "count": 1,
+  "ok": true,
+  "summary": "Pesanan #17253 (Shopify, ...): Dalam pengiriman. Total Rp 411.750. ...",
+  "next_step": "Sampaikan posisi terakhir paket apa adanya, dengan waktunya. Jangan menjanjikan tanggal tiba...",
+  "found": true, "count": 1,
   "is_ambiguous": false, "needs_confirmation": false, "confidence": "exact",
   "orders": [{
     "order_id": "#17253", "channel": "shopify", "channel_label": "Shopify",
-    "ordered_at": "2026-12-18T04:00:00.000Z", "ordered_at_text": "18 Desember 2026, 11:00 WIB",
+    "ordered_at": "2026-12-18T04:00:00.000Z", "ordered_at_text": "18 Desember 2026, 11:00 WIB", "ordered_ago": "2 hari lalu",
     "buyer": "Dhini A.",
     "status": { "stage": "shipping", "text": "Dalam pengiriman" },
     "total": 411750,
@@ -35,15 +39,14 @@ Respons 200:
     "shipping": {
       "courier": "Lion Parcel", "tracking_number": "11LP1794499838883",
       "tracker": { "source": "klikresi", "status": "InTransit", "status_text": "Paket dalam perjalanan",
-                   "last_update": "...", "delivered_at": null,
-                   "history": [{ "at": "...", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
+                   "last_update": "...", "last_update_text": "hari ini, 09:00 WIB", "delivered_at": null,
+                   "history": [{ "at": "...", "at_text": "hari ini, 09:00 WIB", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
     }
-  }],
-  "summary": "Pesanan #17253 (Shopify, ...): Dalam pengiriman. Total Rp 411.750. ..."
+  }]
 }
 ```
 
-`summary` adalah teks siap dibacakan bot. `tracker` hanya ada untuk pesanan yang sedang dikirim dan
+Dua field pertama sengaja di atas, karena model membaca dari atas: `summary` = apa yang benar, `next_step` = apa yang sebaiknya dilakukan bot (mis. minta konfirmasi, jangan janji tanggal tiba, oper ke tim CS bila paket gagal diantar). Waktu ditulis seperti orang bicara (`hari ini, 09:00 WIB`, `kemarin`, `2 hari lalu`). `tracker` hanya ada untuk pesanan yang sedang dikirim dan
 punya resi dengan kurir yang dikenali; selain itu `null`.
 
 Error: `400` (pertanyaan kurang/salah, pesan menyebut field-nya), `401` (kunci), `405` (bukan POST),
@@ -75,6 +78,8 @@ Klik Resi mati/saldo habis/kunci kosong: pesanan tetap dijawab, `tracker.status`
 (pesan vendor tidak diteruskan ke pembeli). Kurir belum mengenal resi: `NotFound`.
 
 ## Setup di Qontak
+
+Teks siap tempel (deskripsi action, deskripsi tiap parameter, contoh gaya balasan) ada di menu AI Agent, kartu "Order status & tracking". Deskripsi action menentukan apakah bot memanggil tool dengan benar, jadi pakai teks itu.
 
 Tambah action `get_order_status`: `POST https://api.treelogy-services.my.id/api/order-status`,
 header `x-api-key` (kunci dari kartu "API keys"), `Content-Type: application/json`, parameter

@@ -111,18 +111,20 @@ function cleanDate(value, now) {
   return iso;
 }
 
-/** @returns {{orderId: string, name: string, phone: string, channel: string, date: string}} */
+/** @returns {{orderId: string, resi: string, name: string, phone: string, channel: string, date: string}} */
 export function cleanLookup(body, { now = Date.now() } = {}) {
   const orderId = pick(body, ['order_id', 'order_no', 'no_pesanan', 'kode_pesanan', 'salesorder_no']);
+  const resi = pick(body, ['resi', 'no_resi', 'awb', 'tracking_number']).replace(/\s+/g, '');
   const name = pick(body, ['name', 'nama', 'customer_name', 'shipping_name']);
-  if (!orderId && !name) throw new LookupError('kirim order_id (nomor pesanan) atau name (nama pemesan)');
+  if (!orderId && !resi && !name) throw new LookupError('kirim order_id (nomor pesanan), resi (nomor resi), atau name (nama pemesan)');
+  if (!orderId && resi && resi.replace(/[^A-Za-z0-9]/g, '').length < 6) throw new LookupError('resi minimal 6 karakter');
   if (orderId && orderId.replace(/[^A-Za-z0-9]/g, '').length < 4) throw new LookupError('order_id minimal 4 karakter');
-  if (!orderId && fold(name).replace(/ /g, '').length < 3) throw new LookupError('name minimal 3 huruf');
+  if (!orderId && !resi && fold(name).replace(/ /g, '').length < 3) throw new LookupError('name minimal 3 huruf');
   const phoneRaw = pick(body, ['phone', 'no_hp', 'telepon']);
   const phone = phoneRaw ? phoneDigits(phoneRaw) : '';
   if (phoneRaw && phone.length < 4) throw new LookupError('phone minimal 4 digit terakhir');
   return {
-    orderId, name, phone,
+    orderId, resi, name, phone,
     channel: cleanChannel(pick(body, ['channel', 'kanal', 'marketplace'])),
     date: cleanDate(pick(body, ['date', 'tanggal', 'payment_date']), now),
   };
@@ -187,6 +189,72 @@ async function trackerFor(order, deps) {
   return value;
 }
 
+// --- time, the way a person says it ------------------------------------------------------------
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+
+/** "hari ini, 09:00 WIB" / "kemarin, 16:00 WIB" / "18 Des, 16:00 WIB" */
+export function humanWhen(ms, now) {
+  if (!Number.isFinite(ms) || ms <= 0) return '';
+  const hm = new Date(ms + 7 * 3_600_000).toISOString().slice(11, 16);
+  const day = wibDate(ms);
+  if (day === wibDate(now)) return `hari ini, ${hm} WIB`;
+  if (day === wibDate(now - DAY_MS)) return `kemarin, ${hm} WIB`;
+  const [, m, d] = day.split('-');
+  return `${Number(d)} ${MONTHS[Number(m) - 1]}, ${hm} WIB`;
+}
+
+/** "10 menit lalu" / "5 jam lalu" / "2 hari lalu" */
+export function ago(ms, now) {
+  const mins = Math.max(0, Math.round((now - ms) / 60_000));
+  if (mins < 60) return `${Math.max(1, mins)} menit lalu`;
+  if (mins < 1440) return `${Math.floor(mins / 60)} jam lalu`;
+  return `${Math.floor(mins / 1440)} hari lalu`;
+}
+
+/** The journey with its times written out; done at the moment of answering so "today" is today. */
+function decorate(tracker, now) {
+  if (!tracker) return tracker;
+  const text = (iso) => (iso ? humanWhen(Date.parse(iso), now) : '');
+  return {
+    ...tracker,
+    last_update_text: text(tracker.last_update),
+    delivered_at_text: text(tracker.delivered_at),
+    history: tracker.history.map((h) => ({ ...h, at_text: text(h.at) })),
+  };
+}
+
+// --- what the bot should do next -------------------------------------------------------------------
+
+const HANDOFF = new Set(['FailedAttempt', 'Exception', 'ReturnToSender', 'Expired']);
+
+/**
+ * The tool's last word to the model: what to say, what not to, and when a person should step in.
+ * A model given data alone improvises the rest; given this it does the sensible thing every time.
+ */
+export function nextStepFor(o) {
+  const t = o.shipping?.tracker;
+  switch (o.status.stage) {
+    case 'unpaid': return 'Sampaikan bahwa pesanan masih menunggu pembayaran, dan tawarkan bantuan kalau pelanggan butuh link pembayaran.';
+    case 'to_ship': return 'Sampaikan bahwa pembayaran sudah diterima dan pesanan sedang disiapkan, belum diserahkan ke kurir. Nomor resi baru ada setelah paket dikirim; jangan menjanjikan jam atau tanggal.';
+    case 'delivered': return 'Sampaikan bahwa pesanan tercatat sudah diterima. Tanyakan apakah paketnya sudah sampai dengan baik; kalau pelanggan merasa belum menerima, hubungkan ke tim CS.';
+    case 'completed': return 'Sampaikan bahwa pesanan sudah selesai, lalu tanyakan apakah ada yang bisa dibantu lagi.';
+    case 'cancelled': case 'returned': case 'refunded':
+      return 'Sampaikan statusnya apa adanya. Untuk pertanyaan soal dana atau alasan pembatalan/retur, hubungkan ke tim CS.';
+    case 'shipping':
+      if (!t) return `Sampaikan bahwa pesanan sudah dikirim${o.shipping.courier ? ` dengan ${o.shipping.courier}` : ''}${o.shipping.tracking_number ? ` (resi ${o.shipping.tracking_number})` : ''}, dan sarankan melacak lewat aplikasi atau situs kurirnya. Jangan menjanjikan tanggal tiba.`;
+      if (t.status === 'Delivered') return 'Sampaikan bahwa paket tercatat sudah diterima. Tanyakan apakah sudah sampai dengan baik; kalau pelanggan merasa belum menerima, hubungkan ke tim CS.';
+      if (HANDOFF.has(t.status)) return 'Sampaikan kendala pengirimannya dengan empati, lalu hubungkan ke tim CS agar ditindaklanjuti.';
+      if (t.status === 'NotFound') return 'Sampaikan bahwa update dari kurir belum muncul; biasanya resi baru terbaca beberapa jam setelah paket diserahkan ke kurir. Minta pelanggan menunggu dan menanyakan lagi nanti.';
+      if (t.status === 'Unavailable') return 'Sampaikan bahwa info terbaru dari kurir belum bisa dilihat sekarang dan minta pelanggan coba lagi sebentar lagi. Jangan menyebut kendala teknis.';
+      return 'Sampaikan posisi terakhir paket apa adanya, dengan waktunya. Jangan menjanjikan tanggal tiba, karena perkiraan dari kurir tidak ada di data.';
+    default: return 'Sampaikan statusnya apa adanya.';
+  }
+}
+
+const NOT_FOUND_STEP = 'Minta pelanggan memastikan nomor pesanannya (ada di pesan atau email konfirmasi). Kalau belum punya, tanyakan nama pemesan dan tanggal belanja lalu cari lagi. Kalau tetap tidak ketemu, hubungkan ke tim CS.';
+const CONFIRM_STEP = 'Jangan menyebut detail pesanan apa pun dulu. Minta nomor pesanan, atau 4 digit terakhir nomor HP yang dipakai memesan, lalu cari lagi.';
+
 // --- one order, as the buyer may see it -----------------------------------------------------
 
 const when = (epochSeconds) => (Number(epochSeconds) > 0
@@ -201,13 +269,15 @@ const candidate = (o) => ({
 });
 
 async function detail(o, deps) {
-  const tracker = await trackerFor(o, deps);
+  const now = deps.now();
+  const tracker = decorate(await trackerFor(o, deps), now);
   return {
     order_id: String(o.id),
     channel: o.channel,
     channel_label: CHANNEL_LABEL[o.channel] ?? o.channel,
     ordered_at: whenIso(o.createdAt),
     ordered_at_text: when(o.createdAt),
+    ordered_ago: ago(Number(o.createdAt) * 1000, now),
     buyer: maskName(o.buyer),
     status: { stage: o.stage, text: statusText(o.stage) },
     total: Math.round(Number(o.total) || 0),
@@ -225,7 +295,7 @@ function describe(d) {
   const t = d.shipping.tracker;
   if (t) {
     const last = t.history[0];
-    parts.push(`Status kurir: ${t.status_text}${last ? ` (update terakhir ${last.at ? when(Date.parse(last.at) / 1000) : ''}: ${last.message})` : ''}.`);
+    parts.push(`Status kurir: ${t.status_text}${last ? ` (update terakhir ${t.last_update_text || 'belum tercatat'}: ${last.message})` : ''}.`);
   }
   return parts.join(' ');
 }
@@ -234,6 +304,7 @@ function describe(d) {
 
 const defaults = () => ({
   now: () => Date.now(),
+  byTracking: async (awb) => (await import('./db/orders.js')).ordersByTracking(awb),
   byId: async (fragment) => (await import('./db/orders.js')).ordersMatchingId(fragment, { limit: 50 }),
   recent: async () => {
     const { loadOrders } = await import('./orders-source.js');
@@ -250,8 +321,9 @@ const defaults = () => ({
 const newestFirst = (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) || 0);
 const idKey = (id) => String(id ?? '').replace(/^#/, '').toLowerCase();
 
-function answer(extra, orders, message = '') {
-  return { ok: true, found: orders.length > 0, count: orders.length, is_ambiguous: false, needs_confirmation: false, confidence: 'exact', orders, message, ...extra };
+/** The answer, with what to say and do first: a model reads from the top. */
+function answer({ summary = '', next_step = '', ...extra }, orders, message = '') {
+  return { ok: true, summary, next_step, found: orders.length > 0, count: orders.length, is_ambiguous: false, needs_confirmation: false, confidence: 'exact', orders, message, ...extra };
 }
 
 async function confirmed(list, deps, extra = {}) {
@@ -259,7 +331,8 @@ async function confirmed(list, deps, extra = {}) {
   const orders = [];
   for (const o of shown) orders.push(await detail(o, deps));
   const summary = orders.map(describe).join('\n');
-  return answer({ summary, ...extra }, orders);
+  const lead = orders.length > 1 ? `Ada ${orders.length} pesanan atas nama ini. Mulai dari yang terbaru dan tanyakan apakah itu yang dimaksud. ` : '';
+  return answer({ summary, next_step: `${lead}${nextStepFor(orders[0])}`, ...extra }, orders);
 }
 
 function needMore(list, { fuzzy }) {
@@ -267,7 +340,7 @@ function needMore(list, { fuzzy }) {
   const message = fuzzy
     ? 'Ada nama yang mirip tapi belum pasti. Konfirmasi dulu ke pelanggan (nomor pesanan, atau 4 digit terakhir nomor HP) sebelum menyebut detail pesanan.'
     : 'Ada lebih dari satu pesanan yang cocok. Minta nomor pesanan, atau 4 digit terakhir nomor HP pelanggan, untuk memastikan yang mana.';
-  return answer({ is_ambiguous: !fuzzy, needs_confirmation: true, confidence: fuzzy ? 'probable' : 'exact', summary: message }, shown, message);
+  return answer({ is_ambiguous: !fuzzy, needs_confirmation: true, confidence: fuzzy ? 'probable' : 'exact', summary: message, next_step: CONFIRM_STEP }, shown, message);
 }
 
 /**
@@ -276,13 +349,19 @@ function needMore(list, { fuzzy }) {
 export async function lookupOrders(q, injected = {}) {
   const deps = { ...defaults(), ...injected };
 
+  if (!q.orderId && q.resi) {
+    const hits = await deps.byTracking(q.resi);
+    if (!hits.length) return answer({ summary: 'Nomor resi itu tidak ditemukan di pesanan kami.', next_step: NOT_FOUND_STEP }, [], 'Tidak ada pesanan dengan resi itu.');
+    return confirmed(hits, deps);
+  }
+
   if (q.orderId) {
     const needle = q.orderId.replace(/[^A-Za-z0-9-]/g, '');
     const hits = await deps.byId(needle);
     const exact = hits.filter((o) => idKey(o.id) === idKey(q.orderId.replace(/^#/, '')));
     const chosen = exact.length ? exact : hits;
     if (!chosen.length) {
-      return answer({ summary: 'Pesanan tidak ditemukan. Minta pelanggan memeriksa kembali nomor pesanannya.' }, [], 'Pesanan dengan nomor itu tidak ditemukan.');
+      return answer({ summary: 'Pesanan tidak ditemukan.', next_step: NOT_FOUND_STEP }, [], 'Pesanan dengan nomor itu tidak ditemukan.');
     }
     // A fragment that fits several orders is not an identity.
     if (!exact.length && chosen.length > 1) return needMore(chosen, { fuzzy: false });
@@ -300,7 +379,7 @@ export async function lookupOrders(q, injected = {}) {
   let matched = hits;
   if (q.phone) matched = matched.filter((o) => phoneDigits(o.buyerPhone).endsWith(q.phone) || (q.phone.length >= 9 && phoneDigits(o.buyerPhone) === q.phone));
   if (!matched.length) {
-    return answer({ summary: 'Pesanan atas nama itu tidak ditemukan. Minta nomor pesanan, atau coba ejaan/tanggal/kanal lain.' }, [], 'Tidak ada pesanan yang cocok dengan nama itu.');
+    return answer({ summary: 'Pesanan atas nama itu tidak ditemukan.', next_step: NOT_FOUND_STEP }, [], 'Tidak ada pesanan yang cocok dengan nama itu.');
   }
   if (fuzzy) return needMore(matched, { fuzzy: true });
   // The same name with another phone is another person.
