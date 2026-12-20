@@ -22,6 +22,9 @@ const ICONS = {
   gifts: '<path d="M21 11.25v8.25a1.5 1.5 0 0 1-1.5 1.5H5.25a1.5 1.5 0 0 1-1.5-1.5v-8.25M12 4.875A2.625 2.625 0 1 0 9.375 7.5H12m0-2.625V7.5m0-2.625A2.625 2.625 0 1 1 14.625 7.5H12m0 0V21m-8.625-9.75h18c.621 0 1.125-.504 1.125-1.125v-1.5c0-.621-.504-1.125-1.125-1.125h-18c-.621 0-1.125.504-1.125 1.125v1.5c0 .621.504 1.125 1.125 1.125Z"/>',
   bot: '<path d="M8.625 12a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H8.25m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0H12m4.125 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 0 1-2.555-.337A5.972 5.972 0 0 1 5.41 20.97a5.969 5.969 0 0 1-.474-.065 4.48 4.48 0 0 0 .978-2.025c.09-.457-.133-.901-.467-1.226C3.93 16.178 3 14.189 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25Z"/>',
   copy: '<path d="M15.75 17.25v3.375c0 .621-.504 1.125-1.125 1.125h-9.75a1.125 1.125 0 0 1-1.125-1.125V7.875c0-.621.504-1.125 1.125-1.125H6.75a9.06 9.06 0 0 1 1.5.124m7.5 10.376h3.375c.621 0 1.125-.504 1.125-1.125V11.25c0-4.46-3.243-8.161-7.5-8.876a9.06 9.06 0 0 0-1.5-.124H9.375c-.621 0-1.125.504-1.125 1.125v3.5m7.5 10.375H9.375a1.125 1.125 0 0 1-1.125-1.125v-9.25m12 6.625v-1.875a3.375 3.375 0 0 0-3.375-3.375h-1.5a1.125 1.125 0 0 1-1.125-1.125v-1.5a3.375 3.375 0 0 0-3.375-3.375H9.75"/>',
+  key: '<path d="M15.75 5.25a3 3 0 0 1 3 3m3 0a6 6 0 0 1-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1 1 21.75 8.25Z"/>',
+  lock: '<path d="M16.5 10.5V6.75a4.5 4.5 0 1 0-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 0 0 2.25-2.25v-6.75a2.25 2.25 0 0 0-2.25-2.25H6.75a2.25 2.25 0 0 0-2.25 2.25v6.75a2.25 2.25 0 0 0 2.25 2.25Z"/>',
+  eye: '<path d="M2.036 12.322a1.012 1.012 0 0 1 0-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178Z"/><path d="M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z"/>',
   link: '<path d="M13.19 8.688a4.5 4.5 0 0 1 1.242 7.244l-4.5 4.5a4.5 4.5 0 0 1-6.364-6.364l1.757-1.757m13.35-.622 1.757-1.757a4.5 4.5 0 0 0-6.364-6.364l-4.5 4.5a4.5 4.5 0 0 0 1.242 7.244"/>',
 };
 const ico = (name, cls = '') =>
@@ -218,6 +221,69 @@ function previewPanel({ catalog, warnings, endpoint, keyed, today, gifts, editab
   </section>`;
 }
 
+/**
+ * The API keys the Qontak actions send. The page never carries a value: it says whether
+ * each key is set, and "Show keys" asks the server, which wants the asker's own password
+ * (see src/agent/reveal-keys.js). A revealed key lives in this page's memory for thirty
+ * seconds, then is wiped again.
+ */
+const ACTIONS = [
+  { name: 'check_shipping', method: 'POST', path: '/api/checkout-quote' },
+  { name: 'create_payment_link', method: 'POST', path: '/api/payment-link' },
+  { name: 'check_payment', method: 'GET', path: '/api/payment-link?ref=…' },
+];
+
+function keysPanel({ keys = [], canReveal, endpoint, csrf }) {
+  const base = String(endpoint ?? '').replace(/\/api\/catalog$/, '');
+  const rows = keys.map((k) => `<li class="ag-key" data-key="${escape(k.id)}">
+      <div class="ag-key__top"><span class="ag-key__n">${escape(k.label)}</span><code class="ag-key__h">${escape(k.header)}</code></div>
+      <div class="ag-key__v">${k.set
+        ? `<code class="ag-key__val" data-mask aria-label="Hidden">&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;&bull;</code>
+           <button class="ag-copy ag-copy--sm" type="button" data-key-copy hidden aria-label="Copy ${escape(k.label)}">${ico('copy')}</button>`
+        : `<span class="ag-st ag-st--warn"><i aria-hidden="true"></i>Not set</span> <code>${escape(k.name)}</code> is empty on the server`}</div>
+      <p class="ag-key__u">Used by <span class="mono">${escape(k.used)}</span></p>
+    </li>`).join('');
+  const anySet = keys.some((k) => k.set);
+  const action = canReveal
+    ? (anySet ? `<button class="ag-btn" type="button" id="ag-key-open">${ico('eye')}<span>Show keys</span></button>
+       <button class="ag-btn" type="button" id="ag-key-hide" hidden>${ico('lock')}<span>Hide</span><span class="ag-key__t mono" id="ag-key-t"></span></button>` : '')
+    : `<span class="ag-chip">${svg('info')}<span>Only an admin can show keys</span></span>`;
+  const actions = ACTIONS.map((a) => `<div><dt>${escape(a.method)}</dt><dd><code>${escape(a.name)}</code><span class="dim mono">${escape(base + a.path)}</span></dd></div>`).join('');
+  return `<section class="panel ag-keys" id="ag-keys" data-csrf="${escape(csrf)}" aria-labelledby="ag-h-keys">
+    <header class="ag-keys__head">
+      <div><h3 id="ag-h-keys">${ico('key')}API keys</h3>
+        <p>Paste into the <code>x-api-key</code> header of each Qontak action. Hidden until you confirm your password.</p></div>
+      ${action}
+    </header>
+    <ul class="ag-keys__list">${rows}</ul>
+    <dl class="ag-kv ag-kv--actions">${actions}</dl>
+  </section>
+  ${canReveal ? keyDialog() : ''}`;
+}
+
+function keyDialog() {
+  return `<dialog class="ag-ed ag-pw" id="ag-pw" aria-labelledby="ag-pw-title">
+    <form method="dialog" class="ag-ed__form" id="ag-pw-form" autocomplete="off">
+      <header class="ag-ed__head">
+        <span class="ag-sec__ico" aria-hidden="true">${ico('lock')}</span>
+        <div><h2 id="ag-pw-title">Confirm it is you</h2><p>These keys can create payment links. Enter your own dashboard password to show them for 30 seconds.</p></div>
+        <button class="ag-x" type="button" data-pw-close aria-label="Close">${svg('close')}</button>
+      </header>
+      <div class="ag-ed__body">
+        <div class="fld">
+          <label for="ag-pw-in">Your password</label>
+          <input id="ag-pw-in" type="password" autocomplete="current-password" required maxlength="200">
+        </div>
+        <p class="ag-pw__err" id="ag-pw-err" role="alert" hidden></p>
+      </div>
+      <footer class="ag-ed__foot">
+        <button class="ag-btn" type="button" data-pw-close>Cancel</button>
+        <button class="ag-go" type="submit" id="ag-pw-go">${svg('check')}<span>Show keys</span></button>
+      </footer>
+    </form>
+  </dialog>`;
+}
+
 function editorDialog(csrf) {
   return `<dialog class="ag-ed" id="ag-ed" aria-labelledby="ag-ed-title">
     <form method="post" class="ag-ed__form" id="ag-ed-form" data-confirm="Save?">
@@ -274,7 +340,7 @@ function editorDialog(csrf) {
 /**
  * @param {{catalog: {status:number, body:object, warnings?:object[], today?:string}, meta: object, endpoint: string, keyed: boolean, today: string, user, csrf, flash, range}} props
  */
-export function renderAgent({ catalog, meta, endpoint, keyed, today, user, csrf, flash, ...common }) {
+export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], today, user, csrf, flash, ...common }) {
   const editable = can(user, 'write');
   const { config } = meta;
   const activeCount = (kind) => config[kind].filter((item) => itemStatus(item, today) === 'active').length;
@@ -302,7 +368,7 @@ export function renderAgent({ catalog, meta, endpoint, keyed, today, user, csrf,
       ${shippingCard({ shipping: config.free_shipping, csrf, editable })}
       ${['promos', 'vouchers'].map((kind) => kindSection({ kind, items: config[kind], today, csrf, editable })).join('')}
     </div>
-    <aside class="ag__side">${previewPanel({ catalog, warnings: catalog.warnings ?? [], endpoint, keyed, today, gifts: config.gifts, editable })}</aside>
+    <aside class="ag__side">${previewPanel({ catalog, warnings: catalog.warnings ?? [], endpoint, keyed, today, gifts: config.gifts, editable })}${keysPanel({ keys, canReveal: can(user, 'users'), endpoint, csrf })}</aside>
   </div>
   ${editable ? editorDialog(csrf) : ''}
   <script type="application/json" id="ag-icons">${JSON.stringify({ promos: ico('promos'), vouchers: ico('vouchers'), gifts: ico('gifts') }).replace(/</g, '\\u003c')}</script>`;
@@ -461,6 +527,30 @@ button.ag-gift--add:hover{color:var(--fg); border-color:var(--brand); background
 .ag-ed::backdrop{background:rgba(6,10,9,.6); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px)}
 @media (prefers-reduced-motion:no-preference){ .ag-ed[open]{animation:ag-in var(--t-base) var(--ease-out)} }
 @keyframes ag-in{from{opacity:0; transform:translateY(10px) scale(.985)}}
+.ag-keys{padding:1.15rem 1.25rem}
+.ag-keys [hidden]{display:none !important}
+.ag-keys__head{display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; flex-wrap:wrap}
+.ag-keys__head h3{margin:0; font-size:1rem; font-weight:600; letter-spacing:-.01em; display:flex; align-items:center; gap:.5rem}
+.ag-keys__head h3 .ico{width:18px; height:18px; color:var(--brand)}
+.ag-keys__head p{margin:.25rem 0 0; font-size:.78rem; line-height:1.5; color:var(--muted); max-width:34rem}
+.ag-keys__head > div{flex:1 1 16rem; min-width:0}
+.ag-keys__list{list-style:none; margin:.9rem 0 0; padding:0; display:flex; flex-direction:column; gap:.6rem}
+.ag-key{padding:.7rem .8rem; border:1px solid var(--line); border-radius:var(--radius-s); background:var(--panel-2); min-width:0}
+.ag-key__top{display:flex; align-items:baseline; justify-content:space-between; gap:.6rem}
+.ag-key__n{font-size:.84rem; font-weight:600}
+.ag-key__h{font-size:.7rem; color:var(--dim)}
+.ag-key__v{display:flex; align-items:center; gap:.5rem; margin-top:.45rem; min-width:0; font-size:.78rem}
+.ag-key__val{flex:1; min-width:0; font-family:"Fira Code",ui-monospace,monospace; font-size:.78rem; letter-spacing:.04em; word-break:break-all; color:var(--muted); user-select:none}
+.ag-key.is-open .ag-key__val{color:var(--fg); letter-spacing:.01em; user-select:all}
+.ag-key__u{margin:.45rem 0 0; font-size:.72rem; color:var(--dim)}
+.ag-key__t{margin-left:.15rem; color:var(--dim)}
+.ag-kv--actions{margin-top:.95rem; padding-top:.85rem; border-top:1px solid var(--line)}
+.ag-kv--actions div{grid-template-columns:3.2rem minmax(0,1fr); align-items:start}
+.ag-kv--actions dd{flex-direction:column; align-items:flex-start; gap:.1rem}
+.ag-kv--actions dd .mono{font-size:.7rem; word-break:break-all}
+.ag-pw .ag-ed__body{gap:.6rem}
+.ag-pw__err{margin:0; font-size:.8rem; color:var(--bad)}
+
 .ag-ed__form{display:flex; flex-direction:column; max-height:calc(100dvh - 2rem)}
 .ag-ed__head{display:flex; align-items:flex-start; gap:.85rem; padding:1.15rem 1.25rem; border-bottom:1px solid var(--line)}
 .ag-ed__head div{flex:1; min-width:0}
@@ -571,6 +661,108 @@ const SCRIPT = `
       form.dataset.confirm = (isNew ? 'Add ' : 'Save changes to ') + LABEL[kind] + ' "' + name + '"'
         + (kind === 'gifts' && form.dataset.variant ? ' for ' + form.dataset.variant : '')
         + (end ? ', valid until ' + endText : ', with no end date') + '? The WhatsApp bot uses this in its next answer.';
+    });
+  }
+
+  // API keys: nothing is on the page until the server has checked the person's password.
+  var panel = document.getElementById('ag-keys');
+  var pw = document.getElementById('ag-pw');
+  if (panel && pw) {
+    var openBtn = document.getElementById('ag-key-open');
+    var hideBtn = document.getElementById('ag-key-hide');
+    var clock = document.getElementById('ag-key-t');
+    var input = document.getElementById('ag-pw-in');
+    var err = document.getElementById('ag-pw-err');
+    var go = document.getElementById('ag-pw-go');
+    var timer = null;
+    var SHOW_SECONDS = 30;
+    var MASK = '\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022';
+
+    var hideKeys = function () {
+      if (timer) { window.clearInterval(timer); timer = null; }
+      panel.querySelectorAll('.ag-key').forEach(function (row) {
+        row.classList.remove('is-open');
+        var val = row.querySelector('.ag-key__val');
+        if (val) { val.textContent = MASK; val.setAttribute('aria-label', 'Hidden'); }
+        var copy = row.querySelector('[data-key-copy]');
+        if (copy) copy.hidden = true;
+      });
+      if (hideBtn) hideBtn.hidden = true;
+      if (openBtn) openBtn.hidden = false;
+    };
+
+    var showKeys = function (keys) {
+      keys.forEach(function (k) {
+        var row = panel.querySelector('.ag-key[data-key="' + k.id + '"]');
+        if (!row) return;
+        row.classList.add('is-open');
+        var val = row.querySelector('.ag-key__val');
+        val.textContent = k.value;
+        val.removeAttribute('aria-label');
+        var copy = row.querySelector('[data-key-copy]');
+        if (copy) copy.hidden = false;
+      });
+      openBtn.hidden = true;
+      hideBtn.hidden = false;
+      var left = SHOW_SECONDS;
+      clock.textContent = left + 's';
+      timer = window.setInterval(function () {
+        left -= 1;
+        clock.textContent = left + 's';
+        if (left <= 0) hideKeys();
+      }, 1000);
+    };
+
+    var closePw = function () { input.value = ''; err.hidden = true; if (pw.close) pw.close(); else pw.removeAttribute('open'); };
+
+    if (openBtn) openBtn.addEventListener('click', function () {
+      err.hidden = true;
+      input.value = '';
+      if (pw.showModal) pw.showModal(); else pw.setAttribute('open', '');
+      input.focus();
+    });
+    if (hideBtn) hideBtn.addEventListener('click', hideKeys);
+    pw.querySelectorAll('[data-pw-close]').forEach(function (b) { b.addEventListener('click', closePw); });
+
+    document.getElementById('ag-pw-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!input.value) return;
+      go.disabled = true;
+      var body = new URLSearchParams();
+      body.set('csrf', panel.dataset.csrf);
+      body.set('view', 'agent');
+      body.set('action', 'agent_reveal_keys');
+      body.set('password', input.value);
+      fetch(location.pathname, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+        .then(function (r) { return r.json().catch(function () { return { ok: false, error: 'Unexpected answer. Reload the page.' }; }); })
+        .then(function (out) {
+          go.disabled = false;
+          if (!out.ok) {
+            err.textContent = out.retryIn ? out.error + ' (' + Math.ceil(out.retryIn / 60) + ' min)' : out.error;
+            err.hidden = false;
+            input.select();
+            return;
+          }
+          closePw();
+          showKeys(out.keys);
+        })
+        .catch(function () { go.disabled = false; err.textContent = 'Could not reach the server. Try again.'; err.hidden = false; });
+    });
+
+    // A revealed key never outlives the view of it:
+    // not behind a tab switch, not in a back-forward restore.
+    window.addEventListener('pagehide', hideKeys);
+    document.addEventListener('visibilitychange', function () { if (document.hidden) hideKeys(); });
+
+    panel.addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-key-copy]');
+      if (!btn) return;
+      var val = btn.closest('.ag-key').querySelector('.ag-key__val');
+      if (!navigator.clipboard || !val) return;
+      navigator.clipboard.writeText(val.textContent).then(function () {
+        btn.classList.add('is-done');
+        window.setTimeout(function () { btn.classList.remove('is-done'); }, 1600);
+      });
     });
   }
 

@@ -13,6 +13,7 @@ import { mcpEligible, mcpWhyNot } from '../src/mcp/access.js';
 import { renderActivity } from '../src/pages/activity.js';
 import { renderAgent } from '../src/pages/agent.js';
 import { loadCatalog, forgetStorefront } from '../src/agent/service.js';
+import { revealKeys, keyStatus } from '../src/agent/reveal-keys.js';
 import { loadAgentConfig, saveShipping, saveItem, deleteItem } from '../src/agent/config-store.js';
 import { KINDS as AGENT_KINDS, witaToday, rupiahText as agentRupiah } from '../src/agent/catalog.js';
 import { findUser, can, canView, homeView, listUsers, inviteUser, renewInvite, updateUser, removeUser, touchLogin, ROLES, STATUS } from '../src/users.js';
@@ -2386,6 +2387,16 @@ export default async function handler(req, res) {
     }
 
     const action = String(form.get('action') ?? '');
+
+    // "Show key": answers with JSON for the page's own script, and never redirects or
+    // caches - the answer is a secret. It does its own permission, password and logging.
+    if (action === 'agent_reveal_keys') {
+      const out = await revealKeys({ user, password: String(form.get('password') ?? ''), ip });
+      send(out.ok ? 200 : out.status, JSON.stringify(out.ok ? { ok: true, keys: out.keys } : { ok: false, error: out.error, retryIn: out.retryIn ?? 0 }),
+        { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store, private', Pragma: 'no-cache', ...(out.retryIn ? { 'Retry-After': String(out.retryIn) } : {}) });
+      return;
+    }
+
     // Only the manual transaction form may ask before it saves; anywhere else the flag is noise.
     if (!['manual_invoice', 'manual_update'].includes(action)) form.delete('precheck');
     try {
@@ -2572,7 +2583,7 @@ export default async function handler(req, res) {
       const catalog = await loadCatalog({ config: async () => meta });
       console.log(`dashboard/agent: katalog ${catalog.status}, config ${meta.source}`);
       send(200, renderAgent({
-        catalog, meta, endpoint: `${publicBaseUrl()}/api/catalog`, keyed: Boolean(process.env.CATALOG_API_KEY),
+        catalog, meta, endpoint: `${publicBaseUrl()}/api/catalog`, keyed: Boolean(process.env.CATALOG_API_KEY), keys: keyStatus(),
         today: catalog.today ?? witaToday(), user, csrf, flash, range, errors: {}, shopeeShop: null, generatedAt: Date.now(),
       }));
       return;
