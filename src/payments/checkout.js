@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { createInvoice, getInvoice, xenditConfig } from './xendit.js';
 import { fetchVariants } from './variants.js';
+import { fetchShippingRates, ShippingError } from './shipping.js';
 import { readDoc, writeDoc, updateDoc } from '../store/index.js';
 import { publicBaseUrl } from '../config.js';
 import { VARIANT_MAP } from '../agent/catalog.js';
@@ -79,9 +80,39 @@ export function cleanPhone(raw) {
 }
 
 /**
- * What a checkout needs besides the basket to become an order: who, where to, how it travels,
- * and the voucher/discount the buyer was promised. The shipping cost and discount come from the
- * caller (the agent has quoted them to the buyer); they are whole rupiah and the discount can
+ * A shipping address. For a quote only where it goes matters (city, province, zip); an order
+ * also needs the street.
+ */
+export function cleanAddress(a, fallback = {}, { street = true } = {}) {
+  if (!a || typeof a !== 'object') throw new BasketError('shipping_address wajib diisi (address1, city, province, zip)');
+  const zip = clean(a.zip, 10);
+  const city = need(a, 'city', 100);
+  const province = need(a, 'province', 100);
+  if (!/^\d{5}$/.test(zip)) throw new BasketError('zip wajib 5 digit kode pos');
+  return {
+    name: clean(a.name, 120) || fallback.name || '',
+    phone: a.phone ? cleanPhone(a.phone) : fallback.phone || '',
+    address1: street ? need(a, 'address1', 200) : clean(a.address1, 200),
+    address2: clean(a.address2, 200),
+    district: clean(a.district, 100),
+    city,
+    province,
+    zip,
+    country: clean(a.country, 2).toUpperCase() || 'ID',
+  };
+}
+
+/** What the caller may say about shipping: how the buyer wants it, and which Shopify rate. The price is never theirs. */
+function cleanShippingChoice(s) {
+  const method = clean(s?.method, 20) || 'regular';
+  if (!SHIPPING_METHODS.includes(method)) throw new BasketError(`shipping.method harus salah satu: ${SHIPPING_METHODS.join(', ')}`);
+  return { method, rate_handle: clean(s?.rate_handle, 200) };
+}
+
+/**
+ * What a checkout needs besides the basket to become an order: who, where to, how it should
+ * travel, and the voucher/discount the buyer was promised. The shipping cost is not in here:
+ * Shopify quotes it from the address. The discount is the agent's, in whole rupiah, and can
  * never exceed the goods.
  */
 export function cleanCheckout(body) {
@@ -90,39 +121,29 @@ export function cleanCheckout(body) {
     phone: cleanPhone(body?.customer?.phone),
     email: clean(body?.customer?.email, 200),
   };
-  const a = body?.shipping_address;
-  if (!a || typeof a !== 'object') throw new BasketError('shipping_address wajib diisi (address1, city, province, zip)');
-  const zip = clean(a.zip, 10);
-  if (!/^\d{5}$/.test(zip)) throw new BasketError('zip wajib 5 digit kode pos');
-  const shipping_address = {
-    name: clean(a.name, 120) || customer.name,
-    phone: a.phone ? cleanPhone(a.phone) : customer.phone,
-    address1: need(a, 'address1', 200),
-    address2: clean(a.address2, 200),
-    district: clean(a.district, 100),
-    city: need(a, 'city', 100),
-    province: need(a, 'province', 100),
-    zip,
-    country: clean(a.country, 2).toUpperCase() || 'ID',
-  };
-  const s = body?.shipping;
-  if (!s || typeof s !== 'object') throw new BasketError('shipping wajib diisi (method, cost)');
-  const method = clean(s.method, 20);
-  if (!SHIPPING_METHODS.includes(method)) throw new BasketError(`shipping.method harus salah satu: ${SHIPPING_METHODS.join(', ')}`);
-  const shipping = { method, courier: clean(s.courier, 60), cost: rupiah(s.cost, 'shipping.cost', { required: true }) };
   return {
     customer,
-    shipping_address,
-    shipping,
+    shipping_address: cleanAddress(body?.shipping_address, customer),
+    shipping: cleanShippingChoice(body?.shipping),
     voucher_code: clean(body?.voucher_code, 40).toUpperCase(),
     discount: rupiah(body?.discount, 'discount'),
     note: clean(body?.note, 300),
   };
 }
 
+/** What a quote needs: the destination (street optional), a rate if the buyer picked one, a discount if promised. */
+export function cleanQuoteRequest(body) {
+  return {
+    shipping_address: cleanAddress(body?.shipping_address, {}, { street: false }),
+    shipping: cleanShippingChoice(body?.shipping),
+    discount: rupiah(body?.discount, 'discount'),
+  };
+}
+
 const newRef = () => `TLG-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-export async function createPaymentLink({ lines, checkout }, { variants = fetchVariants, fetchImpl, now = () => new Date() } = {}) {
+/** The basket's lines priced from Shopify, with the stock rule applied. */
+export async function priceBasket(lines, { variants = fetchVariants } = {}) {
   const found = await variants(lines.map((l) => l.variantId));
   const items = lines.map((line, i) => {
     const v = found[i];
@@ -136,10 +157,43 @@ export async function createPaymentLink({ lines, checkout }, { variants = fetchV
     const title = v.title && v.title !== 'Default Title' ? `${v.product.title} - ${v.title}` : v.product.title;
     return { name: title, quantity: line.quantity, price: Math.round(Number(v.price)), variant_id: line.variantId };
   });
-  const { customer, shipping_address, shipping, voucher_code, discount, note } = checkout;
-  const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  return { items, subtotal: items.reduce((sum, i) => sum + i.price * i.quantity, 0) };
+}
+
+/**
+ * Everything the customer has to pay for a basket sent to an address: goods from Shopify,
+ * shipping as Shopify quotes it for that address (the cheapest rate unless one is named),
+ * less the discount. Nothing here is created anywhere.
+ */
+export async function quoteBasket({ lines, address, choice = {}, discount = 0 }, { variants = fetchVariants, shipping = fetchShippingRates } = {}) {
+  const { items, subtotal } = await priceBasket(lines, { variants });
   if (discount > subtotal) throw new BasketError(`discount (${discount}) melebihi total barang (${subtotal})`);
-  const total = subtotal + shipping.cost - discount;
+  let rates;
+  try {
+    rates = await shipping({ lines, address });
+  } catch (error) {
+    if (error instanceof ShippingError) throw new BasketError(`alamat tidak bisa dihitung ongkirnya: ${error.message}`, 422);
+    throw error;
+  }
+  if (!rates.length) throw new BasketError('tidak ada layanan pengiriman ke alamat ini; cek provinsi dan kode pos', 422);
+  const options = [...rates].sort((x, y) => x.amount - y.amount);
+  const picked = choice.rate_handle ? options.find((r) => r.handle === choice.rate_handle) : options[0];
+  if (!picked) throw new BasketError(`shipping.rate_handle tidak ada untuk alamat ini; pilihan: ${options.map((r) => r.handle).join(', ')}`, 422);
+  return {
+    items,
+    subtotal,
+    rates: options,
+    shipping: { method: choice.method || 'regular', rate_handle: picked.handle, title: picked.title, cost: picked.amount },
+    discount,
+    total: subtotal + picked.amount - discount,
+  };
+}
+
+export async function createPaymentLink({ lines, checkout }, { variants = fetchVariants, shipping, fetchImpl, now = () => new Date() } = {}) {
+  const { customer, shipping_address, voucher_code, discount, note } = checkout;
+  const quote = await quoteBasket({ lines, address: shipping_address, choice: checkout.shipping, discount }, { variants, ...(shipping ? { shipping } : {}) });
+  const { items, subtotal, total } = quote;
+  const shippingLine = quote.shipping;
   const ref = newRef();
 
   const invoice = await createInvoice({
@@ -150,7 +204,7 @@ export async function createPaymentLink({ lines, checkout }, { variants = fetchV
     invoice_duration: INVOICE_SECONDS,
     ...(customer.email ? { payer_email: customer.email } : {}),
     // Xendit lists lines for the buyer; with a discount the lines would not add up to the amount, so omit them then.
-    ...(discount ? {} : { items: [...items.map(({ name, quantity, price }) => ({ name, quantity, price })), ...(shipping.cost ? [{ name: `Ongkir ${shipping.courier || shipping.method}`.trim(), quantity: 1, price: shipping.cost }] : [])] }),
+    ...(discount ? {} : { items: [...items.map(({ name, quantity, price }) => ({ name, quantity, price })), ...(shippingLine.cost ? [{ name: shippingLine.title, quantity: 1, price: shippingLine.cost }] : [])] }),
     success_redirect_url: 'https://treelogy.com',
   }, { secretKey: xenditConfig().secretKey, fetchImpl });
 
@@ -162,7 +216,7 @@ export async function createPaymentLink({ lines, checkout }, { variants = fetchV
     items,
     customer,
     shipping_address,
-    shipping,
+    shipping: shippingLine,
     voucher_code,
     discount,
     note,

@@ -26,7 +26,7 @@ x-api-key: <PAYMENT_API_KEY>
   "customer": { "name": "Budi Santoso", "phone": "08123456789", "email": "opsional@contoh.com" },
   "shipping_address": { "address1": "Jl. Melati No. 5", "address2": "RT 02/RW 03", "district": "Coblong",
                         "city": "Bandung", "province": "Jawa Barat", "zip": "40132" },
-  "shipping": { "method": "regular", "courier": "JNE", "cost": 12000 },
+  "shipping": { "method": "regular" },
   "voucher_code": "HEMAT10",
   "discount": 5000,
   "note": "opsional" }
@@ -40,16 +40,40 @@ Field checkout (yang dibutuhkan untuk membuat order):
 | `customer.name`, `customer.phone` | ya | Nomor HP 9-15 digit; `08...` dan `+62...` dinormalkan jadi `62...` |
 | `customer.email` | tidak | |
 | `shipping_address.address1`, `city`, `province`, `zip` | ya | `zip` 5 digit. `address2`, `district`, `name`, `phone`, `country` opsional (`country` default `ID`; `name`/`phone` default dari customer) |
-| `shipping.method`, `shipping.cost` | ya | `method`: `regular`, `instant`, `same_day`. `cost` rupiah bulat >= 0 (gratis ongkir = `0`). `courier` opsional |
+| `shipping.method`, `shipping.rate_handle` | tidak | **Tidak ada `cost`: ongkir selalu dihitung Shopify dari alamat.** `method`: `regular` (default), `instant`, `same_day` (preferensi pembeli untuk tim). `rate_handle` memilih salah satu tarif dari `/api/checkout-quote`; kosong = tarif termurah |
 | `voucher_code`, `discount` | tidak | `discount` rupiah bulat, tidak boleh melebihi harga barang. Dihitung agent dari voucher di `get_catalog` |
 | `note` | tidak | Maks 300 karakter |
 
-`total` = harga barang (dari Shopify) + `shipping.cost` - `discount`. Kekurangan field dijawab `400` dengan nama field-nya.
+`total` = harga barang (Shopify) + ongkir (tarif Shopify untuk alamat itu) - `discount`. Alamat yang tidak punya layanan pengiriman dijawab `422`. Kekurangan field dijawab `400` dengan nama field-nya.
 
 `201 { ok, ref, status: "PENDING", total, payment_url, expires_at }`. Each item is `variant_id` (a Shopify gid or the bare number) or `key` (a catalog key such as
 `kapsul_90`, used by the AI agent: see `docs/ai-agent-payment.md`); the same variant listed twice is added up; quantity is a whole number 1-9999, at most 50 lines.
 Errors: 400 bad basket, 401 key, 422 variant unknown / not on sale / not enough stock (variants that deny
 overselling), 502 Xendit refused or unreachable, 503 server not configured. The link is valid for 24 hours.
+
+## Hitung total sebelum membuat link: `POST /api/checkout-quote`
+
+Agent memanggil ini setelah pembeli memberi alamat, supaya total yang disebut ke pembeli sama persis dengan yang akan ditagih. Tidak ada yang dibuat.
+
+```
+POST /api/checkout-quote        (x-api-key sama)
+{ "items": [ { "key": "kapsul_90", "quantity": 2 } ],
+  "shipping_address": { "city": "Bandung", "province": "Jawa Barat", "zip": "40132" },
+  "shipping": { "rate_handle": "opsional" }, "discount": 0 }
+```
+Hanya `city`, `province`, `zip` yang wajib untuk menghitung ongkir (street opsional). Ongkir diambil dari Shopify (`draftOrderCalculate`), jadi mengikuti zona dan profil pengiriman di admin Shopify (Bali Rp15.000, Java Rp25.000, Sumatra Rp35.000, Kalimantan & Sulawesi Rp45.000, Eastern Indonesia Rp85.000, gratis di atas Rp700.000 per 20 Des 2026; ubah di Shopify, bukan di kode).
+
+`200`:
+```json
+{ "ok": true,
+  "items": [ { "name": "...", "quantity": 2, "price": 95000, "line_total": 190000 } ],
+  "subtotal": 190000,
+  "shipping": { "title": "Domestic Shipping", "cost": 25000, "free": false, "rate_handle": "...", "method": "regular" },
+  "shipping_options": [ { "rate_handle": "...", "title": "Domestic Shipping", "cost": 25000 } ],
+  "discount": 0, "total_payable": 215000,
+  "summary": "2x ... = Rp 190.000\nSubtotal Rp 190.000\nOngkir Domestic Shipping: Rp 25.000\nTotal yang dibayar Rp 215.000" }
+```
+`summary` siap dikirim ke pembeli. Gagal: `400` field kurang (nama field disebut), `422` stok/produk bermasalah atau tidak ada layanan pengiriman ke alamat itu atau Shopify menolak alamat (provinsi tidak dikenal), `401`/`503` kunci.
 
 ## Check payment
 

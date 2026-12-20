@@ -48,6 +48,7 @@ const ROUTES = {
   '/api/webhook/shopify': './api/webhook/shopify.js',
   '/api/webhook/xendit': './api/webhook/xendit.js',
   '/api/payment-link': './api/payment-link.js',
+  '/api/checkout-quote': './api/checkout-quote.js',
   '/api/deploy': './api/deploy.js',
   // Machine-to-machine, loopback only: the buyer-facing order editor on this VPS.
   '/api/internal/order-edit': './api/internal/order-edit.js',

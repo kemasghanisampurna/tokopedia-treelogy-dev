@@ -1,13 +1,14 @@
-import crypto from 'node:crypto';
 import { readRawBody } from '../src/webhooks/verify.js';
 import { createPaymentLink, getPayment, cleanBasket, cleanCheckout, BasketError } from '../src/payments/checkout.js';
+import { checkApiKey } from '../src/payments/api-key.js';
 import { xenditConfig, XenditError } from '../src/payments/xendit.js';
 
 /**
  * Payment links by Xendit.
  *
  *   POST /api/payment-link         { items: [{ key|variant_id, quantity }], customer: { name, phone, email? },
- *                                    shipping_address: { address1, city, province, zip, ... }, shipping: { method, courier?, cost },
+ *                                    shipping_address: { address1, city, province, zip, ... }, shipping: { method?, rate_handle? },
+ *                                    (the shipping cost is Shopify's quote for the address, never the caller's)
  *                                    voucher_code?, discount?, note? }
  *                                  -> 201 { ok, ref, status, total, payment_url, expires_at }
  *   GET  /api/payment-link?ref=X   -> { ok, ref, status: PENDING|PAID|EXPIRED, paid, paid_at, total, payment_url }
@@ -20,11 +21,6 @@ import { xenditConfig, XenditError } from '../src/payments/xendit.js';
  * Xendit tells us a payment was made at /api/webhook/xendit.
  */
 
-const keyAccepted = (given, expected) => {
-  const digest = (v) => crypto.createHash('sha256').update(String(v ?? '')).digest();
-  return crypto.timingSafeEqual(digest(given), digest(expected));
-};
-
 export default async function handler(req, res, deps = {}) {
   const json = (status, body) => {
     res.statusCode = status;
@@ -34,9 +30,8 @@ export default async function handler(req, res, deps = {}) {
   };
   const fail = (status, error) => json(status, { ok: false, error });
 
-  const expected = process.env.PAYMENT_API_KEY ?? '';
-  if (expected.length < 16) return fail(503, 'PAYMENT_API_KEY belum diisi di server');
-  if (!keyAccepted(req.headers['x-api-key'], expected)) return fail(401, 'unauthorized');
+  const denied = checkApiKey(req);
+  if (denied) return fail(denied.status, denied.error);
 
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
 
