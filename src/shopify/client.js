@@ -1,5 +1,6 @@
 import { loadShopifyConfig, requireShopify } from './config.js';
 import { fetchWithTimeout, TIMEOUTS } from '../http.js';
+import { timeoutFor, canWait, DeadlineError } from '../deadline.js';
 
 /**
  * Admin GraphQL client.
@@ -32,6 +33,8 @@ export async function shopifyGraphql(query, variables = {}, config = loadShopify
     let response;
     try {
       response = await fetchWithTimeout(url, {
+        // Inside a request's budget (src/deadline.js) a call gets what is left of it, not thirty seconds.
+        timeout: timeoutFor(TIMEOUTS.api),
         method: 'POST',
         headers: {
           'X-Shopify-Access-Token': config.token,
@@ -40,7 +43,9 @@ export async function shopifyGraphql(query, variables = {}, config = loadShopify
         body: JSON.stringify({ query, variables }),
       });
     } catch (cause) {
+      if (cause instanceof DeadlineError) throw cause;
       if (attempt === RETRY_DELAYS_MS.length) throw new ShopifyError(`tidak terjangkau: ${cause.message}`);
+      if (!canWait(RETRY_DELAYS_MS[attempt])) throw new DeadlineError();
       await sleep(RETRY_DELAYS_MS[attempt]);
       continue;
     }
@@ -51,7 +56,9 @@ export async function shopifyGraphql(query, variables = {}, config = loadShopify
         throw new ShopifyError(`HTTP ${response.status}`, { status: response.status });
       }
       const retryAfter = Number(response.headers.get('retry-after')) * 1000;
-      await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : RETRY_DELAYS_MS[attempt]);
+      const wait = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : RETRY_DELAYS_MS[attempt];
+      if (!canWait(wait)) throw new DeadlineError();
+      await sleep(wait);
       continue;
     }
 
@@ -73,6 +80,7 @@ export async function shopifyGraphql(query, variables = {}, config = loadShopify
 
     if (isThrottled(payload.errors)) {
       if (attempt === RETRY_DELAYS_MS.length) throw new ShopifyError('THROTTLED', { code: 'THROTTLED' });
+      if (!canWait(RETRY_DELAYS_MS[attempt])) throw new DeadlineError();
       await sleep(RETRY_DELAYS_MS[attempt]);
       continue;
     }

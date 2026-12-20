@@ -1,4 +1,5 @@
-import { fetchWithTimeout } from '../http.js';
+import { fetchWithTimeout, TIMEOUTS } from '../http.js';
+import { timeoutFor } from '../deadline.js';
 
 /**
  * Xendit Invoice API, the one door to Xendit.
@@ -34,8 +35,10 @@ async function request(path, { method = 'GET', body, secretKey, fetchImpl = fetc
         'Content-Type': 'application/json',
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      timeout: timeoutFor(TIMEOUTS.api),
     });
   } catch (cause) {
+    if (cause?.name === 'DeadlineError') throw cause;
     throw new XenditError(`Xendit tidak terjangkau: ${cause.message}`);
   }
   const payload = await response.json().catch(() => ({}));

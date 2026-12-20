@@ -1,6 +1,7 @@
 import { readEnv } from '../env-file.js';
 import { ENV_PATH, ENV_LOCAL_PATH } from '../config.js';
 import { fetchWithTimeout, TIMEOUTS } from '../http.js';
+import { timeoutFor, canWait } from '../deadline.js';
 
 /**
  * Klik Resi: where a Shopify parcel's journey is read from.
@@ -79,11 +80,11 @@ async function request(path, { config = loadKlikResiConfig(), fetchImpl = fetchW
     try {
       response = await fetchImpl(url, {
         headers: { 'x-api-key': config.apiKey, accept: 'application/json' },
-        timeout: TIMEOUTS.api,
+        timeout: timeoutFor(TIMEOUTS.api),
       });
     } catch (error) {
       last = new KlikResiError(`tidak bisa menghubungi Klik Resi: ${error.message}`);
-      if (attempt === retries) throw last;
+      if (attempt === retries || !canWait(attempt * 500)) throw last;
       await sleep(attempt * 500);
       continue;
     }
@@ -92,7 +93,7 @@ async function request(path, { config = loadKlikResiConfig(), fetchImpl = fetchW
     try { body = text ? JSON.parse(text) : null; } catch { body = { message: text.slice(0, 200) }; }
     if (response.ok) return body;
     last = new KlikResiError(body?.message || `HTTP ${response.status}`, { status: response.status });
-    if (!last.retryable || attempt === retries) throw last;
+    if (!last.retryable || attempt === retries || !canWait(attempt * 500)) throw last;
     await sleep(attempt * 500);
   }
   throw last;

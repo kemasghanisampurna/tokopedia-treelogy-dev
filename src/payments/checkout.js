@@ -3,7 +3,8 @@ import { createInvoice, getInvoice, xenditConfig } from './xendit.js';
 import { fetchVariants } from './variants.js';
 import { displayName } from '../agent/product-names.js';
 import { fetchShippingRates, ShippingError } from './shipping.js';
-import { readDoc, writeDoc, updateDoc } from '../store/index.js';
+import { readDoc, writeDoc, updateDoc, deleteDoc } from '../store/index.js';
+import { AgentFailure } from '../agent-api.js';
 import { publicBaseUrl } from '../config.js';
 import { VARIANT_MAP } from '../agent/catalog.js';
 
@@ -192,7 +193,62 @@ export async function quoteBasket({ lines, address, choice = {}, discount = 0 },
   };
 }
 
-export async function createPaymentLink({ lines, checkout }, { variants = fetchVariants, shipping, fetchImpl, now = () => new Date() } = {}) {
+const IDEM_PATTERN = /^[A-Za-z0-9_.:-]{8,128}$/;
+const CLAIM_STALE_MS = 90_000;
+const idemDoc = (key) => `payments-idem/${crypto.createHash('sha256').update(key).digest('hex').slice(0, 40)}`;
+
+/** The caller's `idempotency_key`, or '' - refused when it is not a sensible key. */
+export function cleanIdempotencyKey(value) {
+  const key = String(value ?? '').trim();
+  if (!key) return '';
+  if (!IDEM_PATTERN.test(key)) throw new BasketError('idempotency_key harus 8-128 karakter huruf, angka, atau _ . : -');
+  return key;
+}
+
+/** What makes two requests "the same order": the basket, where it goes, who it is for, what is applied. */
+const fingerprint = ({ lines, checkout }) => crypto.createHash('sha256').update(JSON.stringify([
+  lines.map((l) => [l.variantId, l.quantity]), checkout.shipping_address, checkout.customer?.phone, checkout.shipping, checkout.discount, checkout.voucher_code,
+])).digest('hex');
+
+/**
+ * Create a payment link, once per `idempotency_key`.
+ *
+ * The bot retries when an action seems to fail, and a timeout does not tell it whether the first
+ * attempt got through - so a retry could mint a second invoice for the same chat. With a key, the
+ * first call claims it, and any later call with the same key and the same order gets that same
+ * link back (`replayed: true`) instead of a new one; the same key for a different order is refused,
+ * and a call that arrives while the first is still working is told to wait. A claim whose creator
+ * died is released after a minute and a half.
+ */
+export async function createPaymentLink({ lines, checkout, idempotencyKey = '' }, options = {}) {
+  if (!idempotencyKey) return createLink({ lines, checkout }, options);
+  const doc = idemDoc(idempotencyKey);
+  const fp = fingerprint({ lines, checkout });
+  let claimed = false;
+  let seen = null;
+  await updateDoc(doc, (current) => {
+    if (current && !(current.state === 'creating' && Date.now() - current.at > CLAIM_STALE_MS)) { seen = current; claimed = false; return current; }
+    claimed = true;
+    return { state: 'creating', fp, at: Date.now() };
+  }, null);
+  if (!claimed) {
+    if (seen.fp !== fp) throw new AgentFailure('idempotency_conflict', 'idempotency_key itu sudah dipakai untuk pesanan yang berbeda');
+    const done = seen.state === 'done' ? await getPayment(seen.ref) : null;
+    if (done) return { ...done, replayed: true };
+    throw new AgentFailure('in_progress', 'permintaan yang sama masih diproses');
+  }
+  try {
+    const record = await createLink({ lines, checkout }, options);
+    await updateDoc(doc, () => ({ state: 'done', fp, ref: record.ref, at: Date.now() }), null);
+    return record;
+  } catch (error) {
+    // Nothing was created, so the key is free for the retry.
+    await deleteDoc(doc).catch(() => {});
+    throw error;
+  }
+}
+
+async function createLink({ lines, checkout }, { variants = fetchVariants, shipping, fetchImpl, now = () => new Date() } = {}) {
   const { customer, shipping_address, voucher_code, discount, note } = checkout;
   const quote = await quoteBasket({ lines, address: shipping_address, choice: checkout.shipping, discount }, { variants, ...(shipping ? { shipping } : {}) });
   const { items, subtotal, total } = quote;

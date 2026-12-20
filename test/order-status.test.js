@@ -297,8 +297,11 @@ test('the endpoint wants the key, a POST, and a question', async () => {
   assert.equal((await call('POST', { order_id: '#17253' }, { key: '' })).status, 401);
   assert.equal((await call('GET')).status, 405);
   const empty = await call('POST', {});
-  assert.equal(empty.status, 400);
+  assert.equal(empty.status, 200);
+  assert.equal(empty.body.ok, false);
+  assert.equal(empty.body.error_code, 'bad_request');
   assert.match(empty.body.error, /order_id|name/);
+  assert.ok(empty.body.next_step && empty.body.customer_message);
 });
 
 test('the endpoint answers, with a summary the bot can read out, and caches nothing', async () => {

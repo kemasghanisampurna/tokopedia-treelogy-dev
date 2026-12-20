@@ -74,6 +74,18 @@ async function call(handler, { method = 'POST', url = '/api/payment-link', heade
   return { ...out, json };
 }
 
+/**
+ * A refusal the bot can act on is a 200 with ok:false and a code (src/agent-api.js): Qontak reads a
+ * non-2xx as "the tool broke" and the bot then says so to the buyer.
+ */
+const refused = (r, code, label = '') => {
+  assert.equal(r.status, 200, `${label} should be an answerable 200, got ${r.status}`);
+  assert.equal(r.json.ok, false, label);
+  if (code) assert.equal(r.json.error_code, code, label);
+  for (const field of ['request_id', 'retryable', 'next_step', 'customer_message']) assert.ok(field in r.json, `${label} lacks ${field}`);
+  return r;
+};
+
 const KEY = { 'x-api-key': process.env.PAYMENT_API_KEY, 'content-type': 'application/json' };
 /** What a checkout needs to become an order: who, where to, how it travels. */
 const CHECKOUT = {
@@ -121,14 +133,13 @@ test('a bad basket is refused by name before Xendit is bothered', async () => {
   const deps = { variants, shipping, fetchImpl: xendit.fetchImpl };
   const bad = async (body) => call(paymentLink, { headers: KEY, body: { ...CHECKOUT, ...body } }, deps);
 
-  assert.equal((await bad('{nope')).status, 400);
-  assert.equal((await bad({ items: [] })).status, 400);
-  assert.equal((await bad({ items: [{ variant_id: V1, quantity: 0 }] })).status, 400);
-  assert.equal((await bad({ items: [{ variant_id: V1, quantity: 1.5 }] })).status, 400);
-  assert.equal((await bad({ items: [{ variant_id: V1, quantity: 100000 }] })).status, 400);
-  assert.equal((await bad({ items: [{ variant_id: 'bukan-id', quantity: 1 }] })).status, 400);
-  const unknown = await bad({ items: [{ variant_id: 'gid://shopify/ProductVariant/999', quantity: 1 }] });
-  assert.equal(unknown.status, 422);
+  refused(await bad('{nope'), 'bad_request');
+  refused(await bad({ items: [] }), 'bad_request');
+  refused(await bad({ items: [{ variant_id: V1, quantity: 0 }] }), 'bad_request');
+  refused(await bad({ items: [{ variant_id: V1, quantity: 1.5 }] }), 'bad_request');
+  refused(await bad({ items: [{ variant_id: V1, quantity: 100000 }] }), 'bad_request');
+  refused(await bad({ items: [{ variant_id: 'bukan-id', quantity: 1 }] }), 'bad_request');
+  const unknown = refused(await bad({ items: [{ variant_id: 'gid://shopify/ProductVariant/999', quantity: 1 }] }), 'product_unavailable');
   assert.match(unknown.json.error, /999/);
   assert.equal(xendit.calls.length, 0);
 });
@@ -145,18 +156,20 @@ test('a variant that cannot be oversold is refused when the stock is short; one 
   const xendit = fakeXendit();
   const stocked = async (ids) => ids.map((id) => ({ ...CATALOG[id], inventoryPolicy: id === V1 ? 'DENY' : 'CONTINUE', inventoryQuantity: 1 }));
   const short = await call(paymentLink, { headers: KEY, body: { items: [{ variant_id: V1, quantity: 2 }], ...CHECKOUT } }, { variants: stocked, shipping, fetchImpl: xendit.fetchImpl });
-  assert.equal(short.status, 422);
+  refused(short, 'out_of_stock');
   assert.match(short.json.error, /stok.*tinggal 1/);
   const open = await call(paymentLink, { headers: KEY, body: { items: [{ variant_id: V2, quantity: 5 }], ...CHECKOUT } }, { variants: stocked, shipping, fetchImpl: xendit.fetchImpl });
   assert.equal(open.status, 201);
 });
 
-test('Xendit down or refusing: a clear 502, no half-made payment, and the key never leaks', async () => {
+test('Xendit down or refusing: an answerable failure, no half-made payment, and the key never leaks', async () => {
   const refusing = async () => ({ ok: false, status: 401, json: async () => ({ error_code: 'INVALID_API_KEY', message: 'Invalid API key' }) });
   const r = await call(paymentLink, { headers: KEY, body: order() }, { variants, shipping, fetchImpl: refusing });
-  assert.equal(r.status, 502);
-  assert.equal(r.json.ok, false);
+  refused(r, 'payment_rejected');
   assert.ok(!r.body.includes('xnd_development'));
+  const down = await call(paymentLink, { headers: KEY, body: order() }, { variants, shipping, fetchImpl: async () => ({ ok: false, status: 503, json: async () => ({}) }) });
+  refused(down, 'upstream_unavailable');
+  assert.equal(down.json.retryable, true);
 });
 
 test('an unconfigured server says so instead of pretending', async () => {
@@ -231,10 +244,10 @@ test('webhook: EXPIRED marks an unpaid payment expired; a callback for a payment
   assert.equal(stranger.status, 200);
 });
 
-test('status: needs the key, and an unknown reference is a 404', async () => {
+test('status: needs the key, and an unknown reference is a clean "not found"', async () => {
   assert.equal((await call(paymentLink, { method: 'GET', url: '/api/payment-link?ref=TLG-TIDAK-ADA', headers: {} }, {})).status, 401);
-  assert.equal((await call(paymentLink, { method: 'GET', url: '/api/payment-link?ref=TLG-TIDAK-ADA', headers: KEY }, {})).status, 404);
-  assert.equal((await call(paymentLink, { method: 'GET', url: '/api/payment-link', headers: KEY }, {})).status, 400);
+  refused(await call(paymentLink, { method: 'GET', url: '/api/payment-link?ref=TLG-TIDAK-ADA', headers: KEY }, {}), 'not_found');
+  refused(await call(paymentLink, { method: 'GET', url: '/api/payment-link', headers: KEY }, {}), 'bad_request');
   assert.equal((await call(paymentLink, { method: 'PUT', headers: KEY }, {})).status, 405);
 });
 
@@ -249,7 +262,7 @@ test('the AI agent can name a product by its catalog key instead of a Shopify id
   assert.equal(ok.json.total, 390000);
 
   const bad = await call(paymentLink, { headers: KEY, body: { items: [{ key: 'tidak_ada', quantity: 1 }], ...CHECKOUT } }, { variants: lookup, shipping, fetchImpl: xendit.fetchImpl });
-  assert.equal(bad.status, 400);
+  refused(bad, 'bad_request');
   assert.match(bad.json.error, /tidak_ada/);
   assert.equal(xendit.calls.length, 1, 'only the good basket reached Xendit');
 });
@@ -288,7 +301,7 @@ test('a checkout missing what an order needs is refused with the field named', a
     ['shipping', { method: 'teleport' }], ['discount', 99999999], ['discount', -5],
   ]) {
     const r = await call(paymentLink, { headers: KEY, body: without(path, value) }, deps);
-    assert.equal(r.status, 400, `${path}=${value} should be 400, got ${r.status}`);
+    refused(r, 'bad_request', `${path}=${value}`);
     assert.match(r.json.error, new RegExp(path.split('.').pop()), path);
   }
   assert.equal(xendit.calls.length, 0, 'nothing reaches Xendit when the checkout is incomplete');
@@ -318,10 +331,10 @@ test('the cheapest rate wins unless a rate is named; free shipping is a rate of 
   const named = await call(paymentLink, { headers: KEY, body: order({ shipping: { rate_handle: 'berbayar' } }) }, deps(rates));
   assert.equal(named.json.total, 260000);
   const unknown = await call(paymentLink, { headers: KEY, body: order({ shipping: { rate_handle: 'tidak-ada' } }) }, deps(rates));
-  assert.equal(unknown.status, 422);
+  refused(unknown, 'address_rejected');
   assert.match(unknown.json.error, /berbayar/, 'the refusal lists the rates that do exist');
   const none = await call(paymentLink, { headers: KEY, body: order() }, deps([]));
-  assert.equal(none.status, 422);
+  refused(none, 'address_rejected');
   assert.match(none.json.error, /pengiriman/);
 });
 
@@ -361,15 +374,15 @@ test('checkout-quote: needs the key, a basket and enough of an address to price 
   const address = { city: 'Bandung', province: 'Jawa Barat', zip: '40132' };
   assert.equal((await call(checkoutQuote, { headers: {}, body: { items, shipping_address: address } }, deps)).status, 401);
   assert.equal((await call(checkoutQuote, { headers: KEY, method: 'GET' }, deps)).status, 405);
-  assert.equal((await call(checkoutQuote, { headers: KEY, body: { items: [], shipping_address: address } }, deps)).status, 400);
-  assert.equal((await call(checkoutQuote, { headers: KEY, body: { items } }, deps)).status, 400);
+  refused(await call(checkoutQuote, { headers: KEY, body: { items: [], shipping_address: address } }, deps), 'bad_request');
+  refused(await call(checkoutQuote, { headers: KEY, body: { items } }, deps), 'bad_request');
   for (const missing of ['city', 'province', 'zip']) {
     const r = await call(checkoutQuote, { headers: KEY, body: { items, shipping_address: { ...address, [missing]: '' } } }, deps);
-    assert.equal(r.status, 400, missing);
+    refused(r, 'bad_request', missing);
     assert.match(r.json.error, new RegExp(missing));
   }
   const none = await call(checkoutQuote, { headers: KEY, body: { items, shipping_address: address } }, { variants, shipping: async () => [] });
-  assert.equal(none.status, 422);
+  refused(none, null);
 });
 
 test('Shopify shipping: asks draftOrderCalculate with the variants and the address, reads the rates back', async () => {
@@ -394,4 +407,102 @@ test('Shopify shipping: asks draftOrderCalculate with the variants and the addre
 
   const refused = async () => ({ draftOrderCalculate: { calculatedDraftOrder: null, userErrors: [{ field: ['shippingAddress'], message: 'Province is invalid' }] } });
   await assert.rejects(() => fetchShippingRates({ lines: [{ variantId: V1, quantity: 1 }], address: { city: 'X', province: 'Y', zip: '12345', country: 'ID' } }, { graphql: refused }), /Province is invalid/);
+});
+
+// --- retries must not become a second invoice --------------------------------------------------
+
+const newKey = () => `chat-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+const created = (xendit) => xendit.calls.filter((c) => c.method === 'POST').length;
+
+test('the same idempotency_key and order gives the same link back, never a second invoice', async () => {
+  const xendit = fakeXendit();
+  const deps = { variants, shipping, fetchImpl: xendit.fetchImpl };
+  const key = newKey();
+  const first = await call(paymentLink, { headers: KEY, body: order({ idempotency_key: key }) }, deps);
+  assert.equal(first.status, 201);
+  const again = await call(paymentLink, { headers: KEY, body: order({ idempotency_key: key }) }, deps);
+  assert.equal(again.status, 200);
+  assert.equal(again.json.replayed, true);
+  assert.equal(again.json.ref, first.json.ref);
+  assert.equal(again.json.payment_url, first.json.payment_url);
+  assert.equal(created(xendit), 1, 'Xendit was asked once');
+});
+
+test('the key may arrive as a header, for an action that cannot put it in the body', async () => {
+  const xendit = fakeXendit();
+  const deps = { variants, shipping, fetchImpl: xendit.fetchImpl };
+  const key = newKey();
+  const a = await call(paymentLink, { headers: { ...KEY, 'idempotency-key': key }, body: order() }, deps);
+  const b = await call(paymentLink, { headers: { ...KEY, 'idempotency-key': key }, body: order() }, deps);
+  assert.equal(b.json.ref, a.json.ref);
+  assert.equal(created(xendit), 1);
+});
+
+test('the same key for a different order is refused, and without a key every call is its own order', async () => {
+  const xendit = fakeXendit();
+  const deps = { variants, shipping, fetchImpl: xendit.fetchImpl };
+  const key = newKey();
+  await call(paymentLink, { headers: KEY, body: order({ idempotency_key: key }) }, deps);
+  const other = await call(paymentLink, { headers: KEY, body: order({ idempotency_key: key, items: [{ variant_id: V1, quantity: 1 }] }) }, deps);
+  refused(other, 'idempotency_conflict');
+  assert.equal(created(xendit), 1);
+  const plain1 = await call(paymentLink, { headers: KEY, body: order() }, deps);
+  const plain2 = await call(paymentLink, { headers: KEY, body: order() }, deps);
+  assert.notEqual(plain1.json.ref, plain2.json.ref);
+});
+
+test('a failed attempt frees the key, so the retry the bot makes goes through', async () => {
+  const key = newKey();
+  const down = async () => ({ ok: false, status: 503, json: async () => ({}) });
+  refused(await call(paymentLink, { headers: KEY, body: order({ idempotency_key: key }) }, { variants, shipping, fetchImpl: down }), 'upstream_unavailable');
+  const xendit = fakeXendit();
+  const retry = await call(paymentLink, { headers: KEY, body: order({ idempotency_key: key }) }, { variants, shipping, fetchImpl: xendit.fetchImpl });
+  assert.equal(retry.status, 201);
+  assert.equal(created(xendit), 1);
+});
+
+test('two calls with the same key at the same moment make one invoice, and the second is told to wait', async () => {
+  const xendit = fakeXendit();
+  let release;
+  const slow = (...args) => new Promise((resolve) => { release = () => resolve(xendit.fetchImpl(...args)); });
+  const key = newKey();
+  const first = call(paymentLink, { headers: KEY, body: order({ idempotency_key: key }) }, { variants, shipping, fetchImpl: slow });
+  await new Promise((r) => setTimeout(r, 50));
+  const second = await call(paymentLink, { headers: KEY, body: order({ idempotency_key: key }) }, { variants, shipping, fetchImpl: xendit.fetchImpl });
+  refused(second, 'in_progress');
+  assert.equal(second.json.retryable, true);
+  release();
+  assert.equal((await first).status, 201);
+  assert.equal(created(xendit), 1);
+});
+
+test('a malformed key is refused by name', async () => {
+  const r = await call(paymentLink, { headers: KEY, body: order({ idempotency_key: 'x y' }) }, { variants, shipping, fetchImpl: fakeXendit().fetchImpl });
+  refused(r, 'bad_request');
+  assert.match(r.json.error, /idempotency_key/);
+});
+
+test('the status check finds the ref wherever the action managed to send it', async () => {
+  const xendit = fakeXendit();
+  const made = await call(paymentLink, { headers: KEY, body: order() }, { variants, shipping, fetchImpl: xendit.fetchImpl });
+  const viaQuery = await call(paymentLink, { method: 'GET', url: `/api/payment-link?ref=${made.json.ref}`, headers: KEY }, {});
+  assert.equal(viaQuery.json.ref, made.json.ref);
+  for (const field of ['ref', 'payment_ref', 'reference']) {
+    const viaBody = await call(paymentLink, { method: 'GET', url: '/api/payment-link', headers: KEY, body: { [field]: made.json.ref } }, {});
+    assert.equal(viaBody.json.ref, made.json.ref, field);
+  }
+});
+
+test('the same basket to the same place is quoted by Shopify once, not on every change of mind', async () => {
+  const { fetchShippingRates } = await import('../src/payments/shipping.js');
+  let asked = 0;
+  const graphql = async () => { asked += 1; return { draftOrderCalculate: { calculatedDraftOrder: { availableShippingRates: [{ handle: 'h', title: 'Reguler', price: { amount: '15000.0' } }] }, userErrors: [] } }; };
+  const lines = [{ variantId: V1, quantity: 1 }];
+  const here = { city: `Kota-${Math.random()}`, province: 'Bali', zip: '80111', name: 'Budi', phone: '6281' };
+  await fetchShippingRates({ lines, address: here }, { graphql, cache: true });
+  await fetchShippingRates({ lines, address: { ...here, name: 'Someone Else', address1: 'Another street' } }, { graphql, cache: true });
+  assert.equal(asked, 1, 'a different name or street is the same shipping question');
+  await fetchShippingRates({ lines, address: { ...here, zip: '80112' } }, { graphql, cache: true });
+  await fetchShippingRates({ lines: [{ variantId: V1, quantity: 2 }], address: here }, { graphql, cache: true });
+  assert.equal(asked, 3);
 });

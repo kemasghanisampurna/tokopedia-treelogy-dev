@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import { shopifyGraphql } from '../shopify/client.js';
+import { cached } from '../cache.js';
 
 /**
  * Shipping for a basket and an address, as Shopify itself would quote it at checkout.
@@ -32,7 +34,28 @@ export class ShippingError extends Error {
  * @param {{lines: {variantId: string, quantity: number}[], address: object}} input
  * @returns {Promise<{handle: string, title: string, amount: number}[]>} rupiah, as Shopify lists them
  */
-export async function fetchShippingRates({ lines, address }, { graphql = shopifyGraphql } = {}) {
+const RATES_TTL_MS = 5 * 60_000;
+const RATES_STALE_MS = 30 * 60_000;
+
+/**
+ * Shipping for a basket and a place, asked of Shopify at most once in five minutes: the same
+ * basket to the same city is the same answer, and the bot asks again whenever the buyer changes
+ * their mind. An answer a little old is still served if Shopify is slow, because a rate that was
+ * right five minutes ago beats a buyer being told to wait. Only used with the real Shopify; a
+ * caller that injects its own `graphql` (a test) is never cached.
+ */
+export function fetchShippingRates(input, options = {}) {
+  const useCache = options.cache ?? !options.graphql;
+  if (!useCache) return fetchShippingRatesUncached(input, options);
+  const { lines, address } = input;
+  const key = crypto.createHash('sha256').update(JSON.stringify([
+    [...lines].map((l) => `${l.variantId}x${l.quantity}`).sort(),
+    [address.city, address.province, address.zip, address.country || 'ID'].map((v) => String(v ?? '').trim().toLowerCase()),
+  ])).digest('hex').slice(0, 32);
+  return cached(`shipping:${key}`, RATES_TTL_MS, () => fetchShippingRatesUncached(input, options), { staleMs: RATES_STALE_MS });
+}
+
+export async function fetchShippingRatesUncached({ lines, address }, { graphql = shopifyGraphql } = {}) {
   const [firstName, ...rest] = String(address.name ?? '').split(' ').filter(Boolean);
   const shippingAddress = {
     address1: address.address1 || undefined,

@@ -464,6 +464,51 @@ const FLOW_RULES = [
   'Do not call the action twice for the same order in one conversation; the answer does not change within minutes and every fresh courier check is paid.',
 ];
 
+const FAIL_RULES = [
+  'Every action answers in the same shape, success or not. A failure is <code>ok: false</code> with <code>error_code</code>, <code>retryable</code>, <code>next_step</code> and <code>customer_message</code>, plus a <code>request_id</code>. It is a 200, so Qontak never reads it as a broken tool.',
+  '<code>customer_message</code> is written to be said as it is. Never say error, technical problem, disruption or system to the buyer, whatever happened.',
+  '<code>retryable: true</code>: call the action once more, quietly. For <code>create_payment_link</code> send the same <code>idempotency_key</code> (chat id + hash of the basket), so a retry returns the same link instead of making a second invoice.',
+  'Still failing, or <code>retryable: false</code> and <code>next_step</code> says so: say <code>customer_message</code> and call <code>human_handover</code> in the same reply. Do not write &ldquo;passed to the team&rdquo; without calling it.',
+  'Put <code>ref</code> in the URL (<code>/api/payment-link?ref={{ref}}</code>); a query field is not always delivered.',
+  'Quote the <code>request_id</code> to the team when reporting a case: <code>journalctl -u treelogy | grep rq_xxxxxxxx</code> finds the one call.',
+];
+
+const FAIL_CODES = [
+  ['bad_request', 'what was sent is incomplete or wrong (see <code>error</code>)'],
+  ['address_rejected', 'Shopify cannot ship to that city / province / postcode'],
+  ['out_of_stock · product_unavailable', 'the basket cannot be sold as asked'],
+  ['not_found', 'no payment with that ref'],
+  ['payment_rejected', 'Xendit refused the invoice; hand over'],
+  ['upstream_unavailable · timeout · internal_error', 'Shopify, Xendit or Klik Resi did not answer in 8 s; retry once'],
+  ['in_progress · idempotency_conflict', 'the same key is still working / was used for a different order'],
+];
+
+function failurePanel() {
+  return `<section class="panel ag-flow" aria-labelledby="ag-h-fail">
+    <header class="ag-keys__head">
+      <div><h3 id="ag-h-fail">${ico('link')}When an action fails</h3>
+        <p>The same rules for every action. The buyer never sees a failure; the team can always trace one.</p></div>
+    </header>
+    <details class="ag-json" open><summary><span>Rules for the bot</span></summary>
+      <ul class="ag-flow__rules">${FAIL_RULES.map((r) => `<li>${r}</li>`).join('')}</ul></details>
+    <details class="ag-json"><summary><span>Error codes</span></summary>
+      <table class="ag-flow__t"><thead><tr><th>error_code</th><th>Means</th></tr></thead><tbody>${FAIL_CODES.map(([c, m]) => `<tr><td><code>${c}</code></td><td>${m}</td></tr>`).join('')}</tbody></table></details>
+    <details class="ag-json"><summary><span>Test a failure on purpose</span></summary>
+      <div class="ag-json__box"><button class="ag-copy" type="button" data-copy="#ag-fail-test" aria-label="Copy test command">${ico('copy')}<span>Copy</span></button><pre id="ag-fail-test" class="mono" tabindex="0">${escape(FAIL_TEST)}</pre></div></details>
+  </section>`;
+}
+
+const FAIL_TEST = `# Add this header to any action in Qontak (or curl) to force that failure.
+# It works only with a valid x-api-key and changes nothing.
+x-agent-test-fail: upstream_unavailable
+
+# values: upstream_unavailable  timeout  internal_error  bad_request
+#         address_rejected  out_of_stock  product_unavailable  not_found
+#         payment_rejected  in_progress  idempotency_conflict
+#         slow   (hangs past the 8 s budget: answers timeout)
+#         crash  (an unexpected error: answers internal_error)
+# Remove the header after testing.`;
+
 function orderFlowPanel({ klikresi }) {
   const steps = [
     ['Buyer asks', 'where an order or parcel is. The bot asks for the order number (or name + date) and calls <code>get_order_status</code>.'],
@@ -610,7 +655,7 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikres
       ${kindSection({ kind: 'promos', items: config.promos, today, csrf, editable })}
       ${discountSection({ discounts, picks, shopAdminUrl, csrf, editable })}
     </div>
-    <aside class="ag__side">${previewPanel({ catalog, warnings: catalog.warnings ?? [], endpoint, keyed, today, gifts: config.gifts, editable })}${keysPanel({ keys, canReveal: can(user, 'users'), endpoint, csrf })}${orderFlowPanel({ klikresi })}</aside>
+    <aside class="ag__side">${previewPanel({ catalog, warnings: catalog.warnings ?? [], endpoint, keyed, today, gifts: config.gifts, editable })}${keysPanel({ keys, canReveal: can(user, 'users'), endpoint, csrf })}${orderFlowPanel({ klikresi })}${failurePanel()}</aside>
   </div>
   ${editable ? editorDialog(csrf) : ''}
   <script type="application/json" id="ag-icons">${JSON.stringify({ promos: ico('promos'), vouchers: ico('vouchers'), gifts: ico('gifts') }).replace(/</g, '\\u003c')}</script>`;
