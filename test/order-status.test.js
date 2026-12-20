@@ -435,3 +435,13 @@ test('the courier\'s hub codes are readable in the journey', async () => {
   const out = await lookupOrders(cleanLookup({ order_id: '#17253' }), deps);
   assert.equal(out.orders[0].shipping.tracker.history[0].message, 'Paket akan dikirimkan ke hub Jakarta.');
 });
+
+test('when the courier says delivered, the order says delivered - not "in transit" beside "received"', async () => {
+  const { deps } = world([order()], { tracker: { status: 'Delivered', deliveredAt: '2026-12-20T06:02:00.000Z', histories: [{ status: 'Delivered', message: 'Paketmu telah diterima', date: '2026-12-20T06:02:00.000Z' }] } });
+  const out = await lookupOrders(cleanLookup({ order_id: '#17253' }), deps);
+  const o = out.orders[0];
+  assert.equal(o.status.stage, 'delivered');
+  assert.equal(o.status.text, statusText('delivered'));
+  assert.ok(!/dalam pengiriman/i.test(out.summary), out.summary);
+  assert.match(out.next_step, /diterima/);
+});

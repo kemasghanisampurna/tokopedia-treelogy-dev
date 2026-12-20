@@ -292,6 +292,9 @@ const candidate = (o) => ({
 async function detail(o, deps) {
   const now = deps.now();
   const tracker = decorate(await trackerFor(o, deps), now);
+  // The courier is the better witness: Shopify can read "Tracking added" for days after the
+  // parcel was handed over (#17104), and one answer must not say both "in transit" and "received".
+  const stage = o.stage === 'shipping' && tracker?.status === 'Delivered' ? 'delivered' : o.stage;
   return {
     order_id: String(o.id),
     channel: o.channel,
@@ -300,7 +303,7 @@ async function detail(o, deps) {
     ordered_at_text: when(o.createdAt),
     ordered_ago: ago(Number(o.createdAt) * 1000, now),
     buyer: maskName(o.buyer),
-    status: { stage: o.stage, text: statusText(o.stage) },
+    status: { stage, text: statusText(stage) },
     total: Math.round(Number(o.total) || 0),
     // The catalog's name, variant included (src/agent/product-names.js); `key` when the SKU is one of ours.
     items: (o.lines ?? []).map((l) => {
