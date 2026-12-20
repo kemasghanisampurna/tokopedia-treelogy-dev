@@ -71,7 +71,13 @@ async function call(handler, { method = 'POST', url = '/api/payment-link', heade
 }
 
 const KEY = { 'x-api-key': process.env.PAYMENT_API_KEY, 'content-type': 'application/json' };
-const order = (extra = {}) => ({ items: [{ variant_id: V1, quantity: 2 }, { variant_id: V2, quantity: 1 }], customer: { name: 'Budi', email: 'budi@example.test' }, ...extra });
+/** What a checkout needs to become an order: who, where to, how it travels. */
+const CHECKOUT = {
+  customer: { name: 'Budi Santoso', phone: '0812-3456-7890', email: 'budi@example.test' },
+  shipping_address: { address1: 'Jl. Melati No. 5', address2: 'RT 02/RW 03', district: 'Coblong', city: 'Bandung', province: 'Jawa Barat', zip: '40132' },
+  shipping: { method: 'regular', courier: 'JNE', cost: 12000 },
+};
+const order = (extra = {}) => ({ items: [{ variant_id: V1, quantity: 2 }, { variant_id: V2, quantity: 1 }], ...CHECKOUT, ...extra });
 
 test('variants and quantities in, a Xendit payment link out - priced from Shopify, never from the caller', async () => {
   const xendit = fakeXendit();
@@ -81,16 +87,16 @@ test('variants and quantities in, a Xendit payment link out - priced from Shopif
   assert.equal(r.json.ok, true);
   assert.equal(r.json.status, 'PENDING');
   assert.equal(r.json.payment_url, 'https://checkout.xendit.co/web/inv-1');
-  assert.equal(r.json.total, 2 * 95000 + 45000);
+  assert.equal(r.json.total, 2 * 95000 + 45000 + 12000); // goods + shipping
   assert.match(r.json.ref, /^TLG-/);
 
   const sent = xendit.calls[0];
   assert.equal(sent.url, 'https://api.xendit.co/v2/invoices');
   assert.equal(sent.headers.Authorization, `Basic ${Buffer.from('xnd_development_rahasia_uji:').toString('base64')}`);
-  assert.equal(sent.body.amount, 235000);
+  assert.equal(sent.body.amount, 247000);
   assert.equal(sent.body.currency, 'IDR');
   assert.equal(sent.body.external_id, r.json.ref);
-  assert.deepEqual(sent.body.items.map((i) => [i.name, i.quantity, i.price]), [['Capsules Moringa - 100 gr', 2, 95000], ['Teh Moringa', 1, 45000]]);
+  assert.deepEqual(sent.body.items.map((i) => [i.name, i.quantity, i.price]), [['Capsules Moringa - 100 gr', 2, 95000], ['Teh Moringa', 1, 45000], ['Ongkir JNE', 1, 12000]]);
   assert.equal(sent.body.payer_email, 'budi@example.test');
 });
 
@@ -110,7 +116,7 @@ test('no key, a wrong key, or a server with no key set: nobody gets a link', asy
 test('a bad basket is refused by name before Xendit is bothered', async () => {
   const xendit = fakeXendit();
   const deps = { variants, fetchImpl: xendit.fetchImpl };
-  const bad = async (body) => call(paymentLink, { headers: KEY, body }, deps);
+  const bad = async (body) => call(paymentLink, { headers: KEY, body: { ...CHECKOUT, ...body } }, deps);
 
   assert.equal((await bad('{nope')).status, 400);
   assert.equal((await bad({ items: [] })).status, 400);
@@ -126,19 +132,19 @@ test('a bad basket is refused by name before Xendit is bothered', async () => {
 
 test('a bare numeric variant id and a repeated variant both work; repeats are added up', async () => {
   const xendit = fakeXendit();
-  const r = await call(paymentLink, { headers: KEY, body: { items: [{ variant_id: 111, quantity: 1 }, { variant_id: V1, quantity: 2 }] } }, { variants, fetchImpl: xendit.fetchImpl });
+  const r = await call(paymentLink, { headers: KEY, body: { items: [{ variant_id: 111, quantity: 1 }, { variant_id: V1, quantity: 2 }], ...CHECKOUT } }, { variants, fetchImpl: xendit.fetchImpl });
   assert.equal(r.status, 201);
-  assert.equal(r.json.total, 3 * 95000);
-  assert.deepEqual(xendit.calls[0].body.items.map((i) => i.quantity), [3]);
+  assert.equal(r.json.total, 3 * 95000 + 12000);
+  assert.deepEqual(xendit.calls[0].body.items.map((i) => i.quantity), [3, 1]); // 3 of the variant, then the shipping line
 });
 
 test('a variant that cannot be oversold is refused when the stock is short; one that can, is not', async () => {
   const xendit = fakeXendit();
   const stocked = async (ids) => ids.map((id) => ({ ...CATALOG[id], inventoryPolicy: id === V1 ? 'DENY' : 'CONTINUE', inventoryQuantity: 1 }));
-  const short = await call(paymentLink, { headers: KEY, body: { items: [{ variant_id: V1, quantity: 2 }] } }, { variants: stocked, fetchImpl: xendit.fetchImpl });
+  const short = await call(paymentLink, { headers: KEY, body: { items: [{ variant_id: V1, quantity: 2 }], ...CHECKOUT } }, { variants: stocked, fetchImpl: xendit.fetchImpl });
   assert.equal(short.status, 422);
   assert.match(short.json.error, /stok.*tinggal 1/);
-  const open = await call(paymentLink, { headers: KEY, body: { items: [{ variant_id: V2, quantity: 5 }] } }, { variants: stocked, fetchImpl: xendit.fetchImpl });
+  const open = await call(paymentLink, { headers: KEY, body: { items: [{ variant_id: V2, quantity: 5 }], ...CHECKOUT } }, { variants: stocked, fetchImpl: xendit.fetchImpl });
   assert.equal(open.status, 201);
 });
 
@@ -189,7 +195,7 @@ test('webhook: PAID flips the payment to paid, and the status endpoint says so',
   assert.equal(s.status, 'PAID');
   assert.equal(s.paid, true);
   assert.equal(s.paid_at, '2026-12-19T10:00:00.000Z');
-  assert.equal(s.total, 235000);
+  assert.equal(s.total, 247000);
 });
 
 test('webhook: a forged "PAID" is not believed - Xendit is asked, and still says pending', async () => {
@@ -234,13 +240,61 @@ test('the AI agent can name a product by its catalog key instead of a Shopify id
   const oil30 = 'gid://shopify/ProductVariant/44527091318972';
   const seen = [];
   const lookup = async (ids) => { seen.push(...ids); return ids.map(() => ({ id: oil30, title: '30 ml', price: '189000.00', product: { title: 'Moringa Oil', status: 'ACTIVE' } })); };
-  const ok = await call(paymentLink, { headers: KEY, body: { items: [{ key: 'oil_30', quantity: 2 }] } }, { variants: lookup, fetchImpl: xendit.fetchImpl });
+  const ok = await call(paymentLink, { headers: KEY, body: { items: [{ key: 'oil_30', quantity: 2 }], ...CHECKOUT } }, { variants: lookup, fetchImpl: xendit.fetchImpl });
   assert.equal(ok.status, 201);
   assert.deepEqual(seen, [oil30]);
-  assert.equal(ok.json.total, 378000);
+  assert.equal(ok.json.total, 390000);
 
-  const bad = await call(paymentLink, { headers: KEY, body: { items: [{ key: 'tidak_ada', quantity: 1 }] } }, { variants: lookup, fetchImpl: xendit.fetchImpl });
+  const bad = await call(paymentLink, { headers: KEY, body: { items: [{ key: 'tidak_ada', quantity: 1 }], ...CHECKOUT } }, { variants: lookup, fetchImpl: xendit.fetchImpl });
   assert.equal(bad.status, 400);
   assert.match(bad.json.error, /tidak_ada/);
   assert.equal(xendit.calls.length, 1, 'only the good basket reached Xendit');
+});
+
+
+test('the order data a checkout needs is required, cleaned, and kept with the payment', async () => {
+  const xendit = fakeXendit();
+  const deps = { variants, fetchImpl: xendit.fetchImpl };
+  const ok = await call(paymentLink, { headers: KEY, body: order({ voucher_code: 'hemat10', discount: 5000, note: 'kirim pagi' }) }, deps);
+  assert.equal(ok.status, 201);
+  // 2 x 95000 + 45000 + shipping 12000 - discount 5000
+  assert.equal(ok.json.total, 242000);
+  assert.equal(xendit.calls[0].body.amount, 242000);
+  const stored = (await call(paymentLink, { method: 'GET', url: `/api/payment-link?ref=${ok.json.ref}`, headers: KEY })).json;
+  assert.equal(stored.customer.phone, '6281234567890'); // 08.. and punctuation become 62...
+  assert.equal(stored.shipping_address.city, 'Bandung');
+  assert.equal(stored.shipping_address.country, 'ID');
+  assert.deepEqual(stored.shipping, { method: 'regular', courier: 'JNE', cost: 12000 });
+  assert.equal(stored.voucher_code, 'HEMAT10');
+  assert.equal(stored.discount, 5000);
+  assert.equal(stored.note, 'kirim pagi');
+});
+
+test('a checkout missing what an order needs is refused with the field named', async () => {
+  const xendit = fakeXendit();
+  const deps = { variants, fetchImpl: xendit.fetchImpl };
+  const without = (path, value) => {
+    const body = structuredClone(order());
+    const [a, b] = path.split('.');
+    if (b) { if (value === undefined) delete body[a][b]; else body[a][b] = value; } else if (value === undefined) delete body[a]; else body[a] = value;
+    return body;
+  };
+  for (const [path, value] of [
+    ['customer.name'], ['customer.phone'], ['customer.phone', '123'], ['shipping_address'], ['shipping_address.address1'],
+    ['shipping_address.city'], ['shipping_address.province'], ['shipping_address.zip'], ['shipping_address.zip', '12'],
+    ['shipping'], ['shipping.cost'], ['shipping.cost', -1], ['shipping.cost', 1.5], ['shipping.method', 'teleport'],
+    ['discount', 99999999], ['discount', -5],
+  ]) {
+    const r = await call(paymentLink, { headers: KEY, body: without(path, value) }, deps);
+    assert.equal(r.status, 400, `${path}=${value} should be 400, got ${r.status}`);
+    assert.match(r.json.error, new RegExp(path.split('.').pop()), path);
+  }
+  assert.equal(xendit.calls.length, 0, 'nothing reaches Xendit when the checkout is incomplete');
+});
+
+test('free shipping is a shipping cost of 0, and instant/same_day are accepted methods', async () => {
+  const xendit = fakeXendit();
+  const r = await call(paymentLink, { headers: KEY, body: order({ shipping: { method: 'same_day', courier: 'GoSend', cost: 0 } }) }, { variants, fetchImpl: xendit.fetchImpl });
+  assert.equal(r.status, 201);
+  assert.equal(r.json.total, 235000);
 });

@@ -23,9 +23,28 @@ x-api-key: <PAYMENT_API_KEY>
 
 { "items": [ { "variant_id": "gid://shopify/ProductVariant/123", "quantity": 2 },
              { "variant_id": 456, "quantity": 1 } ],
-  "customer": { "name": "Budi", "email": "budi@example.com", "phone": "0812..." },
-  "note": "optional" }
+  "customer": { "name": "Budi Santoso", "phone": "08123456789", "email": "opsional@contoh.com" },
+  "shipping_address": { "address1": "Jl. Melati No. 5", "address2": "RT 02/RW 03", "district": "Coblong",
+                        "city": "Bandung", "province": "Jawa Barat", "zip": "40132" },
+  "shipping": { "method": "regular", "courier": "JNE", "cost": 12000 },
+  "voucher_code": "HEMAT10",
+  "discount": 5000,
+  "note": "opsional" }
 ```
+
+
+Field checkout (yang dibutuhkan untuk membuat order):
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `customer.name`, `customer.phone` | ya | Nomor HP 9-15 digit; `08...` dan `+62...` dinormalkan jadi `62...` |
+| `customer.email` | tidak | |
+| `shipping_address.address1`, `city`, `province`, `zip` | ya | `zip` 5 digit. `address2`, `district`, `name`, `phone`, `country` opsional (`country` default `ID`; `name`/`phone` default dari customer) |
+| `shipping.method`, `shipping.cost` | ya | `method`: `regular`, `instant`, `same_day`. `cost` rupiah bulat >= 0 (gratis ongkir = `0`). `courier` opsional |
+| `voucher_code`, `discount` | tidak | `discount` rupiah bulat, tidak boleh melebihi harga barang. Dihitung agent dari voucher di `get_catalog` |
+| `note` | tidak | Maks 300 karakter |
+
+`total` = harga barang (dari Shopify) + `shipping.cost` - `discount`. Kekurangan field dijawab `400` dengan nama field-nya.
 
 `201 { ok, ref, status: "PENDING", total, payment_url, expires_at }`. Each item is `variant_id` (a Shopify gid or the bare number) or `key` (a catalog key such as
 `kapsul_90`, used by the AI agent: see `docs/ai-agent-payment.md`); the same variant listed twice is added up; quantity is a whole number 1-9999, at most 50 lines.
@@ -36,7 +55,8 @@ overselling), 502 Xendit refused or unreachable, 503 server not configured. The 
 
 ```
 GET /api/payment-link?ref=TLG-XXXX      (same x-api-key)
--> { ok, ref, status: "PENDING" | "PAID" | "EXPIRED", paid, paid_at, total, payment_url, expires_at }
+-> { ok, ref, status: "PENDING" | "PAID" | "EXPIRED", paid, paid_at, total, payment_url, expires_at,
+     subtotal, items, customer, shipping_address, shipping, voucher_code, discount, note }
 ```
 
 ## Webhook

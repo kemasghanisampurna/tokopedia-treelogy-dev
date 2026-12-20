@@ -104,16 +104,33 @@ Request:
     { "key": "kapsul_90", "quantity": 2 },
     { "variant_id": "gid://shopify/ProductVariant/44527091318972", "quantity": 1 }
   ],
-  "customer": { "name": "Budi", "phone": "628123456789", "email": "opsional@contoh.com" },
+  "customer": { "name": "Budi Santoso", "phone": "08123456789", "email": "opsional@contoh.com" },
+  "shipping_address": { "address1": "Jl. Melati No. 5", "address2": "RT 02/RW 03", "district": "Coblong",
+                        "city": "Bandung", "province": "Jawa Barat", "zip": "40132" },
+  "shipping": { "method": "regular", "courier": "JNE", "cost": 12000 },
+  "voucher_code": "HEMAT10",
+  "discount": 5000,
   "note": "opsional"
 }
 ```
 - Tiap item memakai `key` (key katalog) **atau** `variant_id` (gid Shopify atau angka saja). Harga tidak pernah dikirim.
+Field checkout (yang dibutuhkan untuk membuat order):
+
+| Field | Wajib | Aturan |
+|---|---|---|
+| `customer.name`, `customer.phone` | ya | Nomor HP 9-15 digit; `08...` dan `+62...` dinormalkan jadi `62...` |
+| `customer.email` | tidak | |
+| `shipping_address.address1`, `city`, `province`, `zip` | ya | `zip` 5 digit. `address2`, `district`, `name`, `phone`, `country` opsional (`country` default `ID`; `name`/`phone` default dari customer) |
+| `shipping.method`, `shipping.cost` | ya | `method`: `regular`, `instant`, `same_day`. `cost` rupiah bulat >= 0 (gratis ongkir = `0`). `courier` opsional |
+| `voucher_code`, `discount` | tidak | `discount` rupiah bulat, tidak boleh melebihi harga barang. Dihitung agent dari voucher di `get_catalog` |
+| `note` | tidak | Maks 300 karakter |
+
+`total` = harga barang (dari Shopify) + `shipping.cost` - `discount`. Kekurangan field dijawab `400` dengan nama field-nya.
 - Varian yang sama disebut dua kali dijumlahkan. Maksimal 50 baris, `quantity` bilangan bulat 1-9999, body maksimal 64 KB.
 
 Respons `201`:
 ```json
-{ "ok": true, "ref": "TLG-MJ3K9X2-A1B2C3", "status": "PENDING", "total": 235000,
+{ "ok": true, "ref": "TLG-MJ3K9X2-A1B2C3", "status": "PENDING", "total": 247000,
   "payment_url": "https://checkout.xendit.co/web/...", "expires_at": "2026-12-20T10:00:00.000Z" }
 ```
 
@@ -133,7 +150,7 @@ Catatan stok: pemeriksaan stok hanya berlaku untuk varian yang tidak boleh overs
 Respons `200`:
 ```json
 { "ok": true, "ref": "TLG-...", "status": "PAID", "paid": true,
-  "paid_at": "2026-12-19T10:00:00.000Z", "total": 235000,
+  "paid_at": "2026-12-19T10:00:00.000Z", "total": 247000,
   "payment_url": "https://checkout.xendit.co/web/...", "expires_at": "..." }
 ```
 `400` kalau `ref` kosong, `404` kalau tidak dikenal, `401` tanpa kunci. Respons ini membaca catatan di server;
@@ -173,7 +190,8 @@ Satu dokumen per pembayaran di store aplikasi, kunci `payments/<ref>`:
 | `ref` | `TLG-<waktu base36>-<6 hex>`, juga dipakai sebagai `external_id` di Xendit |
 | `status` | `PENDING`, `PAID`, `EXPIRED` |
 | `total`, `items` | Total (IDR) dan baris (nama, qty, harga, `variant_id`) saat link dibuat |
-| `customer` | `name`, `email`, `phone` |
+| `customer`, `shipping_address`, `shipping` | Data checkout yang sudah dibersihkan (lihat bagian kontrak API) |
+| `subtotal`, `voucher_code`, `discount` | Harga barang, kode voucher, potongan |
 | `note` | Catatan dari agent |
 | `xendit_id`, `payment_url`, `expires_at` | Data invoice Xendit |
 | `created_at`, `paid_at` | Waktu dibuat dan waktu lunas |

@@ -27,10 +27,28 @@ Pembeli: "mau kapsul 90 dua box + oil 30ml"
   ```json
   {
     "items": [ { "key": "kapsul_90", "quantity": 2 }, { "key": "oil_30", "quantity": 1 } ],
-    "customer": { "name": "Budi", "phone": "628123456789", "email": "opsional@contoh.com" },
+"customer": { "name": "Budi Santoso", "phone": "08123456789", "email": "opsional@contoh.com" },
+    "shipping_address": { "address1": "Jl. Melati No. 5", "address2": "RT 02/RW 03", "district": "Coblong",
+                          "city": "Bandung", "province": "Jawa Barat", "zip": "40132" },
+    "shipping": { "method": "regular", "courier": "JNE", "cost": 12000 },
+    "voucher_code": "HEMAT10",
+    "discount": 5000,
     "note": "opsional"
   }
   ```
+Field checkout (yang dibutuhkan untuk membuat order):
+  
+  | Field | Wajib | Aturan |
+  |---|---|---|
+  | `customer.name`, `customer.phone` | ya | Nomor HP 9-15 digit; `08...` dan `+62...` dinormalkan jadi `62...` |
+  | `customer.email` | tidak | |
+  | `shipping_address.address1`, `city`, `province`, `zip` | ya | `zip` 5 digit. `address2`, `district`, `name`, `phone`, `country` opsional (`country` default `ID`; `name`/`phone` default dari customer) |
+  | `shipping.method`, `shipping.cost` | ya | `method`: `regular`, `instant`, `same_day`. `cost` rupiah bulat >= 0 (gratis ongkir = `0`). `courier` opsional |
+  | `voucher_code`, `discount` | tidak | `discount` rupiah bulat, tidak boleh melebihi harga barang. Dihitung agent dari voucher di `get_catalog` |
+  | `note` | tidak | Maks 300 karakter |
+  
+  `total` = harga barang (dari Shopify) + `shipping.cost` - `discount`. Kekurangan field dijawab `400` dengan nama field-nya.
+
   `key` adalah field `key` dari `get_catalog` (17 produk). Harga TIDAK dikirim: server membacanya
   dari Shopify. Produk yang sama disebut dua kali dijumlahkan.
 - Sukses `201`: `{ ok, ref, status: "PENDING", total, payment_url, expires_at }`. Link berlaku 24 jam.

@@ -52,9 +52,77 @@ export function cleanBasket(items) {
   return [...merged].map(([variantId, quantity]) => ({ variantId, quantity }));
 }
 
+export const SHIPPING_METHODS = ['regular', 'instant', 'same_day'];
+const MAX_AMOUNT = 100_000_000;
+
+const clean = (v, max) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+const need = (obj, field, max, label = field) => {
+  const v = clean(obj?.[field], max);
+  if (!v) throw new BasketError(`${label} wajib diisi`);
+  return v;
+};
+const rupiah = (v, label, { required = false } = {}) => {
+  if (v === undefined || v === null || v === '') {
+    if (required) throw new BasketError(`${label} wajib diisi (rupiah, bilangan bulat)`);
+    return 0;
+  }
+  if (!Number.isInteger(v) || v < 0 || v > MAX_AMOUNT) throw new BasketError(`${label} harus bilangan bulat rupiah 0-${MAX_AMOUNT}`);
+  return v;
+};
+
+/** 0812-345..., +62 812..., 62812... all become 62812...; anything that is not a phone number is refused. */
+export function cleanPhone(raw) {
+  const digits = String(raw ?? '').replace(/[^\d+]/g, '').replace(/^\+/, '');
+  const intl = digits.startsWith('0') ? `62${digits.slice(1)}` : digits;
+  if (!/^\d{9,15}$/.test(intl)) throw new BasketError('phone wajib diisi dengan nomor HP yang valid (mis. 08123456789)');
+  return intl;
+}
+
+/**
+ * What a checkout needs besides the basket to become an order: who, where to, how it travels,
+ * and the voucher/discount the buyer was promised. The shipping cost and discount come from the
+ * caller (the agent has quoted them to the buyer); they are whole rupiah and the discount can
+ * never exceed the goods.
+ */
+export function cleanCheckout(body) {
+  const customer = {
+    name: need(body?.customer, 'name', 120),
+    phone: cleanPhone(body?.customer?.phone),
+    email: clean(body?.customer?.email, 200),
+  };
+  const a = body?.shipping_address;
+  if (!a || typeof a !== 'object') throw new BasketError('shipping_address wajib diisi (address1, city, province, zip)');
+  const zip = clean(a.zip, 10);
+  if (!/^\d{5}$/.test(zip)) throw new BasketError('zip wajib 5 digit kode pos');
+  const shipping_address = {
+    name: clean(a.name, 120) || customer.name,
+    phone: a.phone ? cleanPhone(a.phone) : customer.phone,
+    address1: need(a, 'address1', 200),
+    address2: clean(a.address2, 200),
+    district: clean(a.district, 100),
+    city: need(a, 'city', 100),
+    province: need(a, 'province', 100),
+    zip,
+    country: clean(a.country, 2).toUpperCase() || 'ID',
+  };
+  const s = body?.shipping;
+  if (!s || typeof s !== 'object') throw new BasketError('shipping wajib diisi (method, cost)');
+  const method = clean(s.method, 20);
+  if (!SHIPPING_METHODS.includes(method)) throw new BasketError(`shipping.method harus salah satu: ${SHIPPING_METHODS.join(', ')}`);
+  const shipping = { method, courier: clean(s.courier, 60), cost: rupiah(s.cost, 'shipping.cost', { required: true }) };
+  return {
+    customer,
+    shipping_address,
+    shipping,
+    voucher_code: clean(body?.voucher_code, 40).toUpperCase(),
+    discount: rupiah(body?.discount, 'discount'),
+    note: clean(body?.note, 300),
+  };
+}
+
 const newRef = () => `TLG-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-export async function createPaymentLink({ lines, customer = {}, note = '' }, { variants = fetchVariants, fetchImpl, now = () => new Date() } = {}) {
+export async function createPaymentLink({ lines, checkout }, { variants = fetchVariants, fetchImpl, now = () => new Date() } = {}) {
   const found = await variants(lines.map((l) => l.variantId));
   const items = lines.map((line, i) => {
     const v = found[i];
@@ -68,7 +136,10 @@ export async function createPaymentLink({ lines, customer = {}, note = '' }, { v
     const title = v.title && v.title !== 'Default Title' ? `${v.product.title} - ${v.title}` : v.product.title;
     return { name: title, quantity: line.quantity, price: Math.round(Number(v.price)), variant_id: line.variantId };
   });
-  const total = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const { customer, shipping_address, shipping, voucher_code, discount, note } = checkout;
+  const subtotal = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  if (discount > subtotal) throw new BasketError(`discount (${discount}) melebihi total barang (${subtotal})`);
+  const total = subtotal + shipping.cost - discount;
   const ref = newRef();
 
   const invoice = await createInvoice({
@@ -78,7 +149,8 @@ export async function createPaymentLink({ lines, customer = {}, note = '' }, { v
     description: `Pesanan Treelogy ${ref}`,
     invoice_duration: INVOICE_SECONDS,
     ...(customer.email ? { payer_email: customer.email } : {}),
-    items: items.map(({ name, quantity, price }) => ({ name, quantity, price })),
+    // Xendit lists lines for the buyer; with a discount the lines would not add up to the amount, so omit them then.
+    ...(discount ? {} : { items: [...items.map(({ name, quantity, price }) => ({ name, quantity, price })), ...(shipping.cost ? [{ name: `Ongkir ${shipping.courier || shipping.method}`.trim(), quantity: 1, price: shipping.cost }] : [])] }),
     success_redirect_url: 'https://treelogy.com',
   }, { secretKey: xenditConfig().secretKey, fetchImpl });
 
@@ -86,8 +158,13 @@ export async function createPaymentLink({ lines, customer = {}, note = '' }, { v
     ref,
     status: invoice.status,
     total,
+    subtotal,
     items,
-    customer: { name: customer.name ?? '', email: customer.email ?? '', phone: customer.phone ?? '' },
+    customer,
+    shipping_address,
+    shipping,
+    voucher_code,
+    discount,
     note,
     xendit_id: invoice.id,
     payment_url: invoice.invoice_url,
