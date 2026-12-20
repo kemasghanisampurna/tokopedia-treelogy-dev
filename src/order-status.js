@@ -1,6 +1,8 @@
 import { fold, phoneDigits, searchOrders } from './fuzzy.js';
 import { maskName } from './mcp/format.js';
 import { courierFor } from './shipments/couriers.js';
+import { displayName, tidyText } from './agent/product-names.js';
+import { AGENT_ZONE } from './agent/catalog.js';
 import { trackWaybill, isKlikResiConfigured, KlikResiError } from './shipments/klikresi.js';
 
 /**
@@ -30,7 +32,10 @@ export class LookupError extends Error {
   constructor(message) { super(message); this.name = 'LookupError'; }
 }
 
-const WIB = 'Asia/Jakarta';
+/** Every time the buyer reads is written in WITA, the shop's and the bot's own clock, and says so. */
+const ZONE = AGENT_ZONE;
+const ZONE_LABEL = 'WITA';
+const ZONE_HOURS = 8;
 const DAY_MS = 86_400_000;
 const TRACKER_CACHE_MS = 30 * 60_000;
 const STORED_FRESH_MS = 6 * 3_600_000;
@@ -94,20 +99,20 @@ function cleanChannel(value) {
   throw new LookupError(`channel "${value}" tidak dikenal; pakai shopify, shopee, tokopedia, tiktok, atau whatsapp (atau kosongkan)`);
 }
 
-const wibDate = (ms) => new Date(ms + 7 * 3_600_000).toISOString().slice(0, 10);
+const localDate = (ms) => new Date(ms + ZONE_HOURS * 3_600_000).toISOString().slice(0, 10);
 
 function cleanDate(value, now) {
   const text = String(value ?? '').trim().toLowerCase();
   if (!text) return '';
-  if (text === 'hari ini') return wibDate(now);
-  if (text === 'kemarin') return wibDate(now - DAY_MS);
+  if (text === 'hari ini') return localDate(now);
+  if (text === 'kemarin') return localDate(now - DAY_MS);
   let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(text);
   let y; let mo; let d;
   if (m) [, y, mo, d] = m;
   else if ((m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/.exec(text))) { [, d, mo, y] = m; if (y.length === 2) y = `20${y}`; }
   else throw new LookupError('tanggal tidak terbaca; pakai format 18/12/2026 atau 2026-12-18');
   const iso = `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-  if (Number.isNaN(Date.parse(`${iso}T00:00:00Z`)) || wibDate(Date.parse(`${iso}T00:00:00Z`)) !== iso) throw new LookupError('tanggal tidak terbaca; pakai format 18/12/2026 atau 2026-12-18');
+  if (Number.isNaN(Date.parse(`${iso}T00:00:00Z`)) || localDate(Date.parse(`${iso}T00:00:00Z`)) !== iso) throw new LookupError('tanggal tidak terbaca; pakai format 18/12/2026 atau 2026-12-18');
   return iso;
 }
 
@@ -140,13 +145,29 @@ export function resetTrackerState({ keepBudget = false } = {}) {
   if (!keepBudget) { track.spent = 0; track.day = ''; }
 }
 
+const HUBS = {
+  JKT: 'Jakarta', CGK: 'Jakarta', BKS: 'Bekasi', TNG: 'Tangerang', DPK: 'Depok', BDO: 'Bandung', SRG: 'Semarang', SUB: 'Surabaya',
+  JOG: 'Yogyakarta', SOC: 'Solo', MLG: 'Malang', DPS: 'Denpasar', LOP: 'Lombok', UPG: 'Makassar', BPN: 'Balikpapan',
+  MES: 'Medan', PLM: 'Palembang', PDG: 'Padang', PNK: 'Pontianak', BTJ: 'Banda Aceh', MDC: 'Manado', BJM: 'Banjarmasin',
+};
+
+/**
+ * The courier's own prose, made fit for a buyer: its internal hub codes ("JKT_GATEWAY") become
+ * "hub Jakarta" and a closing word for the vehicle ("Mobil.") is dropped.
+ */
+export function cleanTrackerMessage(text) {
+  return tidyText(text)
+    .replace(/\b([A-Z]{3})_(?:GATEWAY|HUB|DC|TRANSIT|WH)\b/g, (_, code) => `hub ${HUBS[code] ?? code}`)
+    .replace(/\.\s*(?:Mobil|Motor|Pesawat|Kereta|Kapal|Truk|Darat|Udara|Laut)\.?\s*$/i, '.');
+}
+
 const shapeJourney = (status, histories, deliveredAt) => ({
   source: 'klikresi',
   status,
   status_text: trackerText(status),
   last_update: histories[0]?.date ?? null,
   delivered_at: deliveredAt ?? null,
-  history: histories.slice(0, 5).map((h) => ({ at: h.date ?? null, status: h.status, message: h.message })),
+  history: histories.slice(0, 5).map((h) => ({ at: h.date ?? null, status: h.status, message: cleanTrackerMessage(h.message) })),
 });
 const withoutJourney = (status) => ({ source: 'klikresi', status, status_text: trackerText(status), last_update: null, delivered_at: null, history: [] });
 
@@ -168,7 +189,7 @@ async function trackerFor(order, deps) {
   if (hit && now - hit.at <= TRACKER_CACHE_MS) return hit.value;
 
   if (!deps.configured()) return withoutJourney('Unavailable');
-  const today = wibDate(now);
+  const today = localDate(now);
   if (track.day !== today) { track.day = today; track.spent = 0; }
   if (track.spent >= (deps.dailyLimit ?? DAILY_TRACK_LIMIT)) return withoutJourney('Unavailable');
 
@@ -193,15 +214,15 @@ async function trackerFor(order, deps) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
-/** "hari ini, 09:00 WIB" / "kemarin, 16:00 WIB" / "18 Des, 16:00 WIB" */
+/** "hari ini, 10:00 WITA" / "kemarin, 16:00 WIB" / "18 Des, 16:00 WIB" */
 export function humanWhen(ms, now) {
   if (!Number.isFinite(ms) || ms <= 0) return '';
-  const hm = new Date(ms + 7 * 3_600_000).toISOString().slice(11, 16);
-  const day = wibDate(ms);
-  if (day === wibDate(now)) return `hari ini, ${hm} WIB`;
-  if (day === wibDate(now - DAY_MS)) return `kemarin, ${hm} WIB`;
+  const hm = new Date(ms + ZONE_HOURS * 3_600_000).toISOString().slice(11, 16);
+  const day = localDate(ms);
+  if (day === localDate(now)) return `hari ini, ${hm} ${ZONE_LABEL}`;
+  if (day === localDate(now - DAY_MS)) return `kemarin, ${hm} ${ZONE_LABEL}`;
   const [, m, d] = day.split('-');
-  return `${Number(d)} ${MONTHS[Number(m) - 1]}, ${hm} WIB`;
+  return `${Number(d)} ${MONTHS[Number(m) - 1]}, ${hm} ${ZONE_LABEL}`;
 }
 
 /** "10 menit lalu" / "5 jam lalu" / "2 hari lalu" */
@@ -258,14 +279,14 @@ const CONFIRM_STEP = 'Jangan menyebut detail pesanan apa pun dulu. Minta nomor p
 // --- one order, as the buyer may see it -----------------------------------------------------
 
 const when = (epochSeconds) => (Number(epochSeconds) > 0
-  ? `${new Intl.DateTimeFormat('id-ID', { timeZone: WIB, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(epochSeconds * 1000)).replace(/\./g, ':').replace(' pukul ', ', ')} WIB`
+  ? `${new Intl.DateTimeFormat('id-ID', { timeZone: ZONE, day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(epochSeconds * 1000)).replace(/\./g, ':').replace(' pukul ', ', ')} ${ZONE_LABEL}`
   : '');
 const whenIso = (epochSeconds) => (Number(epochSeconds) > 0 ? new Date(epochSeconds * 1000).toISOString() : null);
 
 /** Who and when only - enough to tell candidates apart, nothing that opens the order. */
 const candidate = (o) => ({
   channel: o.channel, channel_label: CHANNEL_LABEL[o.channel] ?? o.channel, buyer: maskName(o.buyer),
-  ordered_at_text: when(o.createdAt).replace(/, \d{2}:\d{2} WIB$/, ''), items_count: (o.lines ?? []).reduce((n, l) => n + (Number(l?.qty) || 0), 0),
+  ordered_at_text: when(o.createdAt).replace(/, \d{2}:\d{2} WITA$/, ''), items_count: (o.lines ?? []).reduce((n, l) => n + (Number(l?.qty) || 0), 0),
 });
 
 async function detail(o, deps) {
@@ -281,7 +302,11 @@ async function detail(o, deps) {
     buyer: maskName(o.buyer),
     status: { stage: o.stage, text: statusText(o.stage) },
     total: Math.round(Number(o.total) || 0),
-    items: (o.lines ?? []).map((l) => ({ name: String(l?.name ?? l?.sku ?? ''), quantity: Number(l?.qty) || 0 })),
+    // The catalog's name, variant included (src/agent/product-names.js); `key` when the SKU is one of ours.
+    items: (o.lines ?? []).map((l) => {
+      const { key, name } = displayName({ sku: l?.sku, name: l?.name || l?.sku, variant: l?.variant });
+      return { ...(key ? { key } : {}), name, quantity: Number(l?.qty) || 0 };
+    }),
     shipping: { courier: o.carrier || '', tracking_number: o.tracking || '', tracker },
   };
 }
@@ -310,7 +335,7 @@ const defaults = () => ({
     const { loadOrders } = await import('./orders-source.js');
     const { resolveRange } = await import('./range.js');
     const now = Date.now();
-    const { orders } = await loadOrders({ range: resolveRange({ from: wibDate(now - (NAME_WINDOW_DAYS - 1) * DAY_MS), to: wibDate(now), now }) });
+    const { orders } = await loadOrders({ range: resolveRange({ from: localDate(now - (NAME_WINDOW_DAYS - 1) * DAY_MS), to: localDate(now), now }) });
     return orders ?? [];
   },
   stored: async (channel, id, awb) => (await import('./shipments/store.js')).readTrackingFor(channel, id, awb),
@@ -335,12 +360,14 @@ async function confirmed(list, deps, extra = {}) {
   return answer({ summary, next_step: `${lead}${nextStepFor(orders[0])}`, ...extra }, orders);
 }
 
-function needMore(list, { fuzzy }) {
+function needMore(list, { fuzzy, partial = false }) {
   const shown = list.sort(newestFirst).slice(0, MAX_DETAILED).map(candidate);
-  const message = fuzzy
+  const message = partial
+    ? 'Nama itu saja belum cukup untuk memastikan pesanan siapa. Minta nomor pesanan, atau 4 digit terakhir nomor HP yang dipakai memesan, sebelum menyebut detail pesanan.'
+    : fuzzy
     ? 'Ada nama yang mirip tapi belum pasti. Konfirmasi dulu ke pelanggan (nomor pesanan, atau 4 digit terakhir nomor HP) sebelum menyebut detail pesanan.'
     : 'Ada lebih dari satu pesanan yang cocok. Minta nomor pesanan, atau 4 digit terakhir nomor HP pelanggan, untuk memastikan yang mana.';
-  return answer({ is_ambiguous: !fuzzy, needs_confirmation: true, confidence: fuzzy ? 'probable' : 'exact', summary: message, next_step: CONFIRM_STEP }, shown, message);
+  return answer({ is_ambiguous: !fuzzy && !partial, needs_confirmation: true, confidence: partial ? 'partial' : fuzzy ? 'probable' : 'exact', summary: message, next_step: CONFIRM_STEP }, shown, message);
 }
 
 /**
@@ -373,7 +400,7 @@ export async function lookupOrders(q, injected = {}) {
   if (q.date) {
     const lo = Date.parse(`${q.date}T00:00:00Z`) - DAY_MS;
     const hi = Date.parse(`${q.date}T00:00:00Z`) + DAY_MS;
-    orders = orders.filter((o) => { const day = Date.parse(`${wibDate((Number(o.createdAt) || 0) * 1000)}T00:00:00Z`); return day >= lo && day <= hi; });
+    orders = orders.filter((o) => { const day = Date.parse(`${localDate((Number(o.createdAt) || 0) * 1000)}T00:00:00Z`); return day >= lo && day <= hi; });
   }
   const { orders: hits, fuzzy } = searchOrders(orders, q.name);
   let matched = hits;
@@ -382,6 +409,14 @@ export async function lookupOrders(q, injected = {}) {
     return answer({ summary: 'Pesanan atas nama itu tidak ditemukan.', next_step: NOT_FOUND_STEP }, [], 'Tidak ada pesanan yang cocok dengan nama itu.');
   }
   if (fuzzy) return needMore(matched, { fuzzy: true });
+  // A first name and a rough date open nobody's order. Without the phone's last digits, the
+  // name has to be the buyer's whole name - and two words at least - to be believed.
+  if (!q.phone) {
+    const asked = fold(q.name);
+    const whole = matched.filter((o) => asked.includes(' ') && fold(o.buyer) === asked);
+    if (!whole.length) return needMore(matched, { fuzzy: false, partial: true });
+    matched = whole;
+  }
   // The same name with another phone is another person.
   const buyers = new Set(matched.map((o) => `${fold(o.buyer)}|${phoneDigits(o.buyerPhone)}`));
   if (buyers.size > 1) return needMore(matched, { fuzzy: false });

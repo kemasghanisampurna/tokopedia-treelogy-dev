@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { createInvoice, getInvoice, xenditConfig } from './xendit.js';
 import { fetchVariants } from './variants.js';
+import { displayName } from '../agent/product-names.js';
 import { fetchShippingRates, ShippingError } from './shipping.js';
 import { readDoc, writeDoc, updateDoc } from '../store/index.js';
 import { publicBaseUrl } from '../config.js';
@@ -154,7 +155,9 @@ export async function priceBasket(lines, { variants = fetchVariants } = {}) {
       throw new BasketError(`stok variant ${number} (${v.product.title}) tinggal ${Math.max(0, v.inventoryQuantity)}, diminta ${line.quantity}`, 422);
     }
     if (!(Number(v.price) > 0)) throw new BasketError(`variant ${number} tidak punya harga`, 422);
-    const title = v.title && v.title !== 'Default Title' ? `${v.product.title} - ${v.title}` : v.product.title;
+    // The catalog's name for it (src/agent/product-names.js), so a quote, a payment link, the
+    // catalog and an order's status all say the same thing.
+    const { name: title } = displayName({ variantId: line.variantId, name: v.product.title, variant: v.title });
     return { name: title, quantity: line.quantity, price: Math.round(Number(v.price)), variant_id: line.variantId };
   });
   return { items, subtotal: items.reduce((sum, i) => sum + i.price * i.quantity, 0) };

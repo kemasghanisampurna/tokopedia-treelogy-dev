@@ -31,22 +31,22 @@ Respons 200:
   "is_ambiguous": false, "needs_confirmation": false, "confidence": "exact",
   "orders": [{
     "order_id": "#17253", "channel": "shopify", "channel_label": "Shopify",
-    "ordered_at": "2026-12-18T04:00:00.000Z", "ordered_at_text": "18 Desember 2026, 11:00 WIB", "ordered_ago": "2 hari lalu",
+    "ordered_at": "2026-12-18T04:00:00.000Z", "ordered_at_text": "18 Desember 2026, 12:00 WITA", "ordered_ago": "2 hari lalu",
     "buyer": "Dhini A.",
     "status": { "stage": "shipping", "text": "Dalam pengiriman" },
     "total": 411750,
-    "items": [{ "name": "Moringa Capsules 90 kapsul", "quantity": 1 }],
+    "items": [{ "key": "kapsul_90", "name": "Moringa Capsules 90 kapsul (1 bulan)", "quantity": 1 }],
     "shipping": {
       "courier": "Lion Parcel", "tracking_number": "11LP1794499838883",
       "tracker": { "source": "klikresi", "status": "InTransit", "status_text": "Paket dalam perjalanan",
-                   "last_update": "...", "last_update_text": "hari ini, 09:00 WIB", "delivered_at": null,
-                   "history": [{ "at": "...", "at_text": "hari ini, 09:00 WIB", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
+                   "last_update": "...", "last_update_text": "hari ini, 10:00 WITA", "delivered_at": null,
+                   "history": [{ "at": "...", "at_text": "hari ini, 10:00 WITA", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
     }
   }]
 }
 ```
 
-Dua field pertama sengaja di atas, karena model membaca dari atas: `summary` = apa yang benar, `next_step` = apa yang sebaiknya dilakukan bot (mis. minta konfirmasi, jangan janji tanggal tiba, oper ke tim CS bila paket gagal diantar). Waktu ditulis seperti orang bicara (`hari ini, 09:00 WIB`, `kemarin`, `2 hari lalu`). `tracker` hanya ada untuk pesanan yang sedang dikirim dan
+Dua field pertama sengaja di atas, karena model membaca dari atas: `summary` = apa yang benar, `next_step` = apa yang sebaiknya dilakukan bot (mis. minta konfirmasi, jangan janji tanggal tiba, oper ke tim CS bila paket gagal diantar). Semua waktu ditulis dalam WITA (zona toko dan bot), selalu dengan labelnya. Waktu ditulis seperti orang bicara (`hari ini, 10:00 WITA`, `kemarin`, `2 hari lalu`). `tracker` hanya ada untuk pesanan yang sedang dikirim dan
 punya resi dengan kurir yang dikenali; selain itu `null`.
 
 Error: `400` (pertanyaan kurang/salah, pesan menyebut field-nya), `401` (kunci), `405` (bukan POST),
@@ -57,7 +57,7 @@ Error: `400` (pertanyaan kurang/salah, pesan menyebut field-nya), `401` (kunci),
 Pembeli hanya nama depan + inisial (`Dhini A.`). Nomor HP, email, dan alamat tidak pernah ada di
 jawaban. Nama hanyalah cara mencari:
 
-- satu pembeli yang cocok persis: detail pesanannya (maks. 5 terbaru);
+- satu pembeli yang cocok persis, **dengan nama lengkap** (minimal dua kata, sama persis) atau dengan `phone`: detail pesanannya (maks. 5 terbaru). Nama depan saja tidak pernah cukup: hasilnya `needs_confirmation: true`, `confidence: "partial"`, hanya kandidat;
 - lebih dari satu pembeli (nama sama, nomor HP beda), atau hanya mirip ejaannya (typo, sinonim):
   daftar kandidat singkat (kanal, tanggal, jumlah barang) **tanpa** total/resi/detail, dengan
   `needs_confirmation: true`. Bot meminta nomor pesanan atau 4 digit terakhir HP lalu memanggil lagi.
@@ -86,3 +86,15 @@ header `x-api-key` (kunci dari kartu "API keys"), `Content-Type: application/jso
 `order_id` (string, opsional), `name`, `phone`, `date`, `channel` (string, opsional). Kirim
 parameter sebagai field datar, bukan objek bersarang.
 Kebijakan untuk bot ada di kartu panduan menu AI Agent.
+
+## Nama produk, stage Shopify, dan teks kurir
+
+- **Satu nama per produk.** `items[].name` di order-status, `/api/checkout-quote`, `/api/payment-link`
+  (juga invoice Xendit) memakai nama katalog ("Moringa Capsules 270 kapsul (3 bulan)"), dicari lewat
+  SKU (order) atau variant id (keranjang); `items[].key` terisi bila SKU-nya dikenali. Produk di luar
+  katalog tetap memakai namanya sendiri dengan varian digabung dan spasi ganda dirapikan. Fungsinya:
+  `src/agent/product-names.js`; SKU tiap varian dipatok di `VARIANT_MAP` (dibaca dari Shopify 20 Des 2026).
+- **Stage Shopify.** `FULFILLED` = barang keluar, bukan sampai: stage `shipping` sampai fulfillment-nya
+  `DELIVERED` (event kurir, atau yang ditulis sync Klik Resi), baru `delivered`. Pesanan yang dipecah
+  jadi beberapa paket `delivered` hanya bila semuanya. Sudah lewat 30 hari tanpa ditandai: `completed`.
+- **Teks kurir.** Kode internal ("JKT_GATEWAY") jadi "hub Jakarta"; kata kendaraan penutup ("Mobil.") dibuang.

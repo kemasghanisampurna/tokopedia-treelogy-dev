@@ -133,7 +133,7 @@ test('the response follows the brief: amounts as numbers and text, gift_active, 
   const { body } = buildCatalog({ storefrontProducts: storefront(), config, configSource: 'dashboard', now: NOV17 });
   assert.equal(body.ok, true);
   assert.equal(body.config_source, 'dashboard');
-  assert.deepEqual(body.free_shipping, { min_amount: 700000, min_amount_text: 'Rp 700.000', scope: 'Khusus pembelian di website treelogy.com, seluruh Indonesia' });
+  assert.deepEqual(body.free_shipping, { min_amount: 700000, min_amount_text: 'Rp 700.000', inclusive: true, rule_text: 'Gratis ongkir untuk belanja minimal Rp 700.000 (belanja tepat Rp 700.000 sudah gratis)', scope: 'Khusus pembelian di website treelogy.com, seluruh Indonesia' });
   assert.equal(body.gift_active, true);
   assert.deepEqual(Object.keys(body.promos[0]), ['id', 'name', 'detail', 'code', 'ends_at']);
   assert.ok(Buffer.byteLength(JSON.stringify(body)) < 8 * 1024, 'di bawah 8 KB');

@@ -24,7 +24,7 @@ Dokumen terkait: `docs/xendit-payment-link.md` (kontrak endpoint), `docs/ai-agen
 |---|---|
 | Buat link, cek status, webhook | Live. Tes otomatis lolos dengan Xendit dan Shopify di-fake |
 | Hitung ongkir dan total dari alamat (`/api/checkout-quote`) | Live (commit `10b48a5`). Diuji di production dengan Shopify sungguhan: Bandung Rp25.000, Denpasar Rp15.000, Jayapura Rp85.000, provinsi tidak dikenal 422 |
-| Gratis ongkir di atas Rp700.000 dan profil khusus produk | **Belum diuji** langsung (ditangani Shopify) |
+| Gratis ongkir minimal Rp700.000 (tepat Rp700.000 sudah gratis) dan profil khusus produk | **Belum diuji** langsung (ditangani Shopify) |
 | Link bayar dengan data checkout dan ongkir baru | Live, tapi **belum dicoba dengan invoice Xendit sungguhan** |
 | Credential di server (`/etc/treelogy/env`) | Terisi. Secret key dicek ke Xendit: HTTP 200 |
 | Webhook di dashboard Xendit | Terpasang (Payment Links → Invoices paid). Tes dashboard: 200 |

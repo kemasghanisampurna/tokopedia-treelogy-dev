@@ -23,24 +23,25 @@ export const STOREFRONT = 'https://treelogy.com';
  * title is the fallback for a variant re-created in Shopify, compared after collapsing
  * whitespace because Shopify keeps the double space in "Up to  30 servings".
  */
+/** `sku` is the SKU Shopify gives the variant (read 20 Dec 2026): how an order line, which carries no variant id, is recognised. */
 export const VARIANT_MAP = [
-  { key: 'kapsul_90', handle: 'organic-moringa-capsules', id: 44527085617340, title: '90 Moringa Capsules', name: 'Moringa Capsules 90 kapsul (1 bulan)' },
-  { key: 'kapsul_180', handle: 'organic-moringa-capsules', id: 44527085650108, title: '180 Moringa Capsules', name: 'Moringa Capsules 180 kapsul (2 bulan)' },
-  { key: 'kapsul_270', handle: 'organic-moringa-capsules', id: 47255408378044, title: '270 Moringa Capsules', name: 'Moringa Capsules 270 kapsul (3 bulan)' },
-  { key: 'powder_45', handle: 'organic-moringa-powder', id: 44527088435388, title: 'Up to  30 servings', name: 'Moringa Powder 45 gr (hingga 30 sajian)' },
-  { key: 'powder_90', handle: 'organic-moringa-powder', id: 44314284753084, title: 'Up to  60 servings', name: 'Moringa Powder 90 gr (hingga 60 sajian)' },
-  { key: 'powder_180', handle: 'organic-moringa-powder', id: 44314284785852, title: 'Up to  120 servings', name: 'Moringa Powder 180 gr (hingga 120 sajian)' },
-  { key: 'oil_30', handle: 'organic-moringa-oil', id: 44527091318972, title: '30 ml', name: 'Moringa Oil 30 ml' },
-  { key: 'oil_60', handle: 'organic-moringa-oil', id: 44527091351740, title: '60 ml', name: 'Moringa Oil 60 ml' },
-  { key: 'insideout_30', handle: 'moringa-inside-out-protocol', id: 46129731666108, title: '90 Moringa Capsules  + 30ml Moringa Oil', name: 'Inside Out Protocol 30 hari (90 kapsul + oil 30 ml)' },
-  { key: 'insideout_60', handle: 'moringa-inside-out-protocol', id: 46129728487612, title: '180 Moringa Capsules  + 30ml Moringa Oil', name: 'Inside Out Protocol 60 hari (180 kapsul + oil 30 ml)' },
-  { key: 'discovery', handle: 'the-discovery-pack', id: 45506369192124, title: 'The Discovery Pack', name: 'The Discovery Pack (kapsul, powder, oil)' },
-  { key: 'ritual_set', handle: 'moringa-ritual-set', id: 44561387880636, title: 'Moringa Ritual Set', name: 'Moringa Ritual Set' },
-  { key: 'ritual_starter', handle: 'moringa-ritual-set', id: 44562189451452, title: 'Ritual Starter Bundle', name: 'Ritual Starter Bundle' },
-  { key: 'ritual_daily', handle: 'moringa-ritual-set', id: 44562190926012, title: 'Daily Wellness Bundle', name: 'Daily Wellness Bundle' },
-  { key: 'ritual_complete', handle: 'moringa-ritual-set', id: 44562191548604, title: 'The Complete Ritual Bundle', name: 'The Complete Ritual Bundle' },
-  { key: 'whisk', handle: 'bamboo-whisk', id: 45377907818684, title: 'Bamboo Whisk', name: 'Bamboo Whisk (120 prongs)' },
-  { key: 'scoop', handle: 'bamboo-spoon', id: 47447701684412, title: 'Default Title', name: 'Bamboo Scoop' },
+  { key: 'kapsul_90', sku: 'OMC-90-001', handle: 'organic-moringa-capsules', id: 44527085617340, title: '90 Moringa Capsules', name: 'Moringa Capsules 90 kapsul (1 bulan)' },
+  { key: 'kapsul_180', sku: 'OMC-180-001', handle: 'organic-moringa-capsules', id: 44527085650108, title: '180 Moringa Capsules', name: 'Moringa Capsules 180 kapsul (2 bulan)' },
+  { key: 'kapsul_270', sku: 'OMC-270-001', handle: 'organic-moringa-capsules', id: 47255408378044, title: '270 Moringa Capsules', name: 'Moringa Capsules 270 kapsul (3 bulan)' },
+  { key: 'powder_45', sku: 'OMP-45-001', handle: 'organic-moringa-powder', id: 44527088435388, title: 'Up to  30 servings', name: 'Moringa Powder 45 gr (hingga 30 sajian)' },
+  { key: 'powder_90', sku: 'OMP-90-001', handle: 'organic-moringa-powder', id: 44314284753084, title: 'Up to  60 servings', name: 'Moringa Powder 90 gr (hingga 60 sajian)' },
+  { key: 'powder_180', sku: 'OMP-180-001', handle: 'organic-moringa-powder', id: 44314284785852, title: 'Up to  120 servings', name: 'Moringa Powder 180 gr (hingga 120 sajian)' },
+  { key: 'oil_30', sku: 'OMO-30-001', handle: 'organic-moringa-oil', id: 44527091318972, title: '30 ml', name: 'Moringa Oil 30 ml' },
+  { key: 'oil_60', sku: 'OMO-60-001', handle: 'organic-moringa-oil', id: 44527091351740, title: '60 ml', name: 'Moringa Oil 60 ml' },
+  { key: 'insideout_30', sku: 'Inside-Out-Protocol', handle: 'moringa-inside-out-protocol', id: 46129731666108, title: '90 Moringa Capsules  + 30ml Moringa Oil', name: 'Inside Out Protocol 30 hari (90 kapsul + oil 30 ml)' },
+  { key: 'insideout_60', sku: 'Inside-Out-60-Protocol180+30', handle: 'moringa-inside-out-protocol', id: 46129728487612, title: '180 Moringa Capsules  + 30ml Moringa Oil', name: 'Inside Out Protocol 60 hari (180 kapsul + oil 30 ml)' },
+  { key: 'discovery', sku: 'Discovery-Pack', handle: 'the-discovery-pack', id: 45506369192124, title: 'The Discovery Pack', name: 'The Discovery Pack (kapsul, powder, oil)' },
+  { key: 'ritual_set', sku: 'MRS-001', handle: 'moringa-ritual-set', id: 44561387880636, title: 'Moringa Ritual Set', name: 'Moringa Ritual Set' },
+  { key: 'ritual_starter', sku: 'MRS-002+45gr', handle: 'moringa-ritual-set', id: 44562189451452, title: 'Ritual Starter Bundle', name: 'Ritual Starter Bundle' },
+  { key: 'ritual_daily', sku: 'MRS-003+90gr', handle: 'moringa-ritual-set', id: 44562190926012, title: 'Daily Wellness Bundle', name: 'Daily Wellness Bundle' },
+  { key: 'ritual_complete', sku: 'MRS-004+180gr', handle: 'moringa-ritual-set', id: 44562191548604, title: 'The Complete Ritual Bundle', name: 'The Complete Ritual Bundle' },
+  { key: 'whisk', sku: 'Bamboo-Whisk', handle: 'bamboo-whisk', id: 45377907818684, title: 'Bamboo Whisk', name: 'Bamboo Whisk (120 prongs)' },
+  { key: 'scoop', sku: 'Bamboo-Scoop', handle: 'bamboo-spoon', id: 47447701684412, title: 'Default Title', name: 'Bamboo Scoop' },
 ];
 
 export const PRODUCT_KEYS = VARIANT_MAP.map((row) => row.key);
@@ -280,6 +281,10 @@ export function buildCatalog({ storefrontProducts, config, configSource, now = n
       free_shipping: {
         min_amount: config.free_shipping.min_amount,
         min_amount_text: rupiahText(config.free_shipping.min_amount),
+        // Shopify's rate reads "from Rp700,000": a basket of exactly that is free. Said once, here,
+        // so the bot never has to choose between "di atas" and "minimal".
+        inclusive: true,
+        rule_text: `Gratis ongkir untuk belanja minimal ${rupiahText(config.free_shipping.min_amount)} (belanja tepat ${rupiahText(config.free_shipping.min_amount)} sudah gratis)`,
         scope: config.free_shipping.scope,
       },
       products,

@@ -17,9 +17,42 @@ test('Shopify two-axis status collapses onto the shared lifecycle', () => {
   assert.equal(shopifyStage(order('PAID', 'UNFULFILLED')), 'to_ship');
   assert.equal(shopifyStage(order('PAID', 'PARTIALLY_FULFILLED')), 'shipping');
   assert.equal(shopifyStage(order('PAID', 'IN_PROGRESS')), 'shipping');
-  assert.equal(shopifyStage(order('PAID', 'FULFILLED')), 'completed');
+  // Fulfilled means handed to the courier, not arrived (see the next test).
+  assert.equal(shopifyStage(order('PAID', 'FULFILLED')), 'shipping');
   assert.equal(shopifyStage(order('REFUNDED', 'FULFILLED')), 'returned');
   assert.equal(shopifyStage(order('VOIDED', 'UNFULFILLED')), 'returned');
+});
+
+const NOW_MS = Date.parse('2026-12-20T08:00:00Z');
+const fulfilled = (fulfillments, createdAt = '2026-12-18T04:00:00Z') => order('PAID', 'FULFILLED', { createdAt, fulfillments });
+
+test('a fulfilled Shopify order is on its way until Shopify says delivered (#17104 vs #17100)', () => {
+  // #17104: Paid, Fulfilled, "Tracking added" - the parcel is still moving.
+  assert.equal(shopifyStage(fulfilled([{ displayStatus: 'IN_TRANSIT', deliveredAt: null, trackingInfo: [{ number: '11LP1797466674041' }] }]), NOW_MS), 'shipping');
+  assert.equal(shopifyStage(fulfilled([{ displayStatus: 'LABEL_PRINTED' }]), NOW_MS), 'shipping');
+  assert.equal(shopifyStage(fulfilled([{ displayStatus: 'FULFILLED' }]), NOW_MS), 'shipping');
+  // #17100: Paid, Fulfilled, "Delivered".
+  assert.equal(shopifyStage(fulfilled([{ displayStatus: 'DELIVERED', deliveredAt: '2026-12-19T03:00:00Z' }]), NOW_MS), 'delivered');
+  assert.equal(shopifyStage(fulfilled([{ displayStatus: 'FULFILLED', deliveredAt: '2026-12-19T03:00:00Z' }]), NOW_MS), 'delivered');
+});
+
+test('a parcel split in two is delivered only when both halves are', () => {
+  const half = { displayStatus: 'DELIVERED', deliveredAt: '2026-12-19T03:00:00Z' };
+  assert.equal(shopifyStage(fulfilled([half, { displayStatus: 'IN_TRANSIT' }]), NOW_MS), 'shipping');
+  assert.equal(shopifyStage(fulfilled([half, half]), NOW_MS), 'delivered');
+});
+
+test('an order read without fulfillment detail is not called finished on a guess', () => {
+  assert.equal(shopifyStage(order('PAID', 'FULFILLED', { createdAt: '2026-12-18T04:00:00Z' }), NOW_MS), 'shipping');
+});
+
+test('a fulfilled order nobody marked delivered for a month is finished, so "in transit" does not grow forever', () => {
+  assert.equal(shopifyStage(fulfilled([{ displayStatus: 'IN_TRANSIT' }], '2026-11-10T04:00:00Z'), NOW_MS), 'completed');
+  assert.equal(shopifyStage(fulfilled([{ displayStatus: 'IN_TRANSIT' }], '2026-12-10T04:00:00Z'), NOW_MS), 'shipping');
+});
+
+test('the orders queries ask Shopify whether each fulfillment was delivered', () => {
+  assert.match(ORDERS_QUERY, /fulfillments\(first: 5\) \{[^}]*displayStatus[^}]*deliveredAt/);
 });
 
 test('a cancelled order is cancelled regardless of fulfillment', () => {

@@ -97,7 +97,7 @@ test('an order is found by its number and answered in the buyer\'s language', as
   assert.match(o.status.text, /pengiriman/i);
   assert.equal(o.total, 411750);
   assert.deepEqual(o.items, [{ name: 'Moringa Capsules 90 kapsul', quantity: 1 }]);
-  assert.match(o.ordered_at_text, /WIB/);
+  assert.match(o.ordered_at_text, /WITA/);
 });
 
 test('a buyer\'s phone, email and address are never in an answer', async () => {
@@ -385,10 +385,10 @@ test('times read the way a person says them: today, yesterday, then the date', a
   const { deps } = world();
   const out = await lookupOrders(cleanLookup({ order_id: '#17253' }), deps);
   const t = out.orders[0].shipping.tracker;
-  assert.equal(t.last_update_text, 'hari ini, 09:00 WIB');
-  assert.equal(t.history[1].at_text, '18 Des, 16:00 WIB');
+  assert.equal(t.last_update_text, 'hari ini, 10:00 WITA');
+  assert.equal(t.history[1].at_text, '18 Des, 17:00 WITA');
   assert.equal(out.orders[0].ordered_ago, '2 hari lalu');
-  assert.match(out.summary, /hari ini, 09:00 WIB/);
+  assert.match(out.summary, /hari ini, 10:00 WITA/);
 });
 
 test('the guide hands over text to paste into Qontak, and it names every parameter the API reads', async () => {
@@ -397,4 +397,41 @@ test('the guide hands over text to paste into Qontak, and it names every paramet
   assert.match(html, /id="ag-flow-desc"/);
   assert.match(html, /next_step/);
   assert.match(html, /id="ag-flow-replies"/);
+});
+
+test('a first name alone never opens an order (#17228 found by "Krisna")', async () => {
+  const { deps, calls } = world([order({ id: '#17228', buyer: 'Krisna Sudarma', tracking: '', stage: 'to_ship' })]);
+  const out = await lookupOrders(cleanLookup({ name: 'Krisna', date: 'kemarin', channel: 'shopify' }, { now: NOW }), deps);
+  assert.equal(out.needs_confirmation, true);
+  assert.equal(out.confidence, 'partial');
+  assert.equal(out.orders[0].order_id, undefined, 'the candidate does not name the order');
+  assert.equal(out.orders[0].total, undefined);
+  assert.equal(out.orders[0].buyer, 'Krisna S.');
+  assert.match(out.next_step, /4 digit/);
+  assert.equal(calls.track.length, 0);
+});
+
+test('the whole name, or the phone\'s last digits, is what opens it', async () => {
+  const buyer = order({ id: '#17228', buyer: 'Krisna Sudarma', buyerPhone: '+6281999887766', tracking: '', stage: 'to_ship' });
+  const whole = await lookupOrders(cleanLookup({ name: 'Krisna Sudarma' }), world([buyer]).deps);
+  assert.deepEqual(whole.orders.map((o) => o.order_id), ['#17228']);
+  const phone = await lookupOrders(cleanLookup({ name: 'Krisna', phone: '7766' }), world([buyer]).deps);
+  assert.deepEqual(phone.orders.map((o) => o.order_id), ['#17228']);
+  const partialName = await lookupOrders(cleanLookup({ name: 'Krisna Sud' }), world([buyer]).deps);
+  assert.equal(partialName.needs_confirmation, true);
+});
+
+test('an order line is named as the catalog names it, with its key', async () => {
+  const { deps } = world([order({ lines: [{ sku: 'OMC-270-001', name: 'Organic Moringa Capsules', variant: '3 months', qty: 1 }, { sku: 'GFT-MYST-001', name: 'Moringa  Seed Oil 3ml', variant: 'Default Title', qty: 1 }] })]);
+  const out = await lookupOrders(cleanLookup({ order_id: '#17253' }), deps);
+  assert.deepEqual(out.orders[0].items, [
+    { key: 'kapsul_270', name: 'Moringa Capsules 270 kapsul (3 bulan)', quantity: 1 },
+    { name: 'Moringa Seed Oil 3ml', quantity: 1 },
+  ]);
+});
+
+test('the courier\'s hub codes are readable in the journey', async () => {
+  const { deps } = world([order()], { tracker: { status: 'InTransit', deliveredAt: null, histories: [{ status: 'InTransit', message: 'Paket akan dikirimkan ke JKT_GATEWAY. Mobil.', date: '2026-12-20T02:00:00.000Z' }] } });
+  const out = await lookupOrders(cleanLookup({ order_id: '#17253' }), deps);
+  assert.equal(out.orders[0].shipping.tracker.history[0].message, 'Paket akan dikirimkan ke hub Jakarta.');
 });

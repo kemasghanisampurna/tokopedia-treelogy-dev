@@ -94,6 +94,8 @@ query TreelogyOrders($cursor: String, $query: String) {
         }
       }
       fulfillments(first: 5) {
+        displayStatus
+        deliveredAt
         trackingInfo { number company }
       }
     }
@@ -150,7 +152,21 @@ export function formatAddress(address) {
   ].map((part) => String(part ?? '').trim()).filter(Boolean).join(', ');
 }
 
-export function shopifyStage(order) {
+/** A fulfilled order nobody ever marked delivered is finished after this long. */
+const FULFILLED_FINISHED_AFTER_DAYS = 30;
+
+const isDelivered = (fulfillment) => fulfillment?.displayStatus === 'DELIVERED' || Boolean(fulfillment?.deliveredAt);
+
+/**
+ * `FULFILLED` is Shopify saying the goods left, not that they arrived: #17104 (Paid,
+ * Fulfilled, "Tracking added") sat as `completed` while its parcel was still on the road, and
+ * the bot told the buyer it was done. So fulfilled is `shipping` until the fulfillment itself
+ * reads DELIVERED (the courier's event, or the one the shipment sync writes back after Klik
+ * Resi says so), and then `delivered`. An order split into several parcels is delivered only
+ * when every parcel is. `completed` is what remains once nothing more can happen: a fulfilled
+ * order nobody marked in a month, so "in transit" does not grow forever.
+ */
+export function shopifyStage(order, now = Date.now()) {
   const paid = order.displayFinancialStatus;
   const shipped = order.displayFulfillmentStatus;
 
@@ -159,7 +175,12 @@ export function shopifyStage(order) {
   if (paid === 'REFUNDED' || paid === 'VOIDED') return 'returned';
   if (order.cancelledAt) return 'cancelled';
   if (paid === 'PENDING' || paid === 'AUTHORIZED') return 'unpaid';
-  if (shipped === 'FULFILLED') return 'completed';
+  if (shipped === 'FULFILLED') {
+    const parcels = order.fulfillments ?? [];
+    if (parcels.length > 0 && parcels.every(isDelivered)) return 'delivered';
+    const age = now - Date.parse(order.createdAt);
+    return age > FULFILLED_FINISHED_AFTER_DAYS * 86_400_000 ? 'completed' : 'shipping';
+  }
   if (shipped === 'PARTIALLY_FULFILLED' || shipped === 'IN_PROGRESS') return 'shipping';
   return 'to_ship';
 }
@@ -360,7 +381,7 @@ query TreelogyOrderByGid($id: ID!) {
         discountAllocations { allocatedAmountSet { shopMoney { amount } } discountApplication { index } }
       }
     }
-    fulfillments(first: 5) { trackingInfo { number company } }
+    fulfillments(first: 5) { displayStatus deliveredAt trackingInfo { number company } }
   }
 }`;
 

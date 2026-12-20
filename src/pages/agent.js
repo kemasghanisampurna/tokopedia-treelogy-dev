@@ -229,10 +229,11 @@ function previewPanel({ catalog, warnings, endpoint, keyed, today, gifts, editab
  * seconds, then is wiped again.
  */
 const ACTIONS = [
-  { name: 'check_shipping', method: 'POST', path: '/api/checkout-quote' },
-  { name: 'create_payment_link', method: 'POST', path: '/api/payment-link' },
-  { name: 'check_payment', method: 'GET', path: '/api/payment-link?ref=…' },
-  { name: 'get_order_status', method: 'POST', path: '/api/order-status' },
+  { name: 'get_catalog', method: 'GET', path: '/api/catalog', key: 'catalog' },
+  { name: 'check_shipping', method: 'POST', path: '/api/checkout-quote', key: 'payment' },
+  { name: 'create_payment_link', method: 'POST', path: '/api/payment-link', key: 'payment' },
+  { name: 'check_payment', method: 'GET', path: '/api/payment-link?ref=…', key: 'payment' },
+  { name: 'get_order_status', method: 'POST', path: '/api/order-status', key: 'payment' },
 ];
 
 function keysPanel({ keys = [], canReveal, endpoint, csrf }) {
@@ -250,7 +251,9 @@ function keysPanel({ keys = [], canReveal, endpoint, csrf }) {
     ? (anySet ? `<button class="ag-btn" type="button" id="ag-key-open">${ico('eye')}<span>Show keys</span></button>
        <button class="ag-btn" type="button" id="ag-key-hide" hidden>${ico('lock')}<span>Hide</span><span class="ag-key__t mono" id="ag-key-t"></span></button>` : '')
     : `<span class="ag-chip">${svg('info')}<span>Only an admin can show keys</span></span>`;
-  const actions = ACTIONS.map((a) => `<div><dt>${escape(a.method)}</dt><dd><code>${escape(a.name)}</code><span class="dim mono">${escape(base + a.path)}</span></dd></div>`).join('');
+  // Which key each action sends: two keys exist, and a wrong one is a 401 that looks like an outage.
+  const keyLabel = Object.fromEntries(keys.map((k) => [k.id, k.label]));
+  const actions = ACTIONS.map((a) => `<div><dt>${escape(a.method)}</dt><dd><span><code>${escape(a.name)}</code> <span class="ag-key__tag">${escape(keyLabel[a.key] ?? a.key)}</span></span><span class="dim mono">${escape(base + a.path)}</span></dd></div>`).join('');
   return `<section class="panel ag-keys" id="ag-keys" data-csrf="${escape(csrf)}" aria-labelledby="ag-h-keys">
     <header class="ag-keys__head">
       <div><h3 id="ag-h-keys">${ico('key')}API keys</h3>
@@ -285,16 +288,16 @@ const FLOW_RESPONSE = `{
   "is_ambiguous": false, "needs_confirmation": false, "confidence": "exact",
   "orders": [{
     "order_id": "#17253", "channel_label": "Shopify",
-    "ordered_at_text": "18 Desember 2026, 11:00 WIB", "ordered_ago": "2 hari lalu",
+    "ordered_at_text": "18 Desember 2026, 12:00 WITA", "ordered_ago": "2 hari lalu",
     "buyer": "Dhini A.",
     "status": { "stage": "shipping", "text": "Dalam pengiriman" },
     "total": 411750,
-    "items": [{ "name": "Moringa Capsules 90 kapsul", "quantity": 1 }],
+    "items": [{ "key": "kapsul_90", "name": "Moringa Capsules 90 kapsul (1 bulan)", "quantity": 1 }],
     "shipping": {
       "courier": "Lion Parcel", "tracking_number": "11LP1794499838883",
       "tracker": { "source": "klikresi", "status": "InTransit",
-        "status_text": "Paket dalam perjalanan", "last_update_text": "hari ini, 09:00 WIB",
-        "history": [{ "at_text": "hari ini, 09:00 WIB", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
+        "status_text": "Paket dalam perjalanan", "last_update_text": "hari ini, 10:00 WITA",
+        "history": [{ "at_text": "hari ini, 10:00 WITA", "status": "InTransit", "message": "Paket tiba di hub Bandung" }] }
     }
   }]
 }`;
@@ -325,7 +328,7 @@ Ada kendala
 "Mohon maaf Kak, kurir mencatat paketnya belum berhasil diantar. Saya sambungkan ke tim CS supaya langsung ditindaklanjuti ya."`;
 
 const FLOW_RULES = [
-  'Ask for the <b>order number</b> first, or the waybill if they have the courier\'s message. Only if they have neither, ask for the name they ordered under, plus the order date or channel.',
+  'Ask for the <b>order number</b> first, or the waybill if they have the courier\'s message. Only if they have neither, ask for the <b>full name</b> they ordered under, plus the order date or channel. A first name alone never opens an order: the answer is candidates only, and the bot must ask for the order number or the last 4 digits of the phone.',
   'Read <code>summary</code> and do what <code>next_step</code> says, in your own words and tone. Do not paste the JSON, and do not read raw times or ids aloud.',
   'Say only what the answer contains. Phone, email and address are never in it and the bot must never ask the buyer to repeat them back.',
   '<code>needs_confirmation: true</code> or <code>is_ambiguous: true</code>: the answer is a short list of candidates, not an identity. Ask for the order number or the last 4 digits of the phone, then call again. Never read out details from a candidate.',
@@ -659,6 +662,7 @@ button.ag-gift--add:hover{color:var(--fg); border-color:var(--brand); background
 .ag-kv--actions{margin-top:.95rem; padding-top:.85rem; border-top:1px solid var(--line)}
 .ag-kv--actions div{grid-template-columns:3.2rem minmax(0,1fr); align-items:start}
 .ag-kv--actions dd{flex-direction:column; align-items:flex-start; gap:.1rem}
+.ag-key__tag{font-size:.68rem; padding:.1rem .45rem; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin-left:.3rem; white-space:nowrap}
 .ag-kv--actions dd .mono{font-size:.7rem; word-break:break-all}
 .ag-flow{padding:1.15rem 1.25rem}
 .ag-flow__key{margin:.8rem 0 0; font-size:.78rem; display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
