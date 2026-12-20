@@ -162,7 +162,9 @@ export function cleanItem(kind, raw) {
     if (unknown.length) throw new Error(`unknown products: ${unknown.join(', ')}`);
     const url = String(raw?.url ?? '').trim();
     if (url && !/^https:\/\/(www\.)?treelogy\.com\/[^\s]*$/.test(url)) throw new Error('the gift link must start with https://treelogy.com/');
-    return { id, name, detail, applies_to: PRODUCT_KEYS.filter((key) => appliesTo.includes(key)), url: url || null, ...dates };
+    // Whether the gift is given on a chat order. A gift that is only for those who come through a promo page is not.
+    const chat = !(raw?.chat === false || ['false', '0', 'off', 'no'].includes(String(raw?.chat ?? '').toLowerCase()));
+    return { id, name, detail, applies_to: PRODUCT_KEYS.filter((key) => appliesTo.includes(key)), url: url || null, chat, ...dates };
   }
   if (kind === 'promos') return { id, name, detail, code, ...dates };
   return { id, name, code, detail, ...dates };
@@ -176,13 +178,34 @@ export function cleanShipping(raw) {
   return { min_amount: amount, scope };
 }
 
+/** What the shop says about itself. A field nobody has filled in stays null, and the bot is told it is missing rather than left to guess. */
+export const STORE_FIELDS = {
+  address: { label: 'Address', max: 300 },
+  maps_url: { label: 'Maps link', max: 300 },
+  open_hours: { label: 'Store opening hours', max: 200 },
+  cs_hours: { label: 'Customer service hours', max: 200 },
+  packing_hours: { label: 'Packing hours', max: 200 },
+  sales_phone: { label: 'Sales phone', max: 40 },
+};
+
+export function cleanStore(raw) {
+  const store = {};
+  for (const [field, { label, max }] of Object.entries(STORE_FIELDS)) {
+    const value = text(raw?.[field], max);
+    if (value === null) throw new Error(`${label} is too long, ${max} characters at most`);
+    store[field] = value || null;
+  }
+  if (store.maps_url && !/^https:\/\/[^\s]+$/.test(store.maps_url)) throw new Error('the maps link must start with https://');
+  return store;
+}
+
 /**
  * The whole config, cleaned, or a throw. Used both on save and to decide whether what is
  * stored can be trusted at all - anything that fails here is replaced by the defaults.
  */
 export function validateConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('config is not a JSON object');
-  const config = { free_shipping: cleanShipping(raw.free_shipping) };
+  const config = { free_shipping: cleanShipping(raw.free_shipping), store: cleanStore(raw.store) };
   for (const kind of Object.keys(KINDS)) {
     if (raw[kind] !== undefined && !Array.isArray(raw[kind])) throw new Error(`${kind} must be a list`);
     const items = (raw[kind] ?? []).map((item) => cleanItem(kind, item));
@@ -264,8 +287,52 @@ export const toVoucher = (row) => ({ id: row.id, name: row.name, code: row.code,
 const forBot = {
   promos: ({ id, name, detail, code, ends_at }) => ({ id, name, detail, code, ends_at }),
   vouchers: ({ id, name, code, detail, ends_at }) => ({ id, name, code, detail, ends_at }),
-  gifts: ({ id, name, detail, applies_to, url, ends_at }) => ({ id, name, detail, applies_to, url, ends_at }),
+  gifts: ({ id, name, detail, applies_to, url, chat, ends_at }) => ({ id, name, detail, applies_to, applies_to_chat: chat !== false, url, ends_at }),
 };
+
+/** The shop's details as the bot reads them; `missing` names what nobody has filled in, so the bot hands over instead of guessing. */
+export function storeForBot(store = {}) {
+  const out = {};
+  for (const field of Object.keys(STORE_FIELDS)) out[field] = store?.[field] ?? null;
+  return { ...out, missing: Object.keys(STORE_FIELDS).filter((field) => !out[field]) };
+}
+
+/** The variant key a Shopify variant gid belongs to, or null. */
+export const keyOfVariant = (variantId) => VARIANT_MAP.find((row) => `gid://shopify/ProductVariant/${row.id}` === variantId)?.key ?? null;
+
+/**
+ * The gifts a basket earns today: for each line, the gifts that come with that variant that are
+ * given on a chat order. A gift that fits several lines is listed once, for the first.
+ *
+ * @param {Array<{variant_id: string}>} items
+ * @param {Array<object>} gifts  the config's gifts
+ * @returns {Array<{name: string, reason: string}>}
+ */
+export function basketGifts(items, gifts, today = witaToday()) {
+  const open = activeItems(gifts, today).filter((g) => g.chat !== false);
+  const out = [];
+  const seen = new Set();
+  for (const item of items ?? []) {
+    const key = keyOfVariant(item.variant_id);
+    if (!key) continue;
+    for (const gift of giftsFor(open, key)) {
+      if (seen.has(gift.id)) continue;
+      seen.add(gift.id);
+      out.push({ name: gift.name, reason: key });
+    }
+  }
+  return out;
+}
+
+/** `?keys=kapsul_90,oil_30` and/or `?q=kapsul`: only the products asked for. Unknown keys are named, never silently dropped. */
+export function filterCatalog(body, { keys = '', q = '' } = {}) {
+  const wanted = String(keys ?? '').split(',').map((k) => k.trim()).filter(Boolean);
+  const term = normalizeTitle(q);
+  if (!wanted.length && !term) return body;
+  const unknown = wanted.filter((k) => !PRODUCT_KEYS.includes(k));
+  const products = body.products.filter((p) => (!wanted.length || wanted.includes(p.key)) && (!term || normalizeTitle(`${p.key} ${p.name}`).includes(term)));
+  return { ...body, products, filtered: true, ...(unknown.length ? { unknown_keys: unknown } : {}) };
+}
 
 /**
  * The whole response body for GET /api/catalog.
@@ -286,7 +353,7 @@ export function buildCatalog({ storefrontProducts, config, configSource, now = n
   // A gift belongs to the variant it comes with, so the row the bot quotes a price from
   // already says what comes free with it; the details stay in `gifts`.
   const products = rows.map(({ url, ...row }) => {
-    const gifts = giftsFor(offers.gifts, row.key);
+    const gifts = giftsFor(offers.gifts, row.key).filter((g) => g.applies_to_chat);
     return { ...row, gift: gifts.length ? gifts.map((g) => g.name).join(' + ') : null, url };
   });
   return {
@@ -303,6 +370,7 @@ export function buildCatalog({ storefrontProducts, config, configSource, now = n
         rule_text: `Gratis ongkir untuk belanja minimal ${rupiahText(config.free_shipping.min_amount)} (belanja tepat ${rupiahText(config.free_shipping.min_amount)} sudah gratis)`,
         scope: config.free_shipping.scope,
       },
+      store: storeForBot(config.store),
       products,
       promos: offers.promos,
       vouchers: offers.vouchers,

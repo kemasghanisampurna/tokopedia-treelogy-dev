@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { readDoc, updateDoc } from '../store/index.js';
-import { validateConfig, cleanItem, cleanShipping, slugId, KINDS } from './catalog.js';
+import { validateConfig, cleanItem, cleanShipping, cleanStore, slugId, KINDS } from './catalog.js';
 
 /**
  * The offers the bot reads - free shipping, promos, vouchers, gifts - kept in our own
@@ -80,6 +80,16 @@ export async function saveShipping(raw, by, options) {
     const before = config.free_shipping;
     const changed = before.min_amount !== next.min_amount || before.scope !== next.scope;
     return { changed, before, after: next, config: { ...config, free_shipping: next } };
+  }, by, options);
+}
+
+/** The shop's address, opening hours and phone, as the bot answers them. */
+export async function saveStore(raw, by, options) {
+  const next = cleanStore(raw);
+  return mutate((config) => {
+    const before = config.store ?? cleanStore({});
+    const changed = JSON.stringify(before) !== JSON.stringify(next);
+    return { changed, before, after: next, config: { ...config, store: next } };
   }, by, options);
 }
 

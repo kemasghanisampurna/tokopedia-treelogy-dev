@@ -20,6 +20,17 @@ dashboard shows a warning.
 Dates are WITA (Asia/Makassar). An offer is sent while `starts_at <= today <= ends_at`; `null`
 means no limit, and `ends_at` counts: a promo ending 30 Nov is offered all of 30 Nov. Vouchers follow Shopify's own status instead: `vouchers` holds only the codes a person added to the AI agent that Shopify still calls active and that have not run out of uses (the picker marks a code made for one customer or a segment, e.g. a 100%-off make-good, so it is not ticked by accident); none chosen = `[]` with `vouchers_status: "ok"`; `vouchers_status` is `ok`, or `unavailable` when they could not be read (no `read_discounts` scope, or Shopify down) - then `vouchers` is empty and the bot must say it cannot check codes right now, not that none exist.
 
+## Toko dan filter (putaran 3)
+
+- `store`: alamat, link maps, jam buka toko, jam CS, jam pengemasan, nomor sales. Diisi di menu **AI Agent > Store info**. Kolom
+  yang kosong dikirim `null` dan dicantumkan di `store.missing`; bot diminta meneruskan pertanyaannya, bukan menebak.
+  **Belum diisi apa pun**: jam buka toko dan data lain menunggu pemilik.
+- `gifts[].applies_to_chat`: kotak centang di editor hadiah ("Given on WhatsApp chat orders"). Hadiah yang hanya berlaku lewat
+  halaman promo dikosongkan; hadiah itu tidak ikut baris produk (`products[].gift`) maupun quote.
+- `GET /api/catalog?keys=kapsul_90,oil_30` atau `?q=kapsul`: hanya produk itu (jawaban lebih kecil). Key yang tidak dikenal
+  disebut di `unknown_keys`. Tanpa query, jawabannya sama seperti sebelumnya.
+- `unit_text` (kaleng/botol) belum ada: satuannya keputusan pemilik.
+
 ## Env (`/etc/treelogy/env` on the VPS, never committed)
 
 | Var | Meaning |

@@ -157,6 +157,10 @@ const HUBS = {
  */
 export function cleanTrackerMessage(text) {
   return tidyText(text)
+    // "Paketmu telah diterima Kranjang (LAN)": the courier's own voice and a code the buyer never saw.
+    .replace(/\bPaketmu(?= telah diterima)/g, 'Paket')
+    .replace(/\b(diterima)(?:\s+oleh)?\s+([^.()]+?)\s*\([A-Za-z]{2,10}\)/i, '$1 oleh $2')
+    .replace(/\b(telah diterima)\s+(?!oleh\b|di\b|pada\b|dengan\b|dalam\b)([A-Z][^.()]*)/, '$1 oleh $2')
     .replace(/\b([A-Z]{3})_(?:GATEWAY|HUB|DC|TRANSIT|WH)\b/g, (_, code) => `hub ${HUBS[code] ?? code}`)
     .replace(/\.\s*(?:Mobil|Motor|Pesawat|Kereta|Kapal|Truk|Darat|Udara|Laut)\.?\s*$/i, '.');
 }
@@ -273,6 +277,34 @@ export function nextStepFor(o) {
   }
 }
 
+/** The sentence for one order, ready to send. */
+export function messageFor(d) {
+  const t = d.shipping.tracker;
+  const last = t?.history?.[0];
+  const id = d.order_id;
+  switch (d.status.stage) {
+    case 'unpaid': return `Pesanan ${id} masih menunggu pembayaran, Kak.`;
+    case 'to_ship': return `Pembayaran pesanan ${id} sudah kami terima, Kak, dan pesanannya sedang kami siapkan. Nomor resi tersedia setelah paket diserahkan ke kurir.`;
+    case 'shipping': {
+      const head = `Pesanan ${id} sedang dalam pengiriman${d.shipping.courier ? ` dengan ${d.shipping.courier}` : ''}${d.shipping.tracking_number ? `, resi ${d.shipping.tracking_number}` : ''}.`;
+      if (!t) return `${head} Kakak bisa melacaknya lewat situs atau aplikasi ${d.shipping.courier || 'kurirnya'}.`;
+      if (HANDOFF.has(t.status)) return `Mohon maaf, Kak, ada hambatan pada pengiriman pesanan ${id}. ${t.status_text}. Kami teruskan ke tim agar segera ditindaklanjuti.`;
+      if (t.status === 'NotFound') return `${head} Update dari kurir belum muncul; biasanya resi baru terbaca beberapa jam setelah paket diserahkan ke kurir. Boleh dicek lagi nanti ya, Kak.`;
+      if (t.status === 'Unavailable') return `${head} Info terbaru dari kurir belum bisa kami lihat sekarang; boleh dicek lagi sebentar lagi ya, Kak.`;
+      return `${head} Posisi terakhir: ${last ? last.message.replace(/\.$/, '') : t.status_text}${t.last_update_text ? ` (${t.last_update_text})` : ''}.`;
+    }
+    case 'delivered': return `Pesanan ${id} tercatat sudah sampai${d.delivered_at_text ? ` ${d.delivered_at_text}` : ''}${d.received_by_text ? ` (${d.received_by_text})` : ''}. Apakah paketnya sudah diterima dengan baik, Kak?`;
+    case 'completed': return `Pesanan ${id} sudah selesai, Kak. Ada yang bisa kami bantu lagi?`;
+    case 'cancelled': return `Pesanan ${id} tercatat dibatalkan, Kak.`;
+    case 'returned': return `Pesanan ${id} tercatat dikembalikan (retur), Kak.`;
+    case 'refunded': return `Dana pesanan ${id} sudah dikembalikan, Kak.`;
+    default: return `Pesanan ${id}: ${d.status.text}.`;
+  }
+}
+
+const NOT_FOUND_MESSAGE = 'Mohon maaf, Kak, pesanannya belum kami temukan. Boleh dikirim nomor pesanannya (ada di pesan atau email konfirmasi)?';
+const CONFIRM_MESSAGE = 'Supaya aman, boleh dikirim nomor pesanannya, atau 4 digit terakhir nomor HP yang dipakai memesan, Kak?';
+
 const NOT_FOUND_STEP = 'Minta pelanggan memastikan nomor pesanannya (ada di pesan atau email konfirmasi). Kalau belum punya, tanyakan nama pemesan dan tanggal belanja lalu cari lagi. Kalau tetap tidak ketemu, hubungkan ke tim CS.';
 const CONFIRM_STEP = 'Jangan menyebut detail pesanan apa pun dulu. Minta nomor pesanan, atau 4 digit terakhir nomor HP yang dipakai memesan, lalu cari lagi.';
 
@@ -289,6 +321,15 @@ const candidate = (o) => ({
   ordered_at_text: when(o.createdAt).replace(/, \d{2}:\d{2} WITA$/, ''), items_count: (o.lines ?? []).reduce((n, l) => n + (Number(l?.qty) || 0), 0),
 });
 
+/** Who took the parcel, from the courier's own delivery note ("Paket telah diterima oleh Kranjang."). */
+export function receivedByText(tracker) {
+  for (const h of tracker?.history ?? []) {
+    const m = /\bditerima oleh\s+(.+?)\.?\s*$/i.exec(h.message ?? '');
+    if (m) return `diterima oleh ${m[1].trim()}`;
+  }
+  return '';
+}
+
 async function detail(o, deps) {
   const now = deps.now();
   const tracker = decorate(await trackerFor(o, deps), now);
@@ -304,6 +345,12 @@ async function detail(o, deps) {
     ordered_ago: ago(Number(o.createdAt) * 1000, now),
     buyer: maskName(o.buyer),
     status: { stage, text: statusText(stage) },
+    // Whether the buyer may still ask for a change: only while the parcel is paid for and not yet with a courier.
+    changeable: stage === 'to_ship',
+    ...(stage === 'delivered' ? {
+      delivered_at_text: tracker?.delivered_at_text || (Number(o.deliveredAt) > 0 ? humanWhen(Number(o.deliveredAt) * 1000, now) : ''),
+      received_by_text: receivedByText(tracker),
+    } : {}),
     total: Math.round(Number(o.total) || 0),
     // The catalog's name, variant included (src/agent/product-names.js); `key` when the SKU is one of ours.
     items: (o.lines ?? []).map((l) => {
@@ -350,8 +397,8 @@ const newestFirst = (a, b) => (Number(b.createdAt) || 0) - (Number(a.createdAt) 
 const idKey = (id) => String(id ?? '').replace(/^#/, '').toLowerCase();
 
 /** The answer, with what to say and do first: a model reads from the top. */
-function answer({ summary = '', next_step = '', ...extra }, orders, message = '') {
-  return { ok: true, summary, next_step, found: orders.length > 0, count: orders.length, is_ambiguous: false, needs_confirmation: false, confidence: 'exact', orders, message, ...extra };
+function answer({ summary = '', next_step = '', customer_message = '', ...extra }, orders, message = '') {
+  return { ok: true, summary, next_step, customer_message, found: orders.length > 0, count: orders.length, is_ambiguous: false, needs_confirmation: false, confidence: 'exact', orders, message, ...extra };
 }
 
 async function confirmed(list, deps, extra = {}) {
@@ -360,7 +407,9 @@ async function confirmed(list, deps, extra = {}) {
   for (const o of shown) orders.push(await detail(o, deps));
   const summary = orders.map(describe).join('\n');
   const lead = orders.length > 1 ? `Ada ${orders.length} pesanan atas nama ini. Mulai dari yang terbaru dan tanyakan apakah itu yang dimaksud. ` : '';
-  return answer({ summary, next_step: `${lead}${nextStepFor(orders[0])}`, ...extra }, orders);
+  const first = messageFor(orders[0]);
+  const customer_message = orders.length > 1 ? `Ada ${orders.length} pesanan atas nama ini. Yang terbaru:\n${first}\n\nApakah itu yang Kakak maksud?` : first;
+  return answer({ summary, next_step: `${lead}${nextStepFor(orders[0])} Kirim customer_message apa adanya; jangan menambah arahan lain seperti memantau di aplikasi marketplace.`, customer_message, ...extra }, orders);
 }
 
 function needMore(list, { fuzzy, partial = false }) {
@@ -370,7 +419,7 @@ function needMore(list, { fuzzy, partial = false }) {
     : fuzzy
     ? 'Ada nama yang mirip tapi belum pasti. Konfirmasi dulu ke pelanggan (nomor pesanan, atau 4 digit terakhir nomor HP) sebelum menyebut detail pesanan.'
     : 'Ada lebih dari satu pesanan yang cocok. Minta nomor pesanan, atau 4 digit terakhir nomor HP pelanggan, untuk memastikan yang mana.';
-  return answer({ is_ambiguous: !fuzzy && !partial, needs_confirmation: true, confidence: partial ? 'partial' : fuzzy ? 'probable' : 'exact', summary: message, next_step: CONFIRM_STEP }, shown, message);
+  return answer({ is_ambiguous: !fuzzy && !partial, needs_confirmation: true, confidence: partial ? 'partial' : fuzzy ? 'probable' : 'exact', summary: message, next_step: CONFIRM_STEP, customer_message: CONFIRM_MESSAGE }, shown, message);
 }
 
 /**
@@ -381,7 +430,7 @@ export async function lookupOrders(q, injected = {}) {
 
   if (!q.orderId && q.resi) {
     const hits = await deps.byTracking(q.resi);
-    if (!hits.length) return answer({ summary: 'Nomor resi itu tidak ditemukan di pesanan kami.', next_step: NOT_FOUND_STEP }, [], 'Tidak ada pesanan dengan resi itu.');
+    if (!hits.length) return answer({ summary: 'Nomor resi itu tidak ditemukan di pesanan kami.', next_step: NOT_FOUND_STEP, customer_message: 'Nomor resi itu belum kami temukan, Kak. Boleh dicek lagi, atau kirim nomor pesanannya?' }, [], 'Tidak ada pesanan dengan resi itu.');
     return confirmed(hits, deps);
   }
 
@@ -391,7 +440,7 @@ export async function lookupOrders(q, injected = {}) {
     const exact = hits.filter((o) => idKey(o.id) === idKey(q.orderId.replace(/^#/, '')));
     const chosen = exact.length ? exact : hits;
     if (!chosen.length) {
-      return answer({ summary: 'Pesanan tidak ditemukan.', next_step: NOT_FOUND_STEP }, [], 'Pesanan dengan nomor itu tidak ditemukan.');
+      return answer({ summary: 'Pesanan tidak ditemukan.', next_step: NOT_FOUND_STEP, customer_message: NOT_FOUND_MESSAGE }, [], 'Pesanan dengan nomor itu tidak ditemukan.');
     }
     // A fragment that fits several orders is not an identity.
     if (!exact.length && chosen.length > 1) return needMore(chosen, { fuzzy: false });
@@ -409,7 +458,7 @@ export async function lookupOrders(q, injected = {}) {
   let matched = hits;
   if (q.phone) matched = matched.filter((o) => phoneDigits(o.buyerPhone).endsWith(q.phone) || (q.phone.length >= 9 && phoneDigits(o.buyerPhone) === q.phone));
   if (!matched.length) {
-    return answer({ summary: 'Pesanan atas nama itu tidak ditemukan.', next_step: NOT_FOUND_STEP }, [], 'Tidak ada pesanan yang cocok dengan nama itu.');
+    return answer({ summary: 'Pesanan atas nama itu tidak ditemukan.', next_step: NOT_FOUND_STEP, customer_message: NOT_FOUND_MESSAGE }, [], 'Tidak ada pesanan yang cocok dengan nama itu.');
   }
   if (fuzzy) return needMore(matched, { fuzzy: true });
   // A first name and a rough date open nobody's order. Without the phone's last digits, the
@@ -425,3 +474,14 @@ export async function lookupOrders(q, injected = {}) {
   if (buyers.size > 1) return needMore(matched, { fuzzy: false });
   return confirmed(matched, deps);
 }
+
+/** One order by its exact number, as stored (for the endpoints that act on an order rather than describe it). Null when there is none. */
+export async function findOrderExact(orderId, injected = {}) {
+  const deps = { ...defaults(), ...injected };
+  const wanted = String(orderId ?? '').trim().replace(/^#/, '');
+  if (wanted.replace(/[^A-Za-z0-9]/g, '').length < 4) return null;
+  const hits = await deps.byId(wanted.replace(/[^A-Za-z0-9-]/g, ''));
+  return hits.find((o) => idKey(o.id) === idKey(wanted)) ?? null;
+}
+
+export { detail as describeOrder };

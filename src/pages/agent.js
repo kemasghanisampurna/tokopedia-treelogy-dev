@@ -240,6 +240,34 @@ function discountSection({ discounts = { status: 'not_configured', items: [] }, 
   ${editable && discounts.status === 'ok' ? discountPicker({ choices, csrf }) : ''}`;
 }
 
+
+/** The shop's own details, as the bot answers "where are you" and "when are you open". A blank field is told to the bot as missing. */
+const STORE_ROWS = [
+  ['address', 'Address', 'text', 300], ['maps_url', 'Maps link', 'url', 300],
+  ['open_hours', 'Store opening hours', 'text', 200], ['cs_hours', 'Customer service hours', 'text', 200],
+  ['packing_hours', 'Packing hours', 'text', 200], ['sales_phone', 'Sales phone', 'text', 40],
+];
+
+function storeCard({ store, csrf, editable }) {
+  const value = (field) => store?.[field] ?? '';
+  const missing = STORE_ROWS.filter(([field]) => !value(field)).length;
+  return `<section class="panel ag-sec ag-store" aria-labelledby="ag-h-store">
+    <header class="ag-sec__head">
+      <span class="ag-sec__ico" aria-hidden="true">${ico('truck')}</span>
+      <div class="ag-sec__t">
+        <h3 id="ag-h-store">Store info</h3>
+        <p>Address, hours and phone the bot answers with. A blank field is sent as missing, and the bot passes the question to the team instead of guessing.</p>
+      </div>
+      <span class="ag-ship__now mono">${missing ? `${missing} blank` : 'complete'}</span>
+    </header>
+    ${editable ? `<form method="post" class="ag-store__form" id="ag-store" data-confirm="Save the store info? The WhatsApp bot uses it in its next answer.">
+      ${hidden(csrf, 'agent_store')}
+      ${STORE_ROWS.map(([field, label, type, max]) => `<div class="fld"><label for="ag-s-${field}">${label}</label><input id="ag-s-${field}" name="${field}" type="${type}" maxlength="${max}" value="${escape(value(field))}"></div>`).join('')}
+      <button class="ag-go" type="submit">${svg('check')}<span>Save</span></button>
+    </form>` : `<p class="ag-empty">${missing ? `${missing} fields blank` : 'All filled in'}</p>`}
+  </section>`;
+}
+
 function shippingCard({ shipping, csrf, editable }) {
   return `<section class="panel ag-sec ag-ship" aria-labelledby="ag-h-ship">
     <header class="ag-sec__head">
@@ -358,8 +386,10 @@ const ACTIONS = [
   { name: 'get_catalog', method: 'GET', path: '/api/catalog', key: 'catalog' },
   { name: 'check_shipping', method: 'POST', path: '/api/checkout-quote', key: 'payment' },
   { name: 'create_payment_link', method: 'POST', path: '/api/payment-link', key: 'payment' },
-  { name: 'check_payment', method: 'GET', path: '/api/payment-link?ref=…', key: 'payment' },
+  { name: 'check_payment', method: 'GET', path: '/api/payment-link?ref=… (or ?phone=…)', key: 'payment' },
   { name: 'get_order_status', method: 'POST', path: '/api/order-status', key: 'payment' },
+  { name: 'change_order', method: 'POST', path: '/api/order-change-request', key: 'payment' },
+  { name: 'create_support_ticket', method: 'POST', path: '/api/support-ticket', key: 'payment' },
 ];
 
 function keysPanel({ keys = [], canReveal, endpoint, csrf }) {
@@ -470,6 +500,8 @@ const FAIL_RULES = [
   '<code>retryable: true</code>: call the action once more, quietly. For <code>create_payment_link</code> send the same <code>idempotency_key</code> (chat id + hash of the basket), so a retry returns the same link instead of making a second invoice.',
   'Still failing, or <code>retryable: false</code> and <code>next_step</code> says so: say <code>customer_message</code> and call <code>human_handover</code> in the same reply. Do not write &ldquo;passed to the team&rdquo; without calling it.',
   'Put <code>ref</code> in the URL (<code>/api/payment-link?ref={{ref}}</code>); a query field is not always delivered.',
+  'Whenever an answer carries <code>customer_message</code> (quote, payment link, payment check, order status, change request, ticket), send it <b>as it is</b>. Do not rewrite the amounts, the link or the deadline, and do not add lines such as &ldquo;pantau di aplikasi&rdquo; or &ldquo;mohon ditunggu&rdquo;. The bot cannot message first, so never promise to come back.',
+  '<code>change_order</code> and <code>create_support_ticket</code> replace a hand-over for an address or product change and for a complaint (damaged, wrong, missing, lost, side effect). Only a <b>refund</b> request and a buyer asking for a person still go to the team, and a refund still gets a ticket first.',
   'Quote the <code>request_id</code> to the team when reporting a case: <code>journalctl -u treelogy | grep rq_xxxxxxxx</code> finds the one call.',
 ];
 
@@ -477,7 +509,8 @@ const FAIL_CODES = [
   ['bad_request', 'what was sent is incomplete or wrong (see <code>error</code>)'],
   ['address_rejected', 'Shopify cannot ship to that city / province / postcode'],
   ['out_of_stock · product_unavailable', 'the basket cannot be sold as asked'],
-  ['not_found', 'no payment with that ref'],
+  ['not_found', 'no payment with that ref / phone, or no order with that number'],
+  ['needs_handover', 'the bot should hand the chat to a person now; the team is alerted with the request id'],
   ['payment_rejected', 'Xendit refused the invoice; hand over'],
   ['upstream_unavailable · timeout · internal_error', 'Shopify, Xendit or Klik Resi did not answer in 8 s; retry once'],
   ['in_progress · idempotency_conflict', 'the same key is still working / was used for a different order'],
@@ -504,7 +537,7 @@ x-agent-test-fail: upstream_unavailable
 
 # values: upstream_unavailable  timeout  internal_error  bad_request
 #         address_rejected  out_of_stock  product_unavailable  not_found
-#         payment_rejected  in_progress  idempotency_conflict
+#         payment_rejected  in_progress  idempotency_conflict  needs_handover
 #         slow   (hangs past the 8 s budget: answers timeout)
 #         crash  (an unexpected error: answers internal_error)
 # Remove the header after testing.`;
@@ -609,6 +642,7 @@ function editorDialog(csrf) {
             <label for="ag-f-url">Promo page link <span class="dim">(optional)</span></label>
             <input id="ag-f-url" name="url" type="url" maxlength="300" placeholder="https://treelogy.com/pages/...">
           </div>
+          <label class="ag-ed__check"><input type="checkbox" name="chat" value="1" id="ag-f-chat" checked> <span>Given on WhatsApp chat orders <span class="dim">(untick if it only applies through a promo page)</span></span></label>
         </fieldset>
       </div>
       <footer class="ag-ed__foot">
@@ -652,6 +686,7 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikres
   const body = `${readOnly}<div class="ag">
     <div class="ag__main">
       ${shippingCard({ shipping: config.free_shipping, csrf, editable })}
+      ${storeCard({ store: config.store, csrf, editable })}
       ${kindSection({ kind: 'promos', items: config.promos, today, csrf, editable })}
       ${discountSection({ discounts, picks, shopAdminUrl, csrf, editable })}
     </div>
@@ -691,6 +726,9 @@ const STYLE = `
 .ag-empty{margin:1rem 0 0; padding:1rem; font-size:.84rem; line-height:1.5; color:var(--muted); border:1px dashed var(--line); border-radius:var(--radius-s); text-align:center}
 
 .ag-ship__now{font-size:1.15rem; font-weight:600; color:var(--fg); white-space:nowrap; align-self:center}
+.ag-store__form{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; align-items:end; margin-top:1rem}
+.ag-store__form .ag-go{grid-column:1/-1; justify-self:start}
+@media (max-width:640px){ .ag-store__form{grid-template-columns:minmax(0,1fr)} }
 .ag-ship__form{display:grid; grid-template-columns:minmax(150px,200px) minmax(0,1fr) auto; gap:.75rem; align-items:end; margin-top:1rem}
 @media (max-width:640px){ .ag-ship__form{grid-template-columns:minmax(0,1fr)} }
 .ag-rp{display:flex; align-items:stretch; border:1px solid var(--line); border-radius:8px; background:var(--panel-2); overflow:hidden}
@@ -885,6 +923,8 @@ button.ag-gift--add:hover{color:var(--fg); border-color:var(--brand); background
 .ag-ed__body textarea{resize:vertical; min-height:96px; line-height:1.5}
 .ag-ed__dates{display:grid; grid-template-columns:1fr 1fr; gap:.75rem}
 .ag-ed__note{margin:-.4rem 0 0}
+.ag-ed__check{display:flex; gap:.5rem; align-items:flex-start; font-size:.8rem; cursor:pointer}
+.ag-ed__check input{margin-top:.2rem}
 .ag-ed__gift{margin:0; padding:0; border:0; display:flex; flex-direction:column; gap:.8rem}
 .ag-ed [hidden]{display:none !important}
 .ag-ed__gift legend{font-size:.74rem; color:var(--muted); margin-bottom:.45rem; padding:0}
@@ -936,6 +976,7 @@ const SCRIPT = `
       $('ag-f-start').value = item && item.starts_at ? item.starts_at : '';
       $('ag-f-end').value = item && item.ends_at ? item.ends_at : '';
       $('ag-f-url').value = item && item.url ? item.url : '';
+      $('ag-f-chat').checked = item ? item.chat !== false : true;
       // A gift is attached to the variant row it was opened from; an older gift that covers
       // several variants keeps all of them.
       var applies = item ? (item.applies_to || []) : (forKey ? [forKey] : []);

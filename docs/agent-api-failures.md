@@ -95,9 +95,19 @@ dan tidak ikut hitungan alert. Jalankan dari Bot Preview untuk melihat apakah bo
    transfer, atau menyuruh checkout di tempat lain.
 4. `ref` untuk `check_payment` ditaruh di URL: `/api/payment-link?ref={{ref}}`.
 
+## Putaran 3 (20 Des 2026)
+
+- Kode baru `needs_handover` (bisa dipaksa lewat `x-agent-test-fail: needs_handover`): jalur "serahkan ke tim"
+  teruji tanpa memaksa timeout. Jawabannya menyuruh bot memanggil `human_handover` dengan `request_id`.
+- Tidak ada `customer_message` yang menjanjikan "tunggu sebentar": bot tidak bisa mengirim pesan duluan, jadi
+  kalimatnya meminta customer mengabari lagi. Tes `no customer sentence admits to a technical problem...` menjaganya.
+- Alert Telegram juga dikirim saat server menjawab `needs_handover`, `payment_rejected`, atau `order_rejected`
+  (jawaban yang menyuruh bot handover), memuat `request_id` dan kode. Server tidak bisa melihat handover yang
+  dilakukan bot di Qontak; alert ini berdasarkan jawaban yang kita kirim.
+- Ringkasan durasi harian per endpoint belum dibuat; log per panggilan (`ms`) sudah ada.
+
 ## Belum termasuk
 
-- B4 ("Goodbye" 60 detik): pengaturan Qontak; cek di kanal WhatsApp asli.
-- B5: pembayaran lunas otomatis menjadi pesanan, dan baris hadiah untuk order chat.
-- B6: uji bayar sungguhan (PAID, lalu EXPIRED).
-- B7: waktu balas model; yang dikerjakan di sini hanya menjaga server di bawah 8 detik.
+- "Goodbye" 60 detik: pengaturan Qontak; cek di kanal WhatsApp asli.
+- Uji bayar sungguhan (PAID, lalu EXPIRED): butuh satu pembayaran nyata.
+- Waktu balas model; yang dikerjakan di sini hanya menjaga server di bawah 8 detik.

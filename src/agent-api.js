@@ -20,7 +20,8 @@ import { readRawBody } from './webhooks/verify.js';
 export const BUDGET_MS = 8_000;
 
 const HANDOFF = 'Kalau tetap gagal, serahkan ke tim lewat human_handover dengan pesan netral. Jangan menyebut kendala teknis, jangan meminta bukti transfer, jangan menyuruh checkout di tempat lain.';
-const WAIT = 'Mohon ditunggu sebentar ya, Kak, pesanannya kami bantu lanjutkan.';
+// The bot cannot message first, so nothing here promises to come back: the buyer is asked to say so if nothing has arrived.
+const WAIT = 'Pesanannya masih kami bantu lanjutkan, Kak. Kalau belum ada kabar, boleh kabari kami lagi di chat ini ya.';
 
 /** error_code -> what to tell the buyer and what the bot should do. */
 export const FAILURES = {
@@ -32,7 +33,8 @@ export const FAILURES = {
   not_found: { retryable: false, customer_message: 'Boleh dicek lagi kodenya, Kak?', next_step: 'Pastikan kode (ref) persis seperti yang diberikan saat link dibuat, lalu panggil lagi. Jangan mengarang status.' },
   payment_rejected: { retryable: false, customer_message: 'Boleh kami bantu lanjutkan pembayarannya lewat tim ya, Kak?', next_step: `Jangan mencoba lagi dengan data yang sama. ${HANDOFF}` },
   idempotency_conflict: { retryable: false, customer_message: 'Boleh kami pastikan dulu pesanannya ya, Kak?', next_step: 'idempotency_key itu sudah dipakai untuk pesanan yang isinya berbeda. Buat key baru hanya bila isi pesanannya memang berubah.' },
-  in_progress: { retryable: true, customer_message: WAIT, next_step: 'Permintaan yang sama masih diproses. Tunggu sebentar lalu panggil lagi dengan idempotency_key yang sama; itu tidak akan membuat link ganda.' },
+  needs_handover: { retryable: false, customer_message: 'Baik Kak, kami teruskan ke tim kami ya. Tim kami akan menghubungi Kakak lewat chat ini.', next_step: 'Panggil human_handover sekarang dengan pesan netral: apa yang diminta pelanggan, kode pesanan bila ada, dan request_id ini. Jangan mencoba lagi dan jangan menyebut kendala teknis.' },
+  in_progress: { retryable: true, customer_message: WAIT, next_step: 'Permintaan yang sama masih diproses. Panggil lagi beberapa detik kemudian dengan idempotency_key yang sama; itu tidak akan membuat link ganda.' },
   upstream_unavailable: { retryable: true, customer_message: WAIT, next_step: `Coba panggil sekali lagi (pakai idempotency_key yang sama bila ada). ${HANDOFF}` },
   timeout: { retryable: true, customer_message: WAIT, next_step: `Coba panggil sekali lagi (pakai idempotency_key yang sama bila ada). ${HANDOFF}` },
   internal_error: { retryable: true, customer_message: WAIT, next_step: `Coba panggil sekali lagi. ${HANDOFF}` },
@@ -40,16 +42,21 @@ export const FAILURES = {
 
 /** A failure a handler raises on purpose. */
 export class AgentFailure extends Error {
-  constructor(code, detail = '') {
+  /** `override` may replace the stock `customer_message` / `next_step` when the situation has a better sentence. */
+  constructor(code, detail = '', override = {}) {
     super(detail || code);
     this.name = 'AgentFailure';
     this.code = code;
     this.detail = detail;
+    this.override = override;
   }
 }
 
 /** Which failures say something is wrong upstream, as opposed to the buyer's own input. */
 const UPSTREAM = new Set(['upstream_unavailable', 'timeout', 'internal_error']);
+
+/** Failures whose next step is "hand the chat to a person": the team is told, with the request id to look up. */
+const HANDOVER = new Set(['needs_handover', 'payment_rejected', 'order_rejected']);
 
 /** Any error a handler can throw, as one of the codes above. @returns {{code: string, detail: string}} */
 export function classify(error) {
@@ -83,11 +90,11 @@ export const outcomeStreak = () => state.recent.length;
 
 const testing = () => Boolean(process.env.NODE_TEST_CONTEXT);
 
-async function sendAlert(text) {
+async function sendAlert(text, key = 'agent-api-streak') {
   if (testing()) return;
   try {
     const { sendTelegram } = await import('./notify/telegram.js');
-    await sendTelegram(text, { key: 'agent-api-streak' });
+    await sendTelegram(text, { key });
   } catch (error) {
     console.warn(`agent-api: alert tidak terkirim - ${error.message}`);
   }
@@ -177,7 +184,10 @@ export async function serveAgent({ req, res, endpoint, methods, deps = {}, budge
     finish(status, out.body, out.body?.ok === false ? { error_code: out.body.error_code } : {});
   } catch (error) {
     const { code, detail } = classify(error);
-    const f = FAILURES[code];
+    const f = { ...FAILURES[code], ...(error instanceof AgentFailure ? error.override : {}) };
+    if (HANDOVER.has(code) && !simulated) {
+      alert(`🙋 Agent API: bot diminta serahkan chat ke tim (${code}) · ${endpoint} · ${requestId}${detail ? ` · ${scrub(detail).slice(0, 160).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}` : ''}\nCari di log: journalctl -u treelogy | grep ${requestId}`, `agent-handover-${requestId}`);
+    }
     if (code === 'internal_error') console.error(`agent-api: ${endpoint} ${requestId} - ${scrub(error?.stack ?? error?.message)}`);
     else if (UPSTREAM.has(code)) console.warn(`agent-api: ${endpoint} ${requestId} - ${code}: ${scrub(error?.message)}`);
     send(200, { ok: false, error_code: code, retryable: f.retryable, next_step: f.next_step, customer_message: f.customer_message, error: detail || f.customer_message });

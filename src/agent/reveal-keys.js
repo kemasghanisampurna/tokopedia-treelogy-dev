@@ -16,7 +16,7 @@ import { recordActivity } from '../audit.js';
 
 /** Each key the bot's actions send in the `x-api-key` header. */
 export const KEYS = [
-  { id: 'payment', env: 'PAYMENT_API_KEY', label: 'Payment & order key', header: 'x-api-key', used: 'check_shipping, create_payment_link, check_payment, get_order_status' },
+  { id: 'payment', env: 'PAYMENT_API_KEY', label: 'Payment & order key', header: 'x-api-key', used: 'check_shipping, create_payment_link, check_payment, get_order_status, change_order, create_support_ticket' },
   { id: 'catalog', env: 'CATALOG_API_KEY', label: 'Catalog key', header: 'x-api-key', used: 'get_catalog' },
 ];
 

@@ -355,3 +355,11 @@ akan error (aplikasi membacanya dengan benar). Baca variabel dengan `grep`, buka
 - Log pengiriman webhook: Xendit → Developers → Webhook Logs.
 - Deploy: push ke `main` → webhook → `deploy.sh` (test, restart, smoke, rollback otomatis).
 - Mengganti `PAYMENT_API_KEY`: ubah di `/etc/treelogy/env`, restart service, perbarui header di Qontak.
+
+
+## Putaran 3: pesanan otomatis, hadiah, kalimat siap kirim
+
+Lihat `docs/agent-requests.md`. Ringkasnya: `POST /api/checkout-quote` dan `POST /api/payment-link` mengembalikan `gifts`,
+`customer_message`, dan `next_step`; link berisi `expires_at_text` (WITA); `GET /api/payment-link` membaca ulang Xendit saat
+PENDING, bisa dicari dengan `?phone=`, dan memuat `order_id` setelah PAID karena pesanan dashboard (sumber DP) dibuat otomatis.
+`items[]` boleh memakai `name` ("kapsul 90") selain `key` dan `variant_id`.

@@ -9,7 +9,8 @@ import { xenditConfig } from '../../src/payments/xendit.js';
  * Webhooks); Xendit sends the account's verification token in `x-callback-token`.
  * The body is only used to find the payment: whether it was really paid is read back
  * from Xendit over our own authenticated call, the same way the Shopify webhook only
- * trusts an order id. A failed read answers 500 so Xendit retries.
+ * trusts an order id. A failed read answers 500 so Xendit retries. Once the money is confirmed the
+ * order is written on the dashboard (src/payments/order.js); that never fails the callback.
  */
 export default async function handler(req, res, deps = {}) {
   const reply = (status, body) => {
@@ -32,7 +33,7 @@ export default async function handler(req, res, deps = {}) {
   if (!ref) return reply(200, { ok: true, ignored: true });
 
   try {
-    const out = await settleFromXendit(ref, { fetchImpl: deps.fetchImpl, hintPaidAt: payload?.paid_at ?? null });
+    const out = await settleFromXendit(ref, { fetchImpl: deps.fetchImpl, hintPaidAt: payload?.paid_at ?? null, ensure: deps.ensure ?? null });
     return reply(200, { ok: true, ignored: !out.found, status: out.status ?? null });
   } catch (error) {
     console.error(`webhook/xendit: ${ref} - ${error.message}`);

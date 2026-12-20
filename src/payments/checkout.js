@@ -6,7 +6,9 @@ import { fetchShippingRates, ShippingError } from './shipping.js';
 import { readDoc, writeDoc, updateDoc, deleteDoc } from '../store/index.js';
 import { AgentFailure } from '../agent-api.js';
 import { publicBaseUrl } from '../config.js';
-import { VARIANT_MAP } from '../agent/catalog.js';
+import { VARIANT_MAP, basketGifts, normalizeTitle, witaToday } from '../agent/catalog.js';
+import { loadAgentConfig } from '../agent/config-store.js';
+import { ensureOrder } from './order.js';
 
 /**
  * Turning a basket of variants into a Xendit payment link, and remembering it.
@@ -31,6 +33,21 @@ export class BasketError extends Error {
 }
 
 /**
+ * A product named in the buyer's own words ("kapsul 90", "moringa oil 30 ml") as a catalog row.
+ * One clear match or nothing: two products that both fit is a question for the buyer, not a guess.
+ */
+export function findByName(text) {
+  const wanted = normalizeTitle(text).replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!wanted) return { row: null, near: [] };
+  const hay = (row) => normalizeTitle(`${row.key} ${row.name}`).replace(/[^a-z0-9 ]+/g, ' ').replace(/_/g, ' ');
+  const exact = VARIANT_MAP.filter((row) => normalizeTitle(row.name) === wanted || row.key === wanted.replace(/ /g, '_'));
+  if (exact.length === 1) return { row: exact[0], near: [] };
+  const words = wanted.split(' ');
+  const near = VARIANT_MAP.filter((row) => words.every((w) => hay(row).includes(w)));
+  return { row: near.length === 1 ? near[0] : null, near };
+}
+
+/**
  * The caller's `items` as clean lines: a Shopify gid (a bare number is accepted), a whole
  * quantity between 1 and MAX_QUANTITY, and the same variant listed twice added up.
  */
@@ -39,12 +56,19 @@ export function cleanBasket(items) {
   if (items.length > MAX_LINES) throw new BasketError(`maksimal ${MAX_LINES} baris per pembayaran`);
   const merged = new Map();
   for (const [i, item] of items.entries()) {
-    // A product can be named by its catalog key (what the AI agent reads from /api/catalog).
-    const named = item?.key == null ? null : VARIANT_MAP.find((row) => row.key === String(item.key).trim());
+    // A product can be named by its catalog key (what the AI agent reads from /api/catalog), or in plain words.
+    let named = item?.key == null ? null : VARIANT_MAP.find((row) => row.key === String(item.key).trim());
     if (item?.key != null && !named) throw new BasketError(`items[${i}].key "${String(item.key).slice(0, 40)}" bukan produk di katalog`);
+    if (!named && item?.name != null && String(item.name).trim() && item?.variant_id == null) {
+      const { row, near } = findByName(item.name);
+      if (!row) throw new BasketError(near.length > 1
+        ? `items[${i}].name "${String(item.name).slice(0, 40)}" cocok dengan beberapa produk: ${near.slice(0, 5).map((r) => r.key).join(', ')}; pakai key salah satunya`
+        : `items[${i}].name "${String(item.name).slice(0, 40)}" tidak cocok dengan produk di katalog`);
+      named = row;
+    }
     const raw = named ? String(named.id) : String(item?.variant_id ?? '').trim();
     const match = /^(?:gid:\/\/shopify\/ProductVariant\/)?(\d{1,20})$/.exec(raw);
-    if (!match) throw new BasketError(`items[${i}] butuh key produk katalog (mis. kapsul_90) atau variant_id Shopify`);
+    if (!match) throw new BasketError(`items[${i}] butuh key produk katalog (mis. kapsul_90), nama produk, atau variant_id Shopify`);
     const quantity = item.quantity;
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_QUANTITY) {
       throw new BasketError(`items[${i}].quantity harus bilangan bulat 1-${MAX_QUANTITY}`);
@@ -193,6 +217,17 @@ export async function quoteBasket({ lines, address, choice = {}, discount = 0 },
   };
 }
 
+/** The gifts a basket earns today under the dashboard's current offers; never throws, because a gift is not worth failing an order for. */
+export async function giftsOf(items, { config = loadAgentConfig, today = witaToday() } = {}) {
+  try {
+    const { config: cfg } = await config();
+    return basketGifts(items, cfg.gifts, today);
+  } catch (error) {
+    console.warn(`checkout: hadiah tidak terbaca - ${error.message}`);
+    return [];
+  }
+}
+
 const IDEM_PATTERN = /^[A-Za-z0-9_.:-]{8,128}$/;
 const CLAIM_STALE_MS = 90_000;
 const idemDoc = (key) => `payments-idem/${crypto.createHash('sha256').update(key).digest('hex').slice(0, 40)}`;
@@ -248,11 +283,12 @@ export async function createPaymentLink({ lines, checkout, idempotencyKey = '' }
   }
 }
 
-async function createLink({ lines, checkout }, { variants = fetchVariants, shipping, fetchImpl, now = () => new Date() } = {}) {
+async function createLink({ lines, checkout }, { variants = fetchVariants, shipping, fetchImpl, now = () => new Date(), config } = {}) {
   const { customer, shipping_address, voucher_code, discount, note } = checkout;
   const quote = await quoteBasket({ lines, address: shipping_address, choice: checkout.shipping, discount }, { variants, ...(shipping ? { shipping } : {}) });
   const { items, subtotal, total } = quote;
   const shippingLine = quote.shipping;
+  const gifts = await giftsOf(items, config ? { config } : {});
   const ref = newRef();
 
   const invoice = await createInvoice({
@@ -278,6 +314,7 @@ async function createLink({ lines, checkout }, { variants = fetchVariants, shipp
     shipping: shippingLine,
     voucher_code,
     discount,
+    gifts,
     note,
     xendit_id: invoice.id,
     payment_url: invoice.invoice_url,
@@ -286,7 +323,31 @@ async function createLink({ lines, checkout }, { variants = fetchVariants, shipp
     paid_at: null,
   };
   await writeDoc(docKey(ref), record);
+  await indexByPhone(customer.phone, ref).catch((error) => console.warn(`checkout: indeks nomor HP gagal - ${error.message}`));
   return record;
+}
+
+// --- finding a payment from a phone number ------------------------------------------------------
+
+const phoneDoc = (phone) => `payments-phone/${phone}`;
+const PHONE_KEEP = 10;
+
+/** The refs a number has made, newest first, so "saya sudah transfer" in a new chat can be answered without a code. */
+async function indexByPhone(phone, ref) {
+  if (!phone) return;
+  await updateDoc(phoneDoc(phone), (doc) => ({ refs: [ref, ...(doc?.refs ?? []).filter((r) => r !== ref)].slice(0, PHONE_KEEP) }), { refs: [] });
+}
+
+/** The newest payment made with this phone number (any spelling of it), or null. */
+export async function findPaymentByPhone(raw) {
+  let phone;
+  try { phone = cleanPhone(raw); } catch { return null; }
+  const doc = await readDoc(phoneDoc(phone));
+  for (const ref of doc?.refs ?? []) {
+    const record = await getPayment(ref);
+    if (record) return record;
+  }
+  return null;
 }
 
 export async function getPayment(ref) {
@@ -302,14 +363,14 @@ const PAID = new Set(['PAID', 'SETTLED']);
  *
  * @returns {Promise<{found: boolean, status?: string, changed?: boolean}>}
  */
-export async function settleFromXendit(ref, { fetchImpl, hintPaidAt = null } = {}) {
+export async function settleFromXendit(ref, { fetchImpl, hintPaidAt = null, ensure = null, orderHooks = {} } = {}) {
   const record = await getPayment(ref);
   if (!record) return { found: false };
   const invoice = await getInvoice(record.xendit_id, { secretKey: xenditConfig().secretKey, fetchImpl });
-  if (invoice.external_id && invoice.external_id !== ref) return { found: true, status: record.status, changed: false };
+  if (invoice.external_id && invoice.external_id !== ref) return { found: true, status: record.status, changed: false, order_id: record.order_id ?? null };
   const paid = PAID.has(invoice.status) && (invoice.amount == null || Number(invoice.amount) === record.total);
   const next = paid ? 'PAID' : invoice.status === 'EXPIRED' ? 'EXPIRED' : null;
-  if (!next) return { found: true, status: record.status, changed: false };
+  if (!next) return { found: true, status: record.status, changed: false, order_id: record.order_id ?? null };
   let changed = false;
   const updated = await updateDoc(docKey(ref), (doc) => {
     changed = false; // fn can run again after a lost race: last run wins
@@ -317,5 +378,7 @@ export async function settleFromXendit(ref, { fetchImpl, hintPaidAt = null } = {
     changed = true;
     return { ...doc, status: next, paid_at: next === 'PAID' ? (invoice.paid_at ?? hintPaidAt ?? new Date().toISOString()) : doc.paid_at };
   });
-  return { found: true, status: (updated ?? record).status, changed };
+  // The money is in: the goods are owed, so the order is written now (and again on a later check if it could not be).
+  const orderId = (updated ?? record).status === 'PAID' ? (await (ensure ?? ensureOrder)(ref, { hooks: orderHooks })).order_id : null;
+  return { found: true, status: (updated ?? record).status, changed, order_id: orderId };
 }

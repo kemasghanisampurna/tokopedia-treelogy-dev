@@ -50,6 +50,8 @@ const ROUTES = {
   '/api/payment-link': './api/payment-link.js',
   '/api/checkout-quote': './api/checkout-quote.js',
   '/api/order-status': './api/order-status.js',
+  '/api/order-change-request': './api/order-change-request.js',
+  '/api/support-ticket': './api/support-ticket.js',
   '/api/deploy': './api/deploy.js',
   // Machine-to-machine, loopback only: the buyer-facing order editor on this VPS.
   '/api/internal/order-edit': './api/internal/order-edit.js',
