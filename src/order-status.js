@@ -56,6 +56,9 @@ const STAGE_TEXT = {
   returned: 'Dikembalikan (retur)',
   refunded: 'Dana sudah dikembalikan',
 };
+/** Whether an order may still be changed: paid and not yet with a courier. The one definition, shared with the change-request endpoint. */
+export const isChangeable = (stage) => stage === 'to_ship';
+
 export const statusText = (stage) => STAGE_TEXT[stage] ?? 'Status belum diketahui';
 
 /** Klik Resi's normalised statuses, in the buyer's words. */
@@ -346,7 +349,7 @@ async function detail(o, deps) {
     buyer: maskName(o.buyer),
     status: { stage, text: statusText(stage) },
     // Whether the buyer may still ask for a change: only while the parcel is paid for and not yet with a courier.
-    changeable: stage === 'to_ship',
+    changeable: isChangeable(stage),
     ...(stage === 'delivered' ? {
       delivered_at_text: tracker?.delivered_at_text || (Number(o.deliveredAt) > 0 ? humanWhen(Number(o.deliveredAt) * 1000, now) : ''),
       received_by_text: receivedByText(tracker),
@@ -377,7 +380,7 @@ function describe(d) {
 
 // --- the lookup ------------------------------------------------------------------------------
 
-const defaults = () => ({
+export const defaults = () => ({
   now: () => Date.now(),
   byTracking: async (awb) => (await import('./db/orders.js')).ordersByTracking(awb),
   byId: async (fragment) => (await import('./db/orders.js')).ordersMatchingId(fragment, { limit: 50 }),
@@ -447,6 +450,23 @@ export async function lookupOrders(q, injected = {}) {
     return confirmed(chosen, deps);
   }
 
+  const found = await matchByName(q, deps);
+  if (found.mode === 'none') {
+    return answer({ summary: 'Pesanan atas nama itu tidak ditemukan.', next_step: NOT_FOUND_STEP, customer_message: NOT_FOUND_MESSAGE }, [], 'Tidak ada pesanan yang cocok dengan nama itu.');
+  }
+  if (found.mode === 'fuzzy') return needMore(found.orders, { fuzzy: true });
+  if (found.mode === 'partial') return needMore(found.orders, { fuzzy: false, partial: true });
+  if (found.mode === 'ambiguous') return needMore(found.orders, { fuzzy: false });
+  return confirmed(found.orders, deps);
+}
+
+/**
+ * Orders by the buyer's name (plus a date, a channel, the phone's last digits), as one of:
+ * none, fuzzy (a spelling that merely sounds right), partial (a first name alone), ambiguous
+ * (two buyers), or ok (exactly one buyer, believed). Shared by the status lookup and the ticket endpoint.
+ */
+export async function matchByName(q, injected = {}) {
+  const deps = { ...defaults(), ...injected };
   let orders = await deps.recent();
   if (q.channel) orders = orders.filter((o) => o.channel === q.channel);
   if (q.date) {
@@ -457,22 +477,20 @@ export async function lookupOrders(q, injected = {}) {
   const { orders: hits, fuzzy } = searchOrders(orders, q.name);
   let matched = hits;
   if (q.phone) matched = matched.filter((o) => phoneDigits(o.buyerPhone).endsWith(q.phone) || (q.phone.length >= 9 && phoneDigits(o.buyerPhone) === q.phone));
-  if (!matched.length) {
-    return answer({ summary: 'Pesanan atas nama itu tidak ditemukan.', next_step: NOT_FOUND_STEP, customer_message: NOT_FOUND_MESSAGE }, [], 'Tidak ada pesanan yang cocok dengan nama itu.');
-  }
-  if (fuzzy) return needMore(matched, { fuzzy: true });
+  if (!matched.length) return { mode: 'none', orders: [] };
+  if (fuzzy) return { mode: 'fuzzy', orders: matched };
   // A first name and a rough date open nobody's order. Without the phone's last digits, the
   // name has to be the buyer's whole name - and two words at least - to be believed.
   if (!q.phone) {
     const asked = fold(q.name);
     const whole = matched.filter((o) => asked.includes(' ') && fold(o.buyer) === asked);
-    if (!whole.length) return needMore(matched, { fuzzy: false, partial: true });
+    if (!whole.length) return { mode: 'partial', orders: matched };
     matched = whole;
   }
   // The same name with another phone is another person.
   const buyers = new Set(matched.map((o) => `${fold(o.buyer)}|${phoneDigits(o.buyerPhone)}`));
-  if (buyers.size > 1) return needMore(matched, { fuzzy: false });
-  return confirmed(matched, deps);
+  if (buyers.size > 1) return { mode: 'ambiguous', orders: matched };
+  return { mode: 'ok', orders: matched };
 }
 
 /** One order by its exact number, as stored (for the endpoints that act on an order rather than describe it). Null when there is none. */

@@ -1,25 +1,24 @@
 import { serveAgent } from '../src/agent-api.js';
-import { createSupportTicket } from '../src/agent/team-requests.js';
+import { handleSupportTicket } from '../src/agent/support-tickets.js';
+import { sweepSoon } from '../src/agent/request-sweep.js';
 
 /**
- * A complaint the bot cannot solve by itself, written down so the team starts with the facts.
+ * A complaint the bot cannot settle, written down for the team (Qontak action `create_support_ticket`).
  *
- *   POST /api/support-ticket   { category: damaged | wrong_item | missing_item | lost | refund | side_effect,
- *                                order_id?, customer? { name?, phone? }, description, has_photo? }
- *   -> 200 { ok, ticket_id, category, customer_message, next_step }
+ *   POST /api/support-ticket   flat JSON, every value a string:
+ *     category (damaged | wrong_item | missing_item | lost | late | refund | side_effect | other, Indonesian words accepted),
+ *     description, order_id, customer_name, order_date, channel, phone_last4, has_photo, product, usage_days, daily_dose, idempotency_key
+ *   -> 200 { ok, request_id, result, error_code, retryable, customer_message, next_step, data }   (same vocabulary as order-change-request)
  *
- * Needs an order_id or a phone. The team is told on Telegram; the same complaint sent again the same
- * day updates the one ticket (a photo arriving later is added, not a second ticket). Refunds stay with
- * the team, but arrive as a ticket. Same `x-api-key` as the other agent endpoints.
+ * A complaint is kept even when its order is not found. The bot never sees a photo: `has_photo` says whether the customer
+ * sent one in the chat. Guards T0-T7 are in docs/agent-requests.md.
  */
 export default function handler(req, res, deps = {}) {
   return serveAgent({
-    req, res, deps, endpoint: 'support-ticket', methods: ['POST'],
+    req, res, deps, endpoint: 'support-ticket', methods: ['POST'], shape: 'v2', maxBody: 10 * 1024,
     run: async (ctx) => {
-      const body = await ctx.json();
-      ctx.note({ category: body?.category });
-      const out = await createSupportTicket(body, deps);
-      ctx.note({ ticket_id: out.ticket_id, replayed: out.replayed || undefined });
+      const out = await handleSupportTicket(await ctx.json(), ctx, deps);
+      sweepSoon({ orders: deps.orders, notify: deps.notify });
       return { body: out };
     },
   });

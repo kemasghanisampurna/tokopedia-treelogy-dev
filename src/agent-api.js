@@ -52,6 +52,24 @@ export class AgentFailure extends Error {
   }
 }
 
+/**
+ * The failure answer in the second shape (order-change-request, support-ticket): the same facts, spelled
+ * with `result` and one of three closed `next_step` words, so the bot has nothing to interpret.
+ */
+function v2Failure(code, f, detail) {
+  const asking = code === 'bad_request' || code === 'not_found';
+  return {
+    ok: false,
+    result: code === 'bad_request' ? 'needs_info' : code === 'not_found' ? 'not_found' : 'failed',
+    error_code: code === 'bad_request' ? 'invalid_input' : code,
+    retryable: f.retryable,
+    customer_message: f.customer_message,
+    next_step: asking ? 'ASK_CUSTOMER' : 'SEND_MESSAGE_THEN_HANDOVER',
+    data: {},
+    error: detail || f.customer_message,
+  };
+}
+
 /** Which failures say something is wrong upstream, as opposed to the buyer's own input. */
 const UPSTREAM = new Set(['upstream_unavailable', 'timeout', 'internal_error']);
 
@@ -128,12 +146,12 @@ async function simulate(what, budgetMs) {
 
 /**
  * @param {{
- *   req, res, endpoint: string, methods: string[], deps?: object, budgetMs?: number,
+ *   req, res, endpoint: string, methods: string[], deps?: object, shape?: 'v1'|'v2', maxBody?: number, budgetMs?: number,
  *   log?: (line: object) => void, alert?: (text: string) => void,
  *   run: (ctx: {req, url: URL, deps: object, requestId: string, json: () => Promise<any>, note: (fields: object) => void}) => Promise<{status?: number, body: object}>
  * }} options
  */
-export async function serveAgent({ req, res, endpoint, methods, deps = {}, budgetMs = deps.budgetMs ?? BUDGET_MS, log = (line) => console.log(`agent-api ${JSON.stringify(line)}`), alert = sendAlert, run }) {
+export async function serveAgent({ req, res, endpoint, methods, deps = {}, shape = 'v1', maxBody = 64 * 1024, budgetMs = deps.budgetMs ?? BUDGET_MS, log = (line) => console.log(`agent-api ${JSON.stringify(line)}`), alert = sendAlert, run }) {
   const requestId = newRequestId();
   const started = Date.now();
   const logFields = {};
@@ -164,7 +182,7 @@ export async function serveAgent({ req, res, endpoint, methods, deps = {}, budge
   const ctx = {
     req, url, deps, requestId,
     json: async () => {
-      const text = await readRawBody(req, 64 * 1024);
+      const text = await readRawBody(req, maxBody).catch(() => { throw new AgentFailure('bad_request', 'body terlalu besar'); });
       if (!text.trim()) return {};
       try { return JSON.parse(text); } catch { throw new AgentFailure('bad_request', 'body harus JSON yang valid'); }
     },
@@ -190,7 +208,9 @@ export async function serveAgent({ req, res, endpoint, methods, deps = {}, budge
     }
     if (code === 'internal_error') console.error(`agent-api: ${endpoint} ${requestId} - ${scrub(error?.stack ?? error?.message)}`);
     else if (UPSTREAM.has(code)) console.warn(`agent-api: ${endpoint} ${requestId} - ${code}: ${scrub(error?.message)}`);
-    send(200, { ok: false, error_code: code, retryable: f.retryable, next_step: f.next_step, customer_message: f.customer_message, error: detail || f.customer_message });
+    send(200, shape === 'v2'
+      ? v2Failure(code, f, detail)
+      : { ok: false, error_code: code, retryable: f.retryable, next_step: f.next_step, customer_message: f.customer_message, error: detail || f.customer_message });
     finish(200, { ok: false }, { error_code: code });
   } finally {
     clearTimeout(timer);

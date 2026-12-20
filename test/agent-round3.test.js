@@ -14,8 +14,6 @@ process.env.PUBLIC_BASE_URL = 'https://api.example.test';
 
 const { default: paymentLink } = await import('../api/payment-link.js');
 const { default: quoteApi } = await import('../api/checkout-quote.js');
-const { default: changeApi } = await import('../api/order-change-request.js');
-const { default: ticketApi } = await import('../api/support-ticket.js');
 const { default: statusApi } = await import('../api/order-status.js');
 const { default: catalogApi } = await import('../api/catalog.js');
 const { closeStore, resetStore, readDoc } = await import('../src/store/index.js');
@@ -227,108 +225,6 @@ test('when the order cannot be written the team is told, the payment stays paid,
 
 test('goods the catalog cannot place are named, not silently dropped', () => {
   assert.throws(() => orderFromPayment({ ref: 'TLG-X-1', items: [{ variant_id: 'gid://shopify/ProductVariant/1', quantity: 1, price: 1000 }], customer: { phone: '081234567890' }, shipping_address: ADDRESS, shipping: { cost: 0 } }), /tanpa SKU/);
-});
-
-// ---------------------------------------------------------------- A2: change an order
-
-const ORDER = (over = {}) => ({
-  channel: 'manual', id: 'DP-TLG-AAA-111', createdAt: Math.floor(Date.parse('2026-12-20T02:00:00Z') / 1000), stage: 'to_ship', status: 'MANUAL',
-  total: 922000, buyer: 'Budi Santoso', buyerPhone: '081234567890', lines: [{ sku: 'OMC-90-001', name: 'Moringa Capsules', qty: 2 }], ...over,
-});
-const orders = (list) => ({ byId: async (fragment) => list.filter((o) => String(o.id).toLowerCase().includes(String(fragment).toLowerCase())), now: () => Date.parse('2026-12-20T08:00:00Z') });
-const NEW_ADDRESS = { name: 'Siti', address1: 'Jl. Kenanga 9', city: 'Surabaya', province: 'Jawa Timur', zip: '60111' };
-
-test('an address change on a paid, unshipped order is written down, the team is told once, and the buyer is told it is noted', async () => {
-  const notes = [];
-  const deps = { orders: orders([ORDER()]), notify: (html) => notes.push(html), now: () => Date.parse('2026-12-20T08:00:00Z') };
-  const body = { order_id: 'DP-TLG-AAA-111', type: 'address', shipping_address: NEW_ADDRESS, phone: '7890' };
-  const r = await call(changeApi, { body }, deps);
-  assert.equal(r.json.ok, true);
-  assert.equal(r.json.accepted, true);
-  assert.match(r.json.change_id, /^CR-\d{6}-[0-9A-F]{4}$/);
-  assert.equal(r.json.customer_message, 'Permintaan ganti alamat untuk pesanan DP-TLG-AAA-111 sudah kami catat ya, Kak. Kami kabari di chat ini setelah diperbarui.');
-  assert.equal(notes.length, 1);
-  assert.match(notes[0], /Jl\. Kenanga 9, Surabaya/);
-  assert.match(notes[0], /Nomor HP pemesan cocok/);
-  assert.equal((await readDoc(`change-requests/${r.json.change_id}`)).status, 'open');
-
-  const retry = await call(changeApi, { body }, deps);
-  assert.equal(retry.json.change_id, r.json.change_id, 'a retry is the same request');
-  assert.equal(retry.json.replayed, true);
-  assert.equal(notes.length, 1, 'and the team is not told twice');
-});
-
-test('an item change names the new goods, and a phone that does not match stops it', async () => {
-  const notes = [];
-  const deps = { orders: orders([ORDER()]), notify: (html) => notes.push(html) };
-  const ok = await call(changeApi, { body: { order_id: 'DP-TLG-AAA-111', type: 'items', items: [{ key: 'powder_45', quantity: 1 }] } }, deps);
-  assert.equal(ok.json.accepted, true);
-  assert.match(notes[0], /1x Moringa Powder 45 gr/);
-  assert.match(notes[0], /BELUM dicek/, 'no phone given: the team is warned to verify');
-
-  const wrong = await call(changeApi, { body: { order_id: 'DP-TLG-AAA-111', type: 'address', shipping_address: NEW_ADDRESS, phone: '0000' } }, deps);
-  assert.equal(wrong.json.accepted, false);
-  assert.equal(wrong.json.reason, 'phone_mismatch');
-  assert.equal(notes.length, 1, 'nothing was sent to the team for it');
-});
-
-test('a parcel already with the courier cannot be changed here, and the buyer is told who to ask', async () => {
-  const shipped = ORDER({ stage: 'shipping', carrier: 'JNE', tracking: 'JNE123456789' });
-  const r = await call(changeApi, { body: { order_id: 'DP-TLG-AAA-111', type: 'address', shipping_address: NEW_ADDRESS } }, { orders: orders([shipped]), notify: () => assert.fail('no notification for a refusal') });
-  assert.equal(r.json.ok, true);
-  assert.equal(r.json.accepted, false);
-  assert.equal(r.json.reason, 'already_shipped');
-  assert.match(r.json.customer_message, /dikoordinasikan langsung dengan kurir/);
-  assert.match(r.json.customer_message, /JNE123456789/);
-
-  const missing = await call(changeApi, { body: { order_id: 'DP-NOPE-999', type: 'address', shipping_address: NEW_ADDRESS } }, { orders: orders([]), notify: () => {} });
-  assert.equal(missing.json.ok, false);
-  assert.equal(missing.json.error_code, 'not_found');
-  assert.match(missing.json.customer_message, /nomor pesanannya/);
-});
-
-// ---------------------------------------------------------------- A3: tickets
-
-test('a damaged-product ticket asks for the photo, and the photo arriving updates the same ticket', async () => {
-  const notes = [];
-  const deps = { notify: (html) => notes.push(html), now: () => Date.parse('2026-12-20T08:00:00Z') };
-  const body = { category: 'damaged', order_id: 'DP-TLG-AAA-111', customer: { name: 'Budi', phone: '081234567890' }, description: 'Botol oil bocor di dalam kardus' };
-  const r = await call(ticketApi, { body }, deps);
-  assert.equal(r.json.ok, true);
-  assert.match(r.json.ticket_id, /^TKT-\d{6}-[0-9A-F]{4}$/);
-  assert.match(r.json.customer_message, /foto produk dan kemasannya/);
-  assert.match(r.json.next_step, /has_photo true/);
-  assert.equal(notes.length, 1);
-  assert.match(notes[0], /BELUM ada/);
-
-  const withPhoto = await call(ticketApi, { body: { ...body, has_photo: true } }, deps);
-  assert.equal(withPhoto.json.ticket_id, r.json.ticket_id);
-  assert.equal(withPhoto.json.replayed, true);
-  assert.match(withPhoto.json.customer_message, /Foto yang Kakak kirim sudah kami terima/);
-  assert.equal(notes.length, 2, 'the team hears that the photo came');
-  assert.match(notes[1], /pembaruan/);
-
-  const again = await call(ticketApi, { body: { ...body, has_photo: true } }, deps);
-  assert.equal(again.json.ticket_id, r.json.ticket_id);
-  assert.equal(notes.length, 2, 'the same thing again tells nobody anything new');
-});
-
-test('refund and side-effect tickets: refund is the team\'s, side effects are flagged urgent, and a ticket needs to know whose', async () => {
-  const notes = [];
-  const deps = { notify: (html) => notes.push(html) };
-  const refund = await call(ticketApi, { body: { category: 'refund', order_id: 'DP-TLG-AAA-111', description: 'Minta uang kembali' } }, deps);
-  assert.match(refund.json.customer_message, /refund Kakak sudah kami catat dengan nomor tiket TKT-/);
-  assert.doesNotMatch(refund.json.customer_message, /foto/i);
-
-  const side = await call(ticketApi, { body: { category: 'side_effect', customer: { phone: '081234567890' }, description: 'Mual setelah minum kapsul' } }, deps);
-  assert.match(side.json.customer_message, /tenaga kesehatan/);
-  assert.ok(notes.some((n) => /PRIORITAS/.test(n)));
-
-  const nobody = await call(ticketApi, { body: { category: 'lost', description: 'Paket tidak sampai' } }, deps);
-  assert.equal(nobody.json.ok, false);
-  assert.equal(nobody.json.error_code, 'bad_request');
-  const unknown = await call(ticketApi, { body: { category: 'cuci_gudang', order_id: 'x', description: 'x' } }, deps);
-  assert.equal(unknown.json.error_code, 'bad_request');
 });
 
 // ---------------------------------------------------------------- B4: order status

@@ -26,39 +26,123 @@ Gudang dan pengikut stok diberi tahu seperti pesanan lain.
   dijawab "belum masuk". Jika Xendit tidak terjangkau, jawaban memakai catatan terakhir.
 - `customer_message` dan `next_step` per status (PAID, PENDING, EXPIRED), `expires_at_text` dalam WITA.
 
-## A2. `POST /api/order-change-request`
+## Kontrak `order-change-request` dan `support-ticket` (final, 20 Des 2026)
+
+Kode: `src/agent/request-core.js` (kosakata, normalisasi, guard penyalahgunaan, Telegram), `change-requests.js`,
+`support-tickets.js`, `request-sweep.js`. Tes: `test/agent-requests.test.js` (40 tes, termasuk tes 1-35 dari brief).
+
+### Prinsip
+
+- Pemanggilnya model bahasa di belakang form yang hanya mengenal **string datar**. Nilai bisa kosong, `"null"`, `"-"`,
+  `"n/a"`, atau `{{variabel}}` yang tidak terganti: semuanya dianggap **tidak diisi**. Array dikirim sebagai string JSON
+  (`new_items`) dan juga diterima sebagai array asli; JSON rusak = pertanyaan (`invalid_input`), bukan 500.
+- Server yang memutuskan. Dua endpoint ini **hanya mencatat** dan memberi tahu tim; Shopify, marketplace, stok, dan Xendit
+  tidak disentuh. `before`, snapshot pesanan, tanggal beli, dan garansi dihitung server dari data pesanan.
+- Semua hasil yang bisa ditindaklanjuti HTTP 200. Hanya key salah yang 401 (dan 405/503 untuk metode salah dan server belum
+  dikonfigurasi). Body maksimal 10 KB (lebih = `invalid_input`).
+
+### Bentuk jawaban
 
 ```json
-{ "order_id": "DP-TLG-...", "type": "address", "shipping_address": { "address1": "...", "city": "...", "province": "...", "zip": "60111" }, "phone": "7890", "note": "..." }
-{ "order_id": "DP-TLG-...", "type": "items", "items": [{ "key": "powder_45", "quantity": 1 }] }
+{ "ok": true, "request_id": "rq_...", "result": "accepted", "error_code": null, "retryable": false,
+  "customer_message": "...", "next_step": "SEND_MESSAGE_ONLY", "data": {} }
 ```
 
-- Hanya pesanan `to_ship` (sudah dibayar, belum ke kurir). `unpaid`, `shipping`, dan `delivered` dijawab `accepted: false`
-  dengan `reason` dan kalimat yang sesuai (paket di kurir: perubahan dikoordinasikan dengan kurir, resinya disebut).
-- `phone` (4 digit terakhir nomor pesanan) opsional: kalau diisi dan tidak cocok, ditolak (`phone_mismatch`); kalau tidak
-  diisi, tim diberi tahu di notifikasi bahwa pemesan belum diverifikasi. Permintaan baru hanya dicatat, tim yang mengubah.
-- Disimpan di `change-requests/<CR-id>`; Telegram ke tim. Permintaan yang sama dua kali memberi `change_id` yang sama dan
-  tidak mengirim notifikasi kedua.
-- Pesanan tidak ketemu: `not_found` dengan kalimat meminta nomor pesanan.
+`result`: `accepted | duplicate | rejected | needs_info | not_found | failed` (`ok` true hanya untuk `accepted` dan `duplicate`).
+`next_step`: `SEND_MESSAGE_ONLY | SEND_MESSAGE_THEN_HANDOVER | ASK_CUSTOMER`. `error_code` dari daftar tertutup
+(`ERROR_CODES` di `request-core.js`). Kosakata ini dikunci oleh fungsi `reply()`: jawaban di luar daftar tidak bisa dibuat
+(tes `the vocabulary is closed`). Kegagalan tak terduga dan mode uji (`x-agent-test-fail`) memakai bentuk yang sama
+(`result: failed`, `next_step: SEND_MESSAGE_THEN_HANDOVER`, `data: {}`), dan mode uji tidak menulis apa pun dan tidak
+mengirim Telegram.
 
-## A3. `POST /api/support-ticket`
+`customer_message` tidak kosong dan dijaga satu tes atas seluruh kalimat yang dihasilkan: tanpa "sistem", "error", "server",
+"gagal", "saya", "Anda", "tunggu sebentar", tanda pisah panjang, emoji, nominal rupiah, "tiket #", alamat, nomor HP, email.
 
-`category`: `damaged | wrong_item | missing_item | lost | refund | side_effect`; `order_id` atau `customer.phone` wajib;
-`description` wajib; `has_photo` opsional.
+Perbedaan kecil dari brief: `request_id` berawalan `rq_` (sama dengan endpoint lain dan dengan pencarian log
+`journalctl -u treelogy | grep rq_...`), bukan `req_`.
 
-- Balasan: `ticket_id` (`TKT-yymmdd-xxxx`), `customer_message` per kategori, `next_step`. Rusak/salah kirim/kurang meminta foto
-  bila `has_photo` belum true; setelah foto masuk bot memanggil lagi dengan `has_photo: true` dan tiket yang sama diperbarui
-  (tim diberi tahu foto sudah ada). `side_effect` ditandai PRIORITAS dan memuat anjuran konsultasi ke tenaga kesehatan.
-  `refund` tetap diputuskan tim, tapi datanya sudah rapi.
-- Keluhan yang sama (kategori + pesanan + nomor) di hari yang sama adalah tiket yang sama.
-- Disimpan di `support-tickets/<id>`; Telegram ke tim. Belum ada daftar tiket di dashboard: tim bekerja dari notifikasi.
+### `POST /api/order-change-request`
+
+Parameter resmi (alias lama tetap diterima): `order_id`, `type`, `phone_last4`, `recipient_name`, `recipient_phone`,
+`address1`, `district`, `city`, `province`, `zip`, `new_items`, `note`, `idempotency_key`.
+Alias: `order_no`/`no_pesanan` (order_id), `phone`/`last4`/`no_hp` (phone_last4), `address`/`alamat` (address1),
+`kota`, `provinsi`, `kode_pos`, `items` (new_items), `catatan`; objek `shipping_address` juga dibaca. Field lain
+(termasuk `price`, `total`, `discount`) **diabaikan dan namanya dicatat** di log baris panggilan (`ignored_fields`).
+
+| Guard | Yang diperiksa | Jawaban kalau gagal |
+|---|---|---|
+| G0 | `x-api-key` | HTTP 401 |
+| G1 | `order_id`, `type` (sinonim: alamat; produk/product/item/varian/jumlah). Yang tak pernah diubah di sini (harga, diskon, voucher, ongkir, total, hadiah, bayar, kurir, batal, refund) | `needs_info`/`invalid_input`; yang tak boleh diubah: `rejected`/`field_not_changeable` + handover |
+| rate | 5 permintaan per jam per order per endpoint | `rejected`/`too_many_requests` + handover |
+| G2 | pesanan ada (pencarian yang sama dengan `order-status`) | `not_found`, `ASK_CUSTOMER` |
+| G3 | `phone_last4` cocok dengan nomor di pesanan. Tiga salah dalam sejam mengunci pesanan 1 jam (alert Telegram sekali); panggilan berikutnya, walau benar, `verification_locked` + handover. Tanpa `phone_last4`: lanjut, `verified:false`, Telegram memperingatkan | `rejected`/`verification_failed`, `ASK_CUSTOMER` |
+| G4 | channel: marketplace (Tokopedia, Shopee, TikTok) `channel_not_changeable`, jelaskan lewat aplikasinya; manual selain WhatsApp (DP) diteruskan ke tim | `SEND_MESSAGE_ONLY` / handover |
+| G5 | tahap `to_ship` saja, lewat `isChangeable()` yang **sama** dengan `changeable` di `order-status` (tes 20) | `already_shipped` (kurir dan resi disebut, handover), `not_paid`, `order_closed` |
+| G6 | isi valid dan berbeda. Alamat: jalan, kota, provinsi, kode pos 5 digit, wilayah dicek ke Shopify (fungsi ongkir yang sama; kalau Shopify tak terjangkau, lanjut dan tim diberi tahu "wilayah belum dicek"). Produk: `key` katalog atau nama biasa ("kapsul 180"), jumlah 1-20, stok | `address_rejected`, `item_unavailable`, `invalid_input` (`needs_info`, `ASK_CUSTOMER`); sama dengan sekarang: `no_change` |
+| G7 | permintaan yang sama persis = `duplicate`, **tanpa Telegram baru** | `duplicate`, `ok:true` |
+| G8 | satu permintaan `open` per order per type; isi berbeda **memperbarui** catatan itu (riwayat bertambah) dan Telegram berlabel `DIPERBARUI` | `accepted`, `updated_existing:true` |
+| G9 | simpan dulu, Telegram kemudian. Simpan gagal: `failed`, `retryable:true`, handover. Telegram gagal: tetap `accepted`, pesan diantrekan dan dikirim ulang oleh sapuan | |
+
+Perubahan produk: selisih harga dihitung server dengan fungsi `checkout-quote` (pesanan WhatsApp: seluruh quote termasuk
+ongkir dan gratis ongkir dari catatan pembayarannya; pesanan lain: barang saja) dan disimpan di `price_diff` bersama
+perubahan hadiah dan peringatan turun di bawah batas gratis ongkir. **Angkanya tidak pernah masuk `customer_message`.**
+
+### `POST /api/support-ticket`
+
+Parameter resmi: `category`, `description`, `order_id`, `customer_name`, `order_date`, `channel`, `phone_last4`,
+`has_photo`, `product`, `usage_days`, `daily_dose`, `idempotency_key`. `category` menerima kata Indonesia
+(rusak/penyok/segel, salah kirim, kurang, hilang, belum sampai/telat, efek samping/alergi/mual/gatal, refund) dan
+**tidak dikenal jadi `other`, tidak ditolak**. `has_photo` hanya penanda (`"true"`, `"1"`, `"ya"`): bot tidak melihat foto,
+tim melihatnya di chat Qontak.
+
+| Guard | Yang diperiksa |
+|---|---|
+| T0 | `x-api-key` (401) |
+| T1 | `description` minimal 5 karakter (dipotong 1000), kategori dipetakan, `order_id` atau nama |
+| T2 | pesanan lewat `order_id`, atau nama + tanggal + channel (pencocokan `order-status`). Lebih dari satu cocok = `needs_info`. **Tidak ketemu = tiket tetap dibuat** dengan `order_matched:false` |
+| T3 | `phone_last4` dicek bila ada (guard kunci yang sama). Refund wajib dan harus cocok. Keluhan `side_effect` tidak pernah ditolak karena nomor: hanya `verified:false` |
+| T4 | rusak/salah kirim/kurang: pesanan harus sudah dikirim atau diterima (`not_delivered_yet`, `order_closed`). `late`/`lost`: di bawah ambang (7 hari kerja, `SUPPORT_LATE_DAYS`) `still_in_transit` dengan posisi paket, tanpa tiket; di atasnya tiket dibuat |
+| T5 | rusak/salah kirim/kurang tanpa foto: tiket `waiting_photo`, `ASK_CUSTOMER`; foto menyusul memperbarui tiket yang sama jadi `open` |
+| T6 | satu tiket aktif per order (atau per kontak) per kategori; panggilan berikutnya menambah riwayat. Isi sama = `duplicate`; tiket tanpa aktivitas 14 hari tidak ikut dipakai lagi |
+| T7 | simpan, lalu Telegram (antrean ulang bila gagal) |
+
+Refund: `within_guarantee` (60 hari sejak tanggal beli) dihitung server dan disimpan di tiket, **tidak dikirim ke bot**, dan
+tidak pernah menolak; tim memutuskan. `side_effect`: `priority:"high"`, kalimat memuat hentikan konsumsi dan konsultasi ke
+dokter atau tenaga kesehatan, label PRIORITAS. Nomor rekening, kartu, CVV, PIN, OTP, dan NIK dalam `description`/`note`
+diganti `[disembunyikan]` sebelum disimpan dan sebelum ke Telegram (nomor HP dibiarkan). Perbedaan kecil dari brief:
+refund tanpa pesanan yang cocok dijawab `not_found` (tidak bisa diverifikasi), bukan tiket.
+
+### Konsistensi dan keamanan
+
+- Satu sumber: `changeable`/tahap/kurir/resi dari `order-status`; harga dari `checkout-quote`; nama produk dari resolver
+  katalog yang sama; normalisasi nomor HP satu fungsi; waktu simpan UTC dan tampil WITA.
+- Jawaban dan `data` tidak pernah memuat alamat lama, nomor HP, nama penerima, atau email. Alamat lama hanya ada di Telegram tim.
+- Log per panggilan: `request_id`, endpoint, `order_id`, `result`, `error_code`, `guard`, durasi, `ignored_fields`. Tanpa nomor HP dan alamat.
+- Disimpan di `change-requests/<CR-...>` dan `support-tickets/<TKT-...>` dengan `history` (tidak ada penghapusan).
+
+### Menutup permintaan (catatan terbuka di brief)
+
+Tim bekerja dari Telegram dan belum punya layar untuk menandai selesai, jadi penutupan **otomatis**
+(`src/agent/request-sweep.js`, paling sering tiap 10 menit, setelah jawaban terkirim): permintaan ubah alamat/produk
+menjadi `done` saat pesanannya pindah dari `to_ship`; tiket menjadi `resolved` setelah 14 hari tanpa aktivitas.
+Perintah `/done` di Telegram belum dibuat (butuh webhook masuk dari Telegram). Sapuan yang sama mengirim ulang pesan
+Telegram yang tertolak.
+
+### Daftar parameter untuk Qontak
+
+**`change_order`** → `POST /api/order-change-request`: `order_id`, `type`, `phone_last4`, `recipient_name`,
+`recipient_phone`, `address1`, `district`, `city`, `province`, `zip`, `new_items`, `note`.
+
+**`create_support_ticket`** → `POST /api/support-ticket`: `category`, `description`, `order_id`, `customer_name`,
+`order_date`, `channel`, `phone_last4`, `has_photo`, `product`, `usage_days`, `daily_dose`.
+
+Header: `x-api-key` (Payment & order key) dan `Content-Type: application/json`. Semua parameter bertipe string.
+Bot membaca `customer_message` apa adanya dan mengikuti `next_step`:
+`SEND_MESSAGE_ONLY` kirim dan selesai; `SEND_MESSAGE_THEN_HANDOVER` kirim lalu panggil `human_handover`;
+`ASK_CUSTOMER` kirim pertanyaannya, tunggu jawaban, panggil endpoint yang sama lagi.
 
 ## Pasang di Qontak
 
-Dua action baru, header `x-api-key` = Payment & order key (lihat menu AI Agent):
-
-- `change_order`: `POST /api/order-change-request`. Deskripsi: "Panggil kalau pelanggan minta ganti alamat atau isi pesanan
-  yang belum dikirim. Kirim order_id, type, dan data barunya. Kirim customer_message apa adanya."
-- `create_support_ticket`: `POST /api/support-ticket`. Deskripsi: "Panggil untuk keluhan produk rusak, salah kirim, kurang,
-  paket hilang, permintaan refund, atau keluhan setelah memakai produk. Kirim customer_message apa adanya."
-- `check_payment` boleh dipanggil dengan `?phone=` bila customer tidak punya kode TLG.
+Dua action di atas, deskripsi singkat: "Panggil kalau pelanggan minta ganti alamat atau isi pesanan yang belum dikirim" dan
+"Panggil untuk keluhan produk rusak, salah kirim, kurang, paket hilang atau terlambat, refund, atau keluhan setelah memakai
+produk". `check_payment` boleh dipanggil dengan `?phone=` bila customer tidak punya kode TLG.
