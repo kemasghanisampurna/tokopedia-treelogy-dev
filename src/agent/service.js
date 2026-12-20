@@ -4,6 +4,7 @@ import { cached, invalidate } from '../cache.js';
 import { STOREFRONT, VARIANT_MAP, buildCatalog } from './catalog.js';
 import { loadAgentConfig, defaultConfig } from './config-store.js';
 import { loadDiscounts } from './discounts.js';
+import { loadPicks } from './discount-picks.js';
 
 /**
  * The catalogue as the bot receives it, assembled from its two sources.
@@ -58,8 +59,8 @@ export const forgetStorefront = () => invalidate('agent:storefront');
 /**
  * @returns {Promise<{status: 200|503, body: object, warnings?: object[], meta?: object, today?: string}>}
  */
-export async function loadCatalog({ products = storefrontProducts, config = loadAgentConfig, discounts = loadDiscounts, now = new Date() } = {}) {
-  const [feed, cfg, codes] = await Promise.allSettled([products(), config(), discounts()]);
+export async function loadCatalog({ products = storefrontProducts, config = loadAgentConfig, discounts = loadDiscounts, picks = loadPicks, now = new Date() } = {}) {
+  const [feed, cfg, codes, chosen] = await Promise.allSettled([products(), config(), discounts(), picks()]);
   if (feed.status === 'rejected') {
     console.warn(`agent: katalog tidak tersedia - ${feed.reason?.message ?? feed.reason}`);
     return { status: 503, body: { ok: false, error: 'catalog_unavailable' } };
@@ -69,7 +70,7 @@ export async function loadCatalog({ products = storefrontProducts, config = load
     ? cfg.value
     : { config: defaultConfig(), source: 'fallback', problem: 'config could not be read', updatedAt: null, updatedBy: null };
   // loadDiscounts never rejects either; a stand-in that does leaves the codes "unknown", not "none".
-  const built = buildCatalog({ storefrontProducts: feed.value, config: settled.config, configSource: settled.source, now, discounts: codes.status === 'fulfilled' ? codes.value : null });
+  const built = buildCatalog({ storefrontProducts: feed.value, config: settled.config, configSource: settled.source, now, discounts: codes.status === 'fulfilled' ? codes.value : null, picks: chosen.status === 'fulfilled' ? chosen.value : [] });
   if (built.warnings.length) {
     console.warn(`agent: ${built.warnings.length} varian tidak cocok lewat id - ${built.warnings.map((w) => `${w.key}:${w.how}`).join(', ')}`);
   }

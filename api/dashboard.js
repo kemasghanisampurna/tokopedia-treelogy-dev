@@ -16,6 +16,7 @@ import { loadCatalog, forgetStorefront } from '../src/agent/service.js';
 import { revealKeys, keyStatus } from '../src/agent/reveal-keys.js';
 import { isKlikResiConfigured } from '../src/shipments/klikresi.js';
 import { loadDiscounts, forgetDiscounts } from '../src/agent/discounts.js';
+import { loadPicks, addPicks, removePick } from '../src/agent/discount-picks.js';
 import { loadAgentConfig, saveShipping, saveItem, deleteItem } from '../src/agent/config-store.js';
 import { KINDS as AGENT_KINDS, witaToday, rupiahText as agentRupiah } from '../src/agent/catalog.js';
 import { findUser, can, canView, homeView, listUsers, inviteUser, renewInvite, updateUser, removeUser, touchLogin, ROLES, STATUS } from '../src/users.js';
@@ -489,7 +490,7 @@ const ACTION_MENU = {
   mass_arrange: 'process', fulfil: 'process', manual_invoice: 'manual',
   label_printed: 'labels', label_assign: 'labels', label_unassign: 'labels', reviews_sync: 'reviews', refresh_order: 'orders', refund_order: 'orders', gift_add: 'orders', gift_remove: 'orders', discard_manual: 'manual',
   manual_update: 'manual',
-  agent_shipping: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent',
+  agent_shipping: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent', agent_discount_add: 'agent', agent_discount_remove: 'agent',
   user_invite: 'users', user_resend: 'users', user_role: 'users', user_status: 'users', user_delete: 'users',
   mcp_disconnect: 'users', mcp_revoke_user: 'users', mcp_send_link: 'users',
 };
@@ -641,6 +642,24 @@ async function handleAgentWrite(action, form, user) {
     };
   }
 
+  // Which of Shopify's discount codes the AI agent may offer. The codes themselves are Shopify's.
+  if (action === 'agent_discount_add') {
+    const { added } = await addPicks(form.getAll('id'), by);
+    if (!added.length) return { view: 'agent', message: 'Those discount codes were already sent to the AI agent' };
+    const codes = added.map((p) => p.code).join(', ');
+    return {
+      view: 'agent', message: `${added.length === 1 ? 'Discount code' : 'Discount codes'} ${codes} added to the AI agent`,
+      audit: { menu: 'agent', verb: 'add', target: `discount ${codes}`, summary: `Sent discount ${added.length === 1 ? 'code' : 'codes'} ${codes} to the AI agent`, changes: added.map((p) => ({ field: 'discount sent to the bot', to: p.code })) },
+    };
+  }
+  if (action === 'agent_discount_remove') {
+    const { removed } = await removePick(String(form.get('id') ?? ''), by);
+    return {
+      view: 'agent', message: `Discount code ${removed.code} is no longer sent to the AI agent`,
+      audit: { menu: 'agent', verb: 'delete', target: `discount ${removed.code}`, summary: `Stopped sending discount code ${removed.code} to the AI agent`, changes: [{ field: 'discount sent to the bot', from: removed.code }] },
+    };
+  }
+
   const kind = String(form.get('kind') ?? '');
   if (!Object.hasOwn(AGENT_KINDS, kind)) throw new Error('unknown offer type');
   const one = AGENT_KINDS[kind].one;
@@ -696,7 +715,7 @@ export async function handleWrite(form, ip, user, csrf) {
     throw new Error(`the ${ROLES[user.role]?.label ?? user.role} role can only view, not change`);
   }
 
-  if (action === 'agent_shipping' || action === 'agent_item_save' || action === 'agent_item_delete') {
+  if (['agent_shipping', 'agent_item_save', 'agent_item_delete', 'agent_discount_add', 'agent_discount_remove'].includes(action)) {
     return handleAgentWrite(action, form, user);
   }
 
@@ -2584,12 +2603,13 @@ export default async function handler(req, res) {
       const meta = await loadAgentConfig();
       // Shopify's discount codes, read once and shared with the catalog below (one cached read).
       const discounts = await loadDiscounts();
-      const catalog = await loadCatalog({ config: async () => meta, discounts: async () => discounts });
+      const picks = await loadPicks();
+      const catalog = await loadCatalog({ config: async () => meta, discounts: async () => discounts, picks: async () => picks });
       const shop = loadShopifyConfig().domain.replace(/\.myshopify\.com$/, '');
       console.log(`dashboard/agent: katalog ${catalog.status}, config ${meta.source}`);
       send(200, renderAgent({
         catalog, meta, endpoint: `${publicBaseUrl()}/api/catalog`, keyed: Boolean(process.env.CATALOG_API_KEY), keys: keyStatus(), klikresi: isKlikResiConfigured(),
-        discounts, shopAdminUrl: shop ? `https://admin.shopify.com/store/${shop}/discounts` : '',
+        discounts, picks, shopAdminUrl: shop ? `https://admin.shopify.com/store/${shop}/discounts` : '',
         today: catalog.today ?? witaToday(), user, csrf, flash, range, errors: {}, shopeeShop: null, generatedAt: Date.now(),
       }));
       return;

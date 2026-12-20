@@ -9,7 +9,7 @@ action `get_catalog`; edited on the dashboard's **AI Agent** menu.
 |---|---|---|
 | Prices, compare-at, stock of 17 variants | `https://treelogy.com/products.json?limit=250` (public) | ≤ 1 minute (in-process cache, 10 min stale on failure) |
 | Free shipping, promos, gifts (gifts per variant, edited on the product row) | store doc `agent/cs-config.json`, edited on **AI Agent** | the next call |
-| **Discount vouchers** | Shopify's own code discounts, read-only (`discountNodes`, scope `read_discounts`); listed and searchable under **AI Agent > Discount voucher**, never created there | within a minute |
+| **Discount vouchers** | Shopify's own code discounts, read-only (`discountNodes`, scope `read_discounts`). **Nothing is sent until a person chooses it**: AI Agent > Discount voucher > *Add discount to AI agent* opens a searchable list of Shopify's codes to tick from. The choice is stored in `agent/discount-picks.json`; the codes are never created here | within a minute |
 | Fallback when the store is empty, unreadable or invalid | `config/cs_config.default.json` (`config_source: "fallback"`) | — |
 
 Only the 17 rows in `VARIANT_MAP` (`src/agent/catalog.js`) count: pinned variant id first, title
@@ -18,7 +18,7 @@ never read. A row that cannot be found is sent as `available: false`, `price_tex
 dashboard shows a warning.
 
 Dates are WITA (Asia/Makassar). An offer is sent while `starts_at <= today <= ends_at`; `null`
-means no limit, and `ends_at` counts: a promo ending 30 Nov is offered all of 30 Nov. Vouchers follow Shopify's own status instead: `vouchers` holds the codes Shopify calls active, that have not run out of uses **and are for everyone** (a code made for one customer or a segment, e.g. a 100%-off make-good, is listed on the dashboard and never sent to the bot); `vouchers_status` is `ok`, or `unavailable` when they could not be read (no `read_discounts` scope, or Shopify down) - then `vouchers` is empty and the bot must say it cannot check codes right now, not that none exist.
+means no limit, and `ends_at` counts: a promo ending 30 Nov is offered all of 30 Nov. Vouchers follow Shopify's own status instead: `vouchers` holds only the codes a person added to the AI agent that Shopify still calls active and that have not run out of uses (the picker marks a code made for one customer or a segment, e.g. a 100%-off make-good, so it is not ticked by accident); none chosen = `[]` with `vouchers_status: "ok"`; `vouchers_status` is `ok`, or `unavailable` when they could not be read (no `read_discounts` scope, or Shopify down) - then `vouchers` is empty and the bot must say it cannot check codes right now, not that none exist.
 
 ## Env (`/etc/treelogy/env` on the VPS, never committed)
 

@@ -4,6 +4,8 @@ import { normalizeDiscount, fetchDiscounts, loadDiscounts, forgetDiscounts, toVo
 import { buildCatalog, VARIANT_MAP } from '../src/agent/catalog.js';
 import { defaultConfig, saveItem, deleteItem } from '../src/agent/config-store.js';
 import { loadCatalog } from '../src/agent/service.js';
+import { loadPicks, addPicks, removePick, PICKS_DOC } from '../src/agent/discount-picks.js';
+import { deleteDoc, closeStore } from '../src/store/index.js';
 import { renderAgent } from '../src/pages/agent.js';
 
 /**
@@ -20,6 +22,9 @@ const node = (over = {}) => ({
     context: { __typename: 'DiscountBuyerSelectionAll' }, codes: { nodes: [{ code: 'HEMAT10' }] }, ...over,
   },
 });
+
+test.after(async () => { await closeStore(); });
+test.beforeEach(async () => { await deleteDoc(PICKS_DOC); });
 
 test('a Shopify code discount becomes one tidy row, dates read as WITA', () => {
   assert.deepEqual(normalizeDiscount(node()), {
@@ -82,87 +87,179 @@ const rows = () => [
   normalizeDiscount(node({ title: 'Habis', usageLimit: 5, asyncUsageCount: 5, codes: { nodes: [{ code: 'FULL' }] } })),
   normalizeDiscount(node({ title: 'Nanti', status: 'SCHEDULED', codes: { nodes: [{ code: 'SOON' }] } })),
 ];
+rows().forEach((r, i) => { r.id = String(i + 1); });
+const withIds = () => rows().map((r, i) => ({ ...r, id: String(i + 1) }));
 
 const storefront = () => VARIANT_MAP.map((r) => ({ handle: r.handle, variants: [{ id: r.id, title: r.title, price: '100000.00', available: true }] }));
+const pick = (id, code = 'X') => ({ id, code, name: code, added_by: { name: 'Dewi', email: 'd@x.id' }, added_at: 1 });
+const catalogWith = (discounts, picks) => buildCatalog({ storefrontProducts: storefront(), config: defaultConfig(), configSource: 'dashboard', discounts, picks }).body;
 
-test('the bot is offered only the codes a buyer can use today', () => {
-  const body = buildCatalog({ storefrontProducts: storefront(), config: defaultConfig(), configSource: 'dashboard', discounts: { status: 'ok', items: rows() } }).body;
+test('nothing is sent to the bot until somebody chooses it', () => {
+  const body = catalogWith({ status: 'ok', items: withIds() }, []);
+  assert.deepEqual(body.vouchers, []);
+  assert.equal(body.vouchers_status, 'ok', 'an empty choice is a known state, not an outage');
+  assert.deepEqual(catalogWith({ status: 'ok', items: withIds() }).vouchers, []);
+});
+
+test('the bot is given exactly the codes that were chosen, in the shape it has always had', () => {
+  const body = catalogWith({ status: 'ok', items: withIds() }, [pick('1')]);
   assert.deepEqual(body.vouchers.map((v) => v.code), ['HEMAT10']);
   assert.deepEqual(Object.keys(body.vouchers[0]), ['id', 'name', 'code', 'detail', 'ends_at']);
-  assert.equal(body.vouchers_status, 'ok');
   assert.equal(body.vouchers[0].detail, '10% off entire order • Minimum purchase of Rp700,000');
+});
+
+test('a chosen code that has since ended, run out or vanished from Shopify is no longer offered', () => {
+  const body = catalogWith({ status: 'ok', items: withIds() }, [pick('1'), pick('2'), pick('3'), pick('4'), pick('99')]);
+  assert.deepEqual(body.vouchers.map((v) => v.code), ['HEMAT10']);
 });
 
 test('when Shopify cannot be read the bot is told so, not that there are no codes', () => {
   for (const status of ['unavailable', 'no_access', 'not_configured']) {
-    const body = buildCatalog({ storefrontProducts: storefront(), config: defaultConfig(), configSource: 'dashboard', discounts: { status, items: [] } }).body;
+    const body = catalogWith({ status, items: [] }, [pick('1')]);
     assert.deepEqual(body.vouchers, []);
     assert.equal(body.vouchers_status, 'unavailable', status);
   }
-  const absent = buildCatalog({ storefrontProducts: storefront(), config: defaultConfig(), configSource: 'dashboard' }).body;
-  assert.equal(absent.vouchers_status, 'unavailable');
+  assert.equal(catalogWith(undefined, [pick('1')]).vouchers_status, 'unavailable');
 });
 
 test('vouchers typed into the dashboard config no longer reach the bot', () => {
   const config = defaultConfig();
   assert.ok(config.vouchers.length > 0, 'the repo default still carries one');
-  const body = buildCatalog({ storefrontProducts: storefront(), config, configSource: 'dashboard', discounts: { status: 'ok', items: [] } }).body;
-  assert.deepEqual(body.vouchers, []);
+  assert.deepEqual(buildCatalog({ storefrontProducts: storefront(), config, configSource: 'dashboard', discounts: { status: 'ok', items: withIds() }, picks: [] }).body.vouchers, []);
 });
 
-test('the catalog loader reads the discounts too, and survives them failing', async () => {
+test('the catalog loader reads the choices too, and survives them failing', async () => {
   const products = async () => storefront();
   const config = async () => ({ config: defaultConfig(), source: 'dashboard', problem: null, updatedAt: null, updatedBy: null });
-  const good = await loadCatalog({ products, config, discounts: async () => ({ status: 'ok', items: rows() }) });
+  const good = await loadCatalog({ products, config, discounts: async () => ({ status: 'ok', items: withIds() }), picks: async () => [pick('1')] });
   assert.deepEqual(good.body.vouchers.map((v) => v.code), ['HEMAT10']);
-  const bad = await loadCatalog({ products, config, discounts: async () => { throw new Error('boom'); } });
+  const bad = await loadCatalog({ products, config, discounts: async () => { throw new Error('boom'); }, picks: async () => [pick('1')] });
   assert.equal(bad.status, 200);
   assert.equal(bad.body.vouchers_status, 'unavailable');
+  const noPicks = await loadCatalog({ products, config, discounts: async () => ({ status: 'ok', items: withIds() }), picks: async () => { throw new Error('store down'); } });
+  assert.deepEqual(noPicks.body.vouchers, [], 'a choice that cannot be read sends nothing');
 });
 
-test('a voucher can no longer be created, changed or deleted from the dashboard', async () => {
-  const by = { id: 'o', name: 'O', email: 'o@x.id' };
-  await assert.rejects(() => saveItem('vouchers', { name: 'V', code: 'ABC', detail: 'x' }, '', by), /Shopify/);
-  await assert.rejects(() => deleteItem('vouchers', 'hargatetap', by), /Shopify/);
+// --- choosing ---------------------------------------------------------------------------------
+
+const by = { id: 'u1', name: 'Dewi', email: 'dewi@treelogy.com' };
+const shopify = async () => ({ status: 'ok', items: withIds() });
+
+test('nothing is chosen at first', async () => {
+  assert.deepEqual(await loadPicks(), []);
 });
 
-// --- the page ---------------------------------------------------------------------------
+test('choosing a code stores which one, who chose it and when', async () => {
+  const out = await addPicks(['1'], by, { discounts: shopify, now: () => 1_000 });
+  assert.deepEqual(out.added.map((p) => p.code), ['HEMAT10']);
+  const stored = await loadPicks();
+  assert.deepEqual(stored.map((p) => [p.id, p.code, p.added_by.name, p.added_at]), [['1', 'HEMAT10', 'Dewi', 1_000]]);
+});
 
-const page = async ({ discounts, role = 'owner' }) => renderAgent({
+test('choosing the same code twice keeps one, and several can be chosen at once', async () => {
+  await addPicks(['1'], by, { discounts: shopify });
+  const again = await addPicks(['1'], by, { discounts: shopify });
+  assert.deepEqual(again.added, []);
+  assert.equal((await loadPicks()).length, 1);
+  const rowsMore = async () => ({ status: 'ok', items: [...withIds(), { ...normalizeDiscount(node({ codes: { nodes: [{ code: 'B2' }] } })), id: '7' }, { ...normalizeDiscount(node({ codes: { nodes: [{ code: 'B3' }] } })), id: '8' }] });
+  const many = await addPicks(['7', '8'], by, { discounts: rowsMore });
+  assert.deepEqual(many.added.map((p) => p.code), ['B2', 'B3']);
+  assert.equal((await loadPicks()).length, 3);
+});
+
+test('only a code that exists in Shopify and is active can be chosen', async () => {
+  await assert.rejects(() => addPicks(['99'], by, { discounts: shopify }), /not in Shopify/);
+  await assert.rejects(() => addPicks(['2'], by, { discounts: shopify }), /not active/);
+  await assert.rejects(() => addPicks([], by, { discounts: shopify }), /choose/i);
+  await assert.rejects(() => addPicks(['1'], by, { discounts: async () => ({ status: 'no_access', items: [] }) }), /could not be read/);
+  assert.deepEqual(await loadPicks(), []);
+});
+
+test('a choice can be taken back', async () => {
+  await addPicks(['1'], by, { discounts: shopify });
+  const out = await removePick('1', by);
+  assert.equal(out.removed.code, 'HEMAT10');
+  assert.deepEqual(await loadPicks(), []);
+  await assert.rejects(() => removePick('1', by), /no longer/);
+});
+
+// --- the page ---------------------------------------------------------------------------------
+
+const page = async ({ discounts, picks = [], role = 'owner' }) => renderAgent({
   catalog: { status: 503, body: {}, warnings: [] }, meta: { config: defaultConfig(), source: 'dashboard', problem: null, updatedAt: null, updatedBy: null },
-  endpoint: 'https://api.example/api/catalog', keyed: true, keys: [], discounts, shopAdminUrl: 'https://admin.shopify.com/store/treelogy/discounts',
+  endpoint: 'https://api.example/api/catalog', keyed: true, keys: [], discounts, picks, shopAdminUrl: 'https://admin.shopify.com/store/treelogy/discounts',
   today: '2026-12-20', user: { id: 'o', email: 'o@x.id', name: 'O', role, status: 'active' }, csrf: 'c', flash: null,
   range: { preset: '7d', from: '2026-12-14', to: '2026-12-20', label: '7 hari', clamped: false }, errors: {}, shopeeShop: null, generatedAt: Date.now(),
 });
 
-test('the section is "Discount voucher", lists what Shopify has, searchable, with nothing to add', async () => {
-  const html = await page({ discounts: { status: 'ok', items: rows() } });
+test('the section starts empty, with one button, and the list and search are behind it', async () => {
+  const html = await page({ discounts: { status: 'ok', items: withIds() } });
   assert.match(html, /<h3 id="ag-h-discounts">Discount voucher/);
-  assert.match(html, /1 active of 4/);
-  for (const code of ['HEMAT10', 'OLD', 'FULL', 'SOON']) assert.ok(html.includes(`>${code}<`), code);
+  assert.match(html, /0 sent to the AI agent/);
+  assert.match(html, /No discount is sent to the AI agent/);
+  assert.match(html, /Add discount to AI agent/);
+  // The list of everything Shopify has lives in the picker, which opens from the button.
+  assert.match(html, /<dialog[^>]*id="ag-dc-pick"/);
   assert.match(html, /id="ag-dc-search"/);
-  assert.match(html, /admin\.shopify\.com\/store\/treelogy\/discounts/);
+  // The picker lists Shopify's active codes; an ended or not-yet-started one is not choosable at all,
+  // and one that has run out is shown but cannot be ticked.
+  const picker = html.split('id="ag-dc-pick"')[1].split('</dialog>')[0];
+  assert.ok(picker.includes('>HEMAT10<'));
+  assert.ok(picker.includes('>FULL<') && /value="3"[^>]*disabled/.test(picker));
+  assert.ok(!picker.includes('>OLD<') && !picker.includes('>SOON<'));
+  assert.ok(!html.split('id="ag-dc-pick"')[0].includes('>HEMAT10<'), 'nothing from Shopify is listed outside the picker until it is chosen');
   assert.ok(!/Add voucher/i.test(html));
-  assert.ok(!/data-ag-new="vouchers"/.test(html));
   assert.ok(!/id="ag-h-vouchers"/.test(html));
   for (const [, body] of html.matchAll(/<script>([\s\S]*?)<\/script>/g)) new Function(body);
+});
+
+test('a chosen code is listed under the section, with a way to take it back', async () => {
+  const html = await page({ discounts: { status: 'ok', items: withIds() }, picks: [pick('1', 'HEMAT10')] });
+  assert.match(html, /1 sent to the AI agent/);
+  assert.match(html, /agent_discount_remove/);
+  assert.ok(!/No discount is sent to the AI agent/.test(html));
+  const sent = html.split('id="ag-dc-sent"')[1].split('</ul>')[0];
+  assert.ok(sent.includes('>HEMAT10<'));
+  assert.ok(!sent.includes('>OLD<'));
+});
+
+test('a chosen code that Shopify has ended says so instead of pretending to be sent', async () => {
+  const html = await page({ discounts: { status: 'ok', items: withIds() }, picks: [pick('2', 'OLD')] });
+  assert.match(html, /Not being sent/i);
+  assert.match(html, /0 sent to the AI agent/);
+});
+
+test('the picker marks a code for one customer or a segment, so nobody sends it by accident', async () => {
+  const personal = { ...normalizeDiscount(node({ context: { __typename: 'DiscountCustomers' }, codes: { nodes: [{ code: 'CARE10163BACK' }] } })), id: '9' };
+  const html = await page({ discounts: { status: 'ok', items: [...withIds(), personal] } });
+  assert.match(html, /For specific customers/);
+  assert.match(html, />CARE10163BACK</);
+});
+
+test('a code already chosen is not offered again in the picker', async () => {
+  const html = await page({ discounts: { status: 'ok', items: withIds() }, picks: [pick('1', 'HEMAT10')] });
+  const picker = html.split('id="ag-dc-pick"')[1].split('</dialog>')[0];
+  assert.ok(!picker.includes('>HEMAT10<'));
+});
+
+test('a viewer sees what is sent but has no button to change it', async () => {
+  const html = await page({ discounts: { status: 'ok', items: withIds() }, picks: [pick('1', 'HEMAT10')], role: 'viewer' });
+  assert.ok(html.includes('>HEMAT10<'));
+  assert.ok(!/Add discount to AI agent/.test(html));
+  assert.ok(!/id="ag-dc-pick"/.test(html));
+  assert.ok(!/agent_discount_remove/.test(html));
 });
 
 test('without the permission the page says exactly what to grant', async () => {
   const html = await page({ discounts: { status: 'no_access', items: [], problem: 'needs read_discounts' } });
   assert.match(html, /read_discounts/);
-  assert.match(html, /Shopify/);
+  assert.ok(!/Add discount to AI agent/.test(html), 'nothing to choose from');
 });
 
 test('an outage offers a retry and does not pretend there are no discounts', async () => {
   const html = await page({ discounts: { status: 'unavailable', items: [] } });
   assert.match(html, /Try again/);
   assert.ok(!/No discount codes/i.test(html));
-});
-
-test('a viewer sees the same list', async () => {
-  const html = await page({ discounts: { status: 'ok', items: rows() }, role: 'viewer' });
-  assert.ok(html.includes('>HEMAT10<'));
 });
 
 test('the toVoucher shape is what the bot has always had', () => {
@@ -180,19 +277,24 @@ test('who a code is for is read from Shopify\'s own buyer selection', () => {
   assert.equal(audience(undefined), 'restricted', 'not knowing who it is for is not "everyone"');
 });
 
-test('only a code for everyone is offered: CARE10163BACK (100% off, one customer) never reaches the bot', () => {
-  const personal = normalizeDiscount(node({ title: 'CARE10163BACK', summary: '100% off Organic Moringa Capsules (2 months) • For 1 customer', context: { __typename: 'DiscountCustomers' }, codes: { nodes: [{ code: 'CARE10163BACK' }] } }));
-  const segment = normalizeDiscount(node({ context: { __typename: 'DiscountCustomerSegments' }, codes: { nodes: [{ code: 'WHATSAPP5' }] } }));
-  const open = normalizeDiscount(node());
-  const body = buildCatalog({ storefrontProducts: storefront(), config: defaultConfig(), configSource: 'dashboard', discounts: { status: 'ok', items: [personal, segment, open] } }).body;
-  assert.deepEqual(body.vouchers.map((v) => v.code), ['HEMAT10']);
+// --- through the dashboard's write path -----------------------------------------------------
+
+const { handleWrite } = await import('../api/dashboard.js');
+const owner = { id: 'owner', email: 'o@x', name: 'Owner', role: 'owner', status: 'active' };
+const viewer = { id: 'v', email: 'v@x', name: 'Viewer', role: 'viewer', status: 'active' };
+const form = (pairs) => { const f = new URLSearchParams(); for (const [k, v] of pairs) f.append(k, v); return f; };
+
+test('a viewer can neither add nor take back a discount for the AI agent', async () => {
+  await assert.rejects(() => handleWrite(form([['action', 'agent_discount_add'], ['id', '1']]), '127.0.0.1', viewer, 'c'), /can only view/);
+  await assert.rejects(() => handleWrite(form([['action', 'agent_discount_remove'], ['id', '1']]), '127.0.0.1', viewer, 'c'), /can only view/);
 });
 
-test('the page shows a personal code but says it is not sent to the bot', async () => {
-  const personal = normalizeDiscount(node({ context: { __typename: 'DiscountCustomers' }, codes: { nodes: [{ code: 'CARE10163BACK' }] } }));
-  const html = await page({ discounts: { status: 'ok', items: [normalizeDiscount(node()), personal] } });
-  assert.match(html, /1 active of 2/);
-  assert.match(html, /specific customers/i);
-  assert.match(html, />CARE10163BACK</);
-  assert.match(html, /not sent to the bot/i);
+test('adding with nothing ticked, or while Shopify cannot be read, is refused and stores nothing', async () => {
+  await assert.rejects(() => handleWrite(form([['action', 'agent_discount_add']]), '127.0.0.1', owner, 'c'), /choose at least one/);
+  await assert.rejects(() => handleWrite(form([['action', 'agent_discount_add'], ['id', '1']]), '127.0.0.1', owner, 'c'), /could not be read/);
+  assert.deepEqual(await loadPicks(), []);
+});
+
+test('taking back a discount that is not chosen says so, and is logged as a refusal by the caller', async () => {
+  await assert.rejects(() => handleWrite(form([['action', 'agent_discount_remove'], ['id', '1']]), '127.0.0.1', owner, 'c'), /no longer chosen/);
 });

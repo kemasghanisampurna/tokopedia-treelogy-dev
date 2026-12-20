@@ -128,41 +128,95 @@ const DC_STATUS = {
 const DC_WHO = { everyone: 'For everyone', customers: 'For specific customers', segments: 'For a customer segment', restricted: 'Restricted audience' };
 const DC_KIND = { amount_off: 'Amount off', buy_x_get_y: 'Buy X get Y', free_shipping: 'Free shipping', app: 'App discount', other: 'Discount' };
 
-function discountRow(d, i) {
-  const status = DC_STATUS[d.status] ?? DC_STATUS.expired;
-  const spent = d.usage_limit && d.times_used >= d.usage_limit;
-  const when = d.starts_at && d.ends_at ? `${day(d.starts_at)} – ${day(d.ends_at)}` : d.ends_at ? `until ${day(d.ends_at)}` : d.starts_at ? `from ${day(d.starts_at)}` : 'no end date';
-  const used = d.usage_limit ? `${d.times_used} of ${d.usage_limit} used` : `${d.times_used} used`;
-  const hay = [d.code, ...(d.codes ?? []), d.name, d.summary, DC_KIND[d.kind]].join(' ').toLowerCase();
-  return `<li class="ag-it ag-it--${d.status}" data-dc data-hay="${escape(hay)}">
+const dcWhen = (d) => (d.starts_at && d.ends_at ? `${day(d.starts_at)} – ${day(d.ends_at)}` : d.ends_at ? `until ${day(d.ends_at)}` : d.starts_at ? `from ${day(d.starts_at)}` : 'no end date');
+const dcUsed = (d) => (d.usage_limit ? `${d.times_used} of ${d.usage_limit} used` : `${d.times_used} used`);
+const dcSpent = (d) => Boolean(d.usage_limit && d.times_used >= d.usage_limit);
+
+/** One code that is being sent to the AI agent (or was, and Shopify has since ended it). */
+function sentRow({ pick, d, csrf, editable }) {
+  const live = d && isOffered(d);
+  const name = d?.name ?? pick.name ?? pick.code;
+  const why = !d ? 'no longer in Shopify' : dcSpent(d) ? 'used up' : d.status === 'scheduled' ? 'not started yet' : 'ended in Shopify';
+  const remove = editable ? `<form method="post" data-confirm-text="Stop sending ${escape(pick.code)} to the AI agent? It stops offering this code from its next answer.">
+      ${hidden(csrf, 'agent_discount_remove')}<input type="hidden" name="id" value="${escape(pick.id)}">
+      <button class="ag-btn ag-btn--bad um__act--bad" type="submit" aria-label="Stop sending ${escape(pick.code)} to the AI agent">${svg('trash')}<span>Remove</span></button>
+    </form>` : '';
+  return `<li class="ag-it ag-it--${live ? 'active' : 'expired'}">
     <div class="ag-it__head">
-      <h4 class="ag-it__name">${escape(d.name)}</h4>
-      <span class="ag-st ag-st--${spent ? 'off' : status.tone}"><i aria-hidden="true"></i>${spent ? 'Used up' : status.label}<span class="ag-st__n">· ${isOffered(d) ? 'sent to the bot' : d.status === 'active' && !spent ? 'not sent to the bot' : 'not sent'}</span></span>
+      <h4 class="ag-it__name">${escape(name)}</h4>
+      <span class="ag-st ag-st--${live ? 'good' : 'warn'}"><i aria-hidden="true"></i>${live ? 'Sent to the AI agent' : `Not being sent<span class="ag-st__n">· ${escape(why)}</span>`}</span>
     </div>
     <div class="ag-it__row">
-      <code class="ag-code" id="ag-dc-code-${i}">${escape(d.code)}</code>
-      <button class="ag-copy ag-copy--sm" type="button" data-copy="#ag-dc-code-${i}" aria-label="Copy code ${escape(d.code)}">${ico('copy')}</button>
-      <span class="ag-it__when">${escape(when)}</span>
+      <code class="ag-code">${escape(pick.code)}</code>
+      ${d ? `<span class="ag-it__when">${escape(dcWhen(d))}</span>` : ''}
     </div>
-    ${d.summary ? `<p class="ag-it__detail">${escape(d.summary)}</p>` : ''}
-    <p class="ag-it__meta"><span>${escape(DC_KIND[d.kind] ?? 'Discount')} &middot; ${escape(DC_WHO[d.audience] ?? DC_WHO.restricted)} &middot; ${escape(used)}${d.codes?.length > 1 ? ` &middot; ${d.codes.length} codes` : ''}</span></p>
+    ${d?.summary ? `<p class="ag-it__detail">${escape(d.summary)}</p>` : ''}
+    ${d ? `<p class="ag-it__meta"><span>${escape(DC_KIND[d.kind] ?? 'Discount')} &middot; ${escape(DC_WHO[d.audience] ?? DC_WHO.restricted)} &middot; ${escape(dcUsed(d))}</span></p>` : ''}
+    ${pick.added_by?.name ? `<p class="ag-it__meta"><span>Added by ${escape(pick.added_by.name)}${pick.added_at ? `, ${escape(when(pick.added_at))}` : ''}</span></p>` : ''}
+    ${remove}
   </li>`;
 }
 
-function discountSection({ discounts = { status: 'not_configured', items: [] }, shopAdminUrl = '' }) {
+/** One code in the picker: a checkbox, and what it is, so nobody ticks a personal code by accident. */
+function optionRow(d, i) {
+  const off = dcSpent(d);
+  const hay = [d.code, ...(d.codes ?? []), d.name, d.summary, DC_KIND[d.kind], DC_WHO[d.audience]].join(' ').toLowerCase();
+  const personal = d.audience !== 'everyone';
+  return `<li class="ag-dc__opt${off ? ' is-off' : ''}" data-dc data-hay="${escape(hay)}">
+    <label>
+      <input type="checkbox" name="id" value="${escape(d.id)}" data-code="${escape(d.code)}" data-restricted="${personal ? escape(DC_WHO[d.audience] ?? DC_WHO.restricted) : ''}"${off ? ' disabled' : ''}>
+      <span class="ag-dc__txt">
+        <span class="ag-dc__top"><code class="ag-code" id="ag-dc-code-${i}">${escape(d.code)}</code><span class="ag-dc__who${personal ? ' is-personal' : ''}">${escape(DC_WHO[d.audience] ?? DC_WHO.restricted)}</span>${off ? '<span class="ag-dc__who">Used up</span>' : ''}</span>
+        <span class="ag-dc__name">${escape(d.name)}</span>
+        ${d.summary ? `<span class="ag-dc__sum">${escape(d.summary)}</span>` : ''}
+        <span class="ag-dc__sum">${escape(DC_KIND[d.kind] ?? 'Discount')} &middot; ${escape(dcWhen(d))} &middot; ${escape(dcUsed(d))}</span>
+      </span>
+    </label>
+  </li>`;
+}
+
+function discountPicker({ choices, csrf }) {
+  return `<dialog class="ag-ed ag-dcp" id="ag-dc-pick" aria-labelledby="ag-dc-title">
+    <form method="post" class="ag-ed__form" id="ag-dc-form">
+      ${hidden(csrf, 'agent_discount_add')}
+      <header class="ag-ed__head">
+        <span class="ag-sec__ico" aria-hidden="true">${ico('vouchers')}</span>
+        <div><h2 id="ag-dc-title">Add discount to AI agent</h2><p>Codes read live from Shopify. Tick the ones the AI agent may offer; nothing is sent until you add it.</p></div>
+        <button class="ag-x" type="button" data-dc-close aria-label="Close">${svg('close')}</button>
+      </header>
+      <div class="ag-ed__body">
+        <div class="ag-dc__find"><input id="ag-dc-search" type="search" placeholder="Search code, name or what it does" autocomplete="off" aria-label="Search Shopify discount codes">
+          <span class="ag-dc__n" id="ag-dc-n" aria-live="polite"></span></div>
+        <ul class="ag-dc__list" id="ag-dc-list">${choices.map(optionRow).join('')}</ul>
+        <p class="ag-empty" id="ag-dc-none" hidden>No discount code matches that.</p>
+        ${choices.length ? '' : '<p class="ag-empty">Every active code in Shopify is already sent to the AI agent.</p>'}
+      </div>
+      <footer class="ag-ed__foot">
+        <span class="ag-dc__sel" id="ag-dc-sel">0 selected</span>
+        <button class="ag-btn" type="button" data-dc-close>Cancel</button>
+        <button class="ag-go" type="submit" id="ag-dc-go" disabled>${svg('check')}<span>Add to AI agent</span></button>
+      </footer>
+    </form>
+  </dialog>`;
+}
+
+function discountSection({ discounts = { status: 'not_configured', items: [] }, picks = [], shopAdminUrl = '', csrf = '', editable = false }) {
   const items = discounts.items ?? [];
-  const offered = items.filter(isOffered).length;
+  const byId = new Map(items.map((d) => [d.id, d]));
+  const sent = picks.filter((p) => byId.get(p.id) && isOffered(byId.get(p.id))).length;
+  const chosen = new Set(picks.map((p) => p.id));
+  const choices = items.filter((d) => d.status === 'active' && !chosen.has(d.id));
   const open = shopAdminUrl
     ? `<a class="ag-btn" href="${escape(shopAdminUrl)}" target="_blank" rel="noopener noreferrer" title="Create or change discounts in Shopify">${ico('link')}<span>Open in Shopify</span></a>`
     : '';
+  const add = editable && discounts.status === 'ok'
+    ? `<button class="ag-btn ag-btn--add" type="button" id="ag-dc-open">${svg('plus')}<span>Add discount to AI agent</span></button>`
+    : '';
   let body;
   if (discounts.status === 'ok') {
-    body = items.length
-      ? `<div class="ag-dc__find"><input id="ag-dc-search" type="search" placeholder="Search code, name or what it does" autocomplete="off" aria-label="Search discount vouchers">
-           <span class="ag-dc__n" id="ag-dc-n" aria-live="polite"></span></div>
-         <ul class="ag-list" id="ag-dc-list">${items.map(discountRow).join('')}</ul>
-         <p class="ag-empty" id="ag-dc-none" hidden>No discount code matches that.</p>`
-      : '<p class="ag-empty">No discount codes in Shopify yet. The bot answers that no code is running.</p>';
+    body = picks.length
+      ? `<ul class="ag-list" id="ag-dc-sent">${picks.map((pick) => sentRow({ pick, d: byId.get(pick.id), csrf, editable })).join('')}</ul>`
+      : '<p class="ag-empty">No discount is sent to the AI agent. It answers that no code is running until you add one from your Shopify codes.</p>';
   } else if (discounts.status === 'no_access') {
     body = `<div class="alert">${svg('warn')}<span>Shopify has not given this app permission to read discounts. Add the <code>read_discounts</code> scope to the Omni Treelogy app in the Shopify Dev Dashboard (new version, then approve the update in the store), and the codes appear here. Until then the bot is told the codes are unknown, not that there are none.</span>
       <a class="alert__btn" href="?view=agent&amp;fresh=1">${svg('refresh')}Check again</a></div>`;
@@ -176,13 +230,14 @@ function discountSection({ discounts = { status: 'not_configured', items: [] }, 
     <header class="ag-sec__head">
       <span class="ag-sec__ico" aria-hidden="true">${ico('vouchers')}</span>
       <div class="ag-sec__t">
-        <h3 id="ag-h-discounts">Discount voucher <span class="ag-sec__count">${discounts.status === 'ok' ? `${offered} active of ${items.length}` : 'not read'}</span></h3>
-        <p>Read live from Shopify discount codes. Make or end them in Shopify. The bot is only given active codes that are for everyone; personal and segment codes stay here and are never sent.</p>
+        <h3 id="ag-h-discounts">Discount voucher <span class="ag-sec__count">${discounts.status === 'ok' ? `${sent} sent to the AI agent` : 'not read'}</span></h3>
+        <p>Codes come from Shopify and are never typed here. Only the ones you add below are offered by the AI agent.</p>
       </div>
-      ${open}
+      ${open}${add}
     </header>
     ${body}
-  </section>`;
+  </section>
+  ${editable && discounts.status === 'ok' ? discountPicker({ choices, csrf }) : ''}`;
 }
 
 function shippingCard({ shipping, csrf, editable }) {
@@ -526,7 +581,7 @@ function editorDialog(csrf) {
 /**
  * @param {{catalog: {status:number, body:object, warnings?:object[], today?:string}, meta: object, endpoint: string, keyed: boolean, today: string, user, csrf, flash, range}} props
  */
-export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikresi = false, discounts = undefined, shopAdminUrl = '', today, user, csrf, flash, ...common }) {
+export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikresi = false, discounts = undefined, picks = [], shopAdminUrl = '', today, user, csrf, flash, ...common }) {
   const editable = can(user, 'write');
   const { config } = meta;
   const activeCount = (kind) => config[kind].filter((item) => itemStatus(item, today) === 'active').length;
@@ -541,7 +596,7 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikres
     <span class="stat"><span class="stat__n ${catalog.status === 200 && available === products.length ? 'ok' : 'stop'}">${catalog.status === 200 ? `${available}/${products.length}` : '—'}</span><span class="stat__l">products in stock</span></span>
     <span class="stat"><span class="stat__n">${escape(rupiahText(config.free_shipping.min_amount).replace('Rp ', 'Rp'))}</span><span class="stat__l">free shipping</span></span>
     <span class="stat"><span class="stat__n">${activeCount('promos')}</span><span class="stat__l">active promos</span></span>
-    <span class="stat"><span class="stat__n">${discounts?.status === 'ok' ? discounts.items.filter(isOffered).length : '—'}</span><span class="stat__l">active discount vouchers</span></span>
+    <span class="stat"><span class="stat__n">${discounts?.status === 'ok' ? picks.filter((p) => { const d = discounts.items.find((x) => x.id === p.id); return d && isOffered(d); }).length : '—'}</span><span class="stat__l">discount vouchers sent</span></span>
     <span class="stat"><span class="stat__n">${activeCount('gifts')}</span><span class="stat__l">active gifts</span></span>
     <span class="strip__grow"></span>
     ${sourceChip}
@@ -553,7 +608,7 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikres
     <div class="ag__main">
       ${shippingCard({ shipping: config.free_shipping, csrf, editable })}
       ${kindSection({ kind: 'promos', items: config.promos, today, csrf, editable })}
-      ${discountSection({ discounts, shopAdminUrl })}
+      ${discountSection({ discounts, picks, shopAdminUrl, csrf, editable })}
     </div>
     <aside class="ag__side">${previewPanel({ catalog, warnings: catalog.warnings ?? [], endpoint, keyed, today, gifts: config.gifts, editable })}${keysPanel({ keys, canReveal: can(user, 'users'), endpoint, csrf })}${orderFlowPanel({ klikresi })}</aside>
   </div>
@@ -740,7 +795,19 @@ button.ag-gift--add:hover{color:var(--fg); border-color:var(--brand); background
 .ag-dc__find input{flex:1; min-width:0; font:inherit; font-size:.86rem; padding:.55rem .75rem; min-height:44px; border-radius:10px; color:var(--fg); background:var(--panel-2); border:1px solid var(--line)}
 .ag-dc__find input:focus-visible{outline:2px solid var(--brand); outline-offset:2px}
 .ag-dc__n{font-size:.74rem; color:var(--dim); white-space:nowrap}
-.ag-dc .ag-list{max-height:34rem; overflow:auto; padding-right:.25rem}
+.ag-dc__list{list-style:none; margin:.8rem 0 0; padding:0; display:flex; flex-direction:column; gap:.4rem; max-height:min(52vh,28rem); overflow:auto}
+.ag-dc__opt label{display:grid; grid-template-columns:1.4rem minmax(0,1fr); gap:.7rem; align-items:start; padding:.65rem .75rem; border:1px solid var(--line); border-radius:var(--radius-s); background:var(--panel-2); cursor:pointer}
+.ag-dc__opt label:hover{border-color:var(--brand)}
+.ag-dc__opt input{margin-top:.2rem; width:1.1rem; height:1.1rem; accent-color:var(--brand)}
+.ag-dc__opt.is-off label{opacity:.55; cursor:not-allowed}
+.ag-dc__txt{display:flex; flex-direction:column; gap:.2rem; min-width:0}
+.ag-dc__top{display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
+.ag-dc__who{font-size:.68rem; padding:.1rem .45rem; border-radius:999px; border:1px solid var(--line); color:var(--muted); white-space:nowrap}
+.ag-dc__who.is-personal{color:var(--warn); border-color:color-mix(in srgb,var(--warn) 45%,transparent); background:color-mix(in srgb,var(--warn) 10%,transparent)}
+.ag-dc__name{font-size:.84rem; font-weight:500}
+.ag-dc__sum{font-size:.76rem; line-height:1.45; color:var(--muted)}
+.ag-dc__sel{margin-right:auto; font-size:.78rem; color:var(--muted); align-self:center}
+.ag-dcp .ag-ed__body{overflow:hidden}
 .ag-dc [hidden]{display:none !important}
 
 .ag-flow{padding:1.15rem 1.25rem}
@@ -874,12 +941,18 @@ const SCRIPT = `
     });
   }
 
-  // Discount vouchers: filter the list read from Shopify as the person types.
-  var dcSearch = document.getElementById('ag-dc-search');
-  if (dcSearch) {
-    var dcRows = Array.prototype.slice.call(document.querySelectorAll('[data-dc]'));
+  // Discount vouchers: the picker. The list is what Shopify has; searching filters it as the
+  // person types, and nothing is sent to the AI agent until they tick codes and confirm.
+  var dcDialog = document.getElementById('ag-dc-pick');
+  if (dcDialog) {
+    var dcSearch = document.getElementById('ag-dc-search');
+    var dcForm = document.getElementById('ag-dc-form');
+    var dcRows = Array.prototype.slice.call(dcDialog.querySelectorAll('[data-dc]'));
     var dcNone = document.getElementById('ag-dc-none');
     var dcCount = document.getElementById('ag-dc-n');
+    var dcSel = document.getElementById('ag-dc-sel');
+    var dcGo = document.getElementById('ag-dc-go');
+    var ticked = function () { return Array.prototype.slice.call(dcForm.querySelectorAll('input[name=id]:checked')); };
     var dcFilter = function () {
       var q = dcSearch.value.trim().toLowerCase();
       var shown = 0;
@@ -888,10 +961,34 @@ const SCRIPT = `
         row.hidden = !hit;
         if (hit) shown += 1;
       });
-      dcNone.hidden = shown !== 0;
+      dcNone.hidden = shown !== 0 || dcRows.length === 0;
       dcCount.textContent = q ? shown + ' of ' + dcRows.length : '';
     };
+    var dcTally = function () {
+      var n = ticked().length;
+      dcSel.textContent = n + ' selected';
+      dcGo.disabled = n === 0;
+    };
     dcSearch.addEventListener('input', dcFilter);
+    dcForm.addEventListener('change', dcTally);
+    var dcOpen = document.getElementById('ag-dc-open');
+    if (dcOpen) dcOpen.addEventListener('click', function () {
+      dcForm.reset(); dcFilter(); dcTally();
+      if (dcDialog.showModal) dcDialog.showModal(); else dcDialog.setAttribute('open', '');
+      dcSearch.focus();
+    });
+    dcDialog.querySelectorAll('[data-dc-close]').forEach(function (b) {
+      b.addEventListener('click', function () { if (dcDialog.close) dcDialog.close(); else dcDialog.removeAttribute('open'); });
+    });
+    // The question names the codes, and says so when one is not for everyone.
+    dcForm.addEventListener('submit', function () {
+      var boxes = ticked();
+      var codes = boxes.map(function (b) { return b.getAttribute('data-code'); });
+      var personal = boxes.filter(function (b) { return b.getAttribute('data-restricted'); });
+      var text = 'Send ' + codes.join(', ') + ' to the AI agent? It can offer ' + (codes.length === 1 ? 'this code' : 'these codes') + ' to buyers from its next answer.';
+      if (personal.length) text += ' Careful: ' + personal.map(function (b) { return b.getAttribute('data-code') + ' (' + b.getAttribute('data-restricted').toLowerCase() + ')'; }).join(', ') + ' is not for everyone.';
+      dcForm.dataset.confirm = text;
+    });
   }
 
   // API keys: nothing is on the page until the server has checked the person's password.

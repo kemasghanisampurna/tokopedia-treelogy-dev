@@ -253,12 +253,10 @@ export function catalogProducts(storefrontProducts) {
 export const giftsFor = (gifts, key) => (gifts ?? []).filter((g) => !g.applies_to?.length || g.applies_to.includes(key));
 
 /**
- * A Shopify code discount the bot may hand to any buyer: Shopify says active, it has not run out
- * of uses, and it is for everyone. A code made for one customer or a segment (a 100%-off make-good,
- * a Klaviyo list's welcome code) is real and active, and still not something to read out to
- * whoever asks - so it is listed on the dashboard and never sent to the bot.
+ * A chosen Shopify code the bot may offer today: Shopify says active and it has not run out of
+ * uses. Who the code is for is the chooser's call, which is why the picker labels personal codes.
  */
-export const isOffered = (row) => row.status === 'active' && row.audience === 'everyone' && !(row.usage_limit && row.times_used >= row.usage_limit);
+export const isOffered = (row) => row.status === 'active' && !(row.usage_limit && row.times_used >= row.usage_limit);
 
 /** The shape the bot has always had for a voucher. */
 export const toVoucher = (row) => ({ id: row.id, name: row.name, code: row.code, detail: row.summary || row.name, ends_at: row.ends_at });
@@ -274,14 +272,17 @@ const forBot = {
  *
  * @param {{storefrontProducts: object[], config: object, configSource: string, now?: Date}} input
  */
-export function buildCatalog({ storefrontProducts, config, configSource, now = new Date(), discounts = null }) {
+export function buildCatalog({ storefrontProducts, config, configSource, now = new Date(), discounts = null, picks = [] }) {
   const today = witaToday(now);
   const { products: rows, warnings } = catalogProducts(storefrontProducts);
   const offers = Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, activeItems(config[kind], today).map(forBot[kind])]));
-  // Vouchers are read from Shopify (src/agent/discounts.js), never from what was typed here. When
-  // they could not be read the bot is told that, rather than being left to say "no codes".
+  // Vouchers are Shopify's own code discounts (src/agent/discounts.js), and only the ones a person
+  // chose to send (src/agent/discount-picks.js). Nothing chosen means nothing offered. When Shopify
+  // could not be read the bot is told that, rather than being left to say "no codes".
   const vouchersKnown = discounts?.status === 'ok';
-  offers.vouchers = vouchersKnown ? discounts.items.filter(isOffered).map(toVoucher) : [];
+  offers.vouchers = vouchersKnown
+    ? (picks ?? []).map((pick) => discounts.items.find((d) => d.id === pick.id)).filter((d) => d && isOffered(d)).map(toVoucher)
+    : [];
   // A gift belongs to the variant it comes with, so the row the bot quotes a price from
   // already says what comes free with it; the details stay in `gifts`.
   const products = rows.map(({ url, ...row }) => {
