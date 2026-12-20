@@ -87,8 +87,12 @@ export async function saveShipping(raw, by, options) {
  * Add or edit one promo, voucher or gift. `originalId` empty means new; the id is then
  * made from the name and numbered if it is already taken.
  */
+/** Vouchers are Shopify's discount codes, read from there (src/agent/discounts.js); none is made here. */
+const VOUCHERS_FROM_SHOPIFY = 'vouchers are read from Shopify discounts - create or change them in Shopify';
+
 export async function saveItem(kind, raw, originalId, by, options) {
   if (!Object.hasOwn(KINDS, kind)) throw new Error('unknown offer type');
+  if (kind === 'vouchers') throw new Error(VOUCHERS_FROM_SHOPIFY);
   // A gift for one variant is named after it ("hadiah_kapsul_270"), so the id says what it is.
   const one = kind === 'gifts' && Array.isArray(raw?.applies_to) && raw.applies_to.length === 1 ? `hadiah_${raw.applies_to[0]}` : null;
   const draft = cleanItem(kind, { ...raw, id: originalId || one || slugId(raw?.name) });
@@ -117,6 +121,7 @@ export async function saveItem(kind, raw, originalId, by, options) {
 
 export async function deleteItem(kind, id, by, options) {
   if (!Object.hasOwn(KINDS, kind)) throw new Error('unknown offer type');
+  if (kind === 'vouchers') throw new Error(VOUCHERS_FROM_SHOPIFY);
   let missing = false;
   const out = await mutate((config) => {
     const before = config[kind].find((item) => item.id === id);

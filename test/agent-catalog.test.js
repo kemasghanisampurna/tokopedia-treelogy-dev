@@ -114,9 +114,8 @@ test('dates are WITA and ends_at is inclusive: HARGATETAP shows on 30 Nov, gone 
   assert.equal(witaToday(new Date('2026-11-30T16:00:00Z')), '2026-12-01');
   assert.equal(itemStatus(voucher, '2026-11-30'), 'active');
   assert.equal(itemStatus(voucher, '2026-12-01'), 'expired');
-  const on = (iso) => buildCatalog({ storefrontProducts: storefront(), config: defaultConfig(), configSource: 'dashboard', now: new Date(iso) }).body.vouchers;
-  assert.equal(on('2026-11-30T15:59:59Z').length, 1);
-  assert.equal(on('2026-11-30T16:00:00Z').length, 0);
+  // (Vouchers themselves now come from Shopify, which decides when a code is live; what stays
+  // here - promos and gifts - still follows these WITA dates.)
 });
 
 test('starts_at holds an offer back until its day; null means no limit', () => {
@@ -186,8 +185,9 @@ test('saving stores a whole valid config, with who saved it, and edits and delet
   assert.equal(added.after.id, 'hadiah_insideout_60', 'hadiah satu varian dinamai menurut variannya');
   const again = await saveItem('gifts', { name: 'Travel Pouch', detail: 'Lagi.', applies_to: ['insideout_60'] }, '', by);
   assert.equal(again.after.id, 'hadiah_insideout_60_2', 'id yang sudah dipakai diberi nomor');
-  const edited = await saveItem('vouchers', { name: 'Voucher harga lama', code: 'HARGATETAP', detail: 'Baru.', ends_at: '2026-12-15' }, 'hargatetap', by);
-  assert.equal(edited.before.ends_at, '2026-11-30');
+  const promoId = defaultConfig().promos[0].id;
+  const edited = await saveItem('promos', { ...defaultConfig().promos[0], detail: 'Baru.', ends_at: '2026-12-15' }, promoId, by);
+  assert.notEqual(edited.before.ends_at, '2026-12-15');
   assert.equal(edited.after.ends_at, '2026-12-15');
   await deleteItem('gifts', 'hadiah_insideout_60_2', by);
   await assert.rejects(() => deleteItem('gifts', 'hadiah_insideout_60_2', by), /no longer exists/);

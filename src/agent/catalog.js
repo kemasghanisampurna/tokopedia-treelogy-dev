@@ -252,6 +252,12 @@ export function catalogProducts(storefrontProducts) {
 /** The gifts that come with one variant. An empty `applies_to` means every product. */
 export const giftsFor = (gifts, key) => (gifts ?? []).filter((g) => !g.applies_to?.length || g.applies_to.includes(key));
 
+/** A Shopify code discount a buyer can use today: Shopify says active and it has not run out of uses. */
+export const isOffered = (row) => row.status === 'active' && !(row.usage_limit && row.times_used >= row.usage_limit);
+
+/** The shape the bot has always had for a voucher. */
+export const toVoucher = (row) => ({ id: row.id, name: row.name, code: row.code, detail: row.summary || row.name, ends_at: row.ends_at });
+
 const forBot = {
   promos: ({ id, name, detail, code, ends_at }) => ({ id, name, detail, code, ends_at }),
   vouchers: ({ id, name, code, detail, ends_at }) => ({ id, name, code, detail, ends_at }),
@@ -263,10 +269,14 @@ const forBot = {
  *
  * @param {{storefrontProducts: object[], config: object, configSource: string, now?: Date}} input
  */
-export function buildCatalog({ storefrontProducts, config, configSource, now = new Date() }) {
+export function buildCatalog({ storefrontProducts, config, configSource, now = new Date(), discounts = null }) {
   const today = witaToday(now);
   const { products: rows, warnings } = catalogProducts(storefrontProducts);
   const offers = Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, activeItems(config[kind], today).map(forBot[kind])]));
+  // Vouchers are read from Shopify (src/agent/discounts.js), never from what was typed here. When
+  // they could not be read the bot is told that, rather than being left to say "no codes".
+  const vouchersKnown = discounts?.status === 'ok';
+  offers.vouchers = vouchersKnown ? discounts.items.filter(isOffered).map(toVoucher) : [];
   // A gift belongs to the variant it comes with, so the row the bot quotes a price from
   // already says what comes free with it; the details stay in `gifts`.
   const products = rows.map(({ url, ...row }) => {
@@ -290,6 +300,7 @@ export function buildCatalog({ storefrontProducts, config, configSource, now = n
       products,
       promos: offers.promos,
       vouchers: offers.vouchers,
+      vouchers_status: vouchersKnown ? 'ok' : 'unavailable',
       gifts: offers.gifts,
       gift_active: offers.gifts.length > 0,
     },

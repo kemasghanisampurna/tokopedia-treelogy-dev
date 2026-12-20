@@ -2,6 +2,7 @@ import { shell, svg, escape } from '../dashboard-page.js';
 import { can } from '../users.js';
 import { KINDS, VARIANT_MAP, itemStatus, rupiahText, giftsFor } from '../agent/catalog.js';
 import { statusText, trackerText } from '../order-status.js';
+import { isOffered } from '../agent/catalog.js';
 
 /**
  * The AI Agent tab: what the WhatsApp bot on Qontak is allowed to say about prices and
@@ -111,6 +112,75 @@ function kindSection({ kind, items, today, csrf, editable }) {
     ${items.length
       ? `<ul class="ag-list">${items.map((item) => itemCard({ kind, item, today, csrf, editable })).join('')}</ul>`
       : `<p class="ag-empty">${escape(copy.empty)}</p>`}
+  </section>`;
+}
+
+/**
+ * Discount vouchers: Shopify's own code discounts, read-only. Nothing is created here; the team
+ * makes and ends discounts in Shopify and this lists what the bot will be allowed to offer.
+ * The search box filters the list already read from Shopify, as you type.
+ */
+const DC_STATUS = {
+  active: { tone: 'good', label: 'Active' },
+  scheduled: { tone: 'info', label: 'Scheduled' },
+  expired: { tone: 'off', label: 'Ended' },
+};
+const DC_KIND = { amount_off: 'Amount off', buy_x_get_y: 'Buy X get Y', free_shipping: 'Free shipping', app: 'App discount', other: 'Discount' };
+
+function discountRow(d, i) {
+  const status = DC_STATUS[d.status] ?? DC_STATUS.expired;
+  const spent = d.usage_limit && d.times_used >= d.usage_limit;
+  const when = d.starts_at && d.ends_at ? `${day(d.starts_at)} – ${day(d.ends_at)}` : d.ends_at ? `until ${day(d.ends_at)}` : d.starts_at ? `from ${day(d.starts_at)}` : 'no end date';
+  const used = d.usage_limit ? `${d.times_used} of ${d.usage_limit} used` : `${d.times_used} used`;
+  const hay = [d.code, ...(d.codes ?? []), d.name, d.summary, DC_KIND[d.kind]].join(' ').toLowerCase();
+  return `<li class="ag-it ag-it--${d.status}" data-dc data-hay="${escape(hay)}">
+    <div class="ag-it__head">
+      <h4 class="ag-it__name">${escape(d.name)}</h4>
+      <span class="ag-st ag-st--${spent ? 'off' : status.tone}"><i aria-hidden="true"></i>${spent ? 'Used up' : status.label}${isOffered(d) ? '<span class="ag-st__n">· sent to the bot</span>' : ''}</span>
+    </div>
+    <div class="ag-it__row">
+      <code class="ag-code" id="ag-dc-code-${i}">${escape(d.code)}</code>
+      <button class="ag-copy ag-copy--sm" type="button" data-copy="#ag-dc-code-${i}" aria-label="Copy code ${escape(d.code)}">${ico('copy')}</button>
+      <span class="ag-it__when">${escape(when)}</span>
+    </div>
+    ${d.summary ? `<p class="ag-it__detail">${escape(d.summary)}</p>` : ''}
+    <p class="ag-it__meta"><span>${escape(DC_KIND[d.kind] ?? 'Discount')} &middot; ${escape(used)}${d.codes?.length > 1 ? ` &middot; ${d.codes.length} codes` : ''}</span></p>
+  </li>`;
+}
+
+function discountSection({ discounts = { status: 'not_configured', items: [] }, shopAdminUrl = '' }) {
+  const items = discounts.items ?? [];
+  const offered = items.filter(isOffered).length;
+  const open = shopAdminUrl
+    ? `<a class="ag-btn" href="${escape(shopAdminUrl)}" target="_blank" rel="noopener noreferrer" title="Create or change discounts in Shopify">${ico('link')}<span>Open in Shopify</span></a>`
+    : '';
+  let body;
+  if (discounts.status === 'ok') {
+    body = items.length
+      ? `<div class="ag-dc__find"><input id="ag-dc-search" type="search" placeholder="Search code, name or what it does" autocomplete="off" aria-label="Search discount vouchers">
+           <span class="ag-dc__n" id="ag-dc-n" aria-live="polite"></span></div>
+         <ul class="ag-list" id="ag-dc-list">${items.map(discountRow).join('')}</ul>
+         <p class="ag-empty" id="ag-dc-none" hidden>No discount code matches that.</p>`
+      : '<p class="ag-empty">No discount codes in Shopify yet. The bot answers that no code is running.</p>';
+  } else if (discounts.status === 'no_access') {
+    body = `<div class="alert">${svg('warn')}<span>Shopify has not given this app permission to read discounts. Add the <code>read_discounts</code> scope to the Omni Treelogy app in the Shopify Dev Dashboard (new version, then approve the update in the store), and the codes appear here. Until then the bot is told the codes are unknown, not that there are none.</span>
+      <a class="alert__btn" href="?view=agent&amp;fresh=1">${svg('refresh')}Check again</a></div>`;
+  } else if (discounts.status === 'not_configured') {
+    body = `<div class="alert">${svg('warn')}<span>Shopify is not connected on this server, so no discount codes can be read.</span></div>`;
+  } else {
+    body = `<div class="alert">${svg('warn')}<span>Shopify could not be reached just now. The bot is told the codes are unknown until it can.</span>
+      <a class="alert__btn" href="?view=agent&amp;fresh=1">${svg('refresh')}Try again</a></div>`;
+  }
+  return `<section class="panel ag-sec ag-dc" aria-labelledby="ag-h-discounts">
+    <header class="ag-sec__head">
+      <span class="ag-sec__ico" aria-hidden="true">${ico('vouchers')}</span>
+      <div class="ag-sec__t">
+        <h3 id="ag-h-discounts">Discount voucher <span class="ag-sec__count">${discounts.status === 'ok' ? `${offered} active of ${items.length}` : 'not read'}</span></h3>
+        <p>Read live from Shopify discount codes. Make or end them in Shopify; the bot only offers the ones a buyer can use today.</p>
+      </div>
+      ${open}
+    </header>
+    ${body}
   </section>`;
 }
 
@@ -455,7 +525,7 @@ function editorDialog(csrf) {
 /**
  * @param {{catalog: {status:number, body:object, warnings?:object[], today?:string}, meta: object, endpoint: string, keyed: boolean, today: string, user, csrf, flash, range}} props
  */
-export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikresi = false, today, user, csrf, flash, ...common }) {
+export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikresi = false, discounts = undefined, shopAdminUrl = '', today, user, csrf, flash, ...common }) {
   const editable = can(user, 'write');
   const { config } = meta;
   const activeCount = (kind) => config[kind].filter((item) => itemStatus(item, today) === 'active').length;
@@ -470,7 +540,7 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikres
     <span class="stat"><span class="stat__n ${catalog.status === 200 && available === products.length ? 'ok' : 'stop'}">${catalog.status === 200 ? `${available}/${products.length}` : '—'}</span><span class="stat__l">products in stock</span></span>
     <span class="stat"><span class="stat__n">${escape(rupiahText(config.free_shipping.min_amount).replace('Rp ', 'Rp'))}</span><span class="stat__l">free shipping</span></span>
     <span class="stat"><span class="stat__n">${activeCount('promos')}</span><span class="stat__l">active promos</span></span>
-    <span class="stat"><span class="stat__n">${activeCount('vouchers')}</span><span class="stat__l">active vouchers</span></span>
+    <span class="stat"><span class="stat__n">${discounts?.status === 'ok' ? discounts.items.filter(isOffered).length : '—'}</span><span class="stat__l">active discount vouchers</span></span>
     <span class="stat"><span class="stat__n">${activeCount('gifts')}</span><span class="stat__l">active gifts</span></span>
     <span class="strip__grow"></span>
     ${sourceChip}
@@ -481,7 +551,8 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikres
   const body = `${readOnly}<div class="ag">
     <div class="ag__main">
       ${shippingCard({ shipping: config.free_shipping, csrf, editable })}
-      ${['promos', 'vouchers'].map((kind) => kindSection({ kind, items: config[kind], today, csrf, editable })).join('')}
+      ${kindSection({ kind: 'promos', items: config.promos, today, csrf, editable })}
+      ${discountSection({ discounts, shopAdminUrl })}
     </div>
     <aside class="ag__side">${previewPanel({ catalog, warnings: catalog.warnings ?? [], endpoint, keyed, today, gifts: config.gifts, editable })}${keysPanel({ keys, canReveal: can(user, 'users'), endpoint, csrf })}${orderFlowPanel({ klikresi })}</aside>
   </div>
@@ -664,6 +735,13 @@ button.ag-gift--add:hover{color:var(--fg); border-color:var(--brand); background
 .ag-kv--actions dd{flex-direction:column; align-items:flex-start; gap:.1rem}
 .ag-key__tag{font-size:.68rem; padding:.1rem .45rem; border-radius:999px; border:1px solid var(--line); color:var(--muted); margin-left:.3rem; white-space:nowrap}
 .ag-kv--actions dd .mono{font-size:.7rem; word-break:break-all}
+.ag-dc__find{display:flex; align-items:center; gap:.75rem; margin-top:1rem}
+.ag-dc__find input{flex:1; min-width:0; font:inherit; font-size:.86rem; padding:.55rem .75rem; min-height:44px; border-radius:10px; color:var(--fg); background:var(--panel-2); border:1px solid var(--line)}
+.ag-dc__find input:focus-visible{outline:2px solid var(--brand); outline-offset:2px}
+.ag-dc__n{font-size:.74rem; color:var(--dim); white-space:nowrap}
+.ag-dc .ag-list{max-height:34rem; overflow:auto; padding-right:.25rem}
+.ag-dc [hidden]{display:none !important}
+
 .ag-flow{padding:1.15rem 1.25rem}
 .ag-flow__key{margin:.8rem 0 0; font-size:.78rem; display:flex; gap:.5rem; align-items:center; flex-wrap:wrap}
 .ag-flow__steps{list-style:none; margin:.9rem 0 .4rem; padding:0; display:flex; flex-direction:column; gap:.65rem}
@@ -793,6 +871,26 @@ const SCRIPT = `
         + (kind === 'gifts' && form.dataset.variant ? ' for ' + form.dataset.variant : '')
         + (end ? ', valid until ' + endText : ', with no end date') + '? The WhatsApp bot uses this in its next answer.';
     });
+  }
+
+  // Discount vouchers: filter the list read from Shopify as the person types.
+  var dcSearch = document.getElementById('ag-dc-search');
+  if (dcSearch) {
+    var dcRows = Array.prototype.slice.call(document.querySelectorAll('[data-dc]'));
+    var dcNone = document.getElementById('ag-dc-none');
+    var dcCount = document.getElementById('ag-dc-n');
+    var dcFilter = function () {
+      var q = dcSearch.value.trim().toLowerCase();
+      var shown = 0;
+      dcRows.forEach(function (row) {
+        var hit = !q || row.getAttribute('data-hay').indexOf(q) !== -1;
+        row.hidden = !hit;
+        if (hit) shown += 1;
+      });
+      dcNone.hidden = shown !== 0;
+      dcCount.textContent = q ? shown + ' of ' + dcRows.length : '';
+    };
+    dcSearch.addEventListener('input', dcFilter);
   }
 
   // API keys: nothing is on the page until the server has checked the person's password.

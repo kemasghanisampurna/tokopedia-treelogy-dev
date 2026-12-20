@@ -8,7 +8,8 @@ action `get_catalog`; edited on the dashboard's **AI Agent** menu.
 | Data | Source | Fresh after |
 |---|---|---|
 | Prices, compare-at, stock of 17 variants | `https://treelogy.com/products.json?limit=250` (public) | ≤ 1 minute (in-process cache, 10 min stale on failure) |
-| Free shipping, promos, vouchers, gifts (gifts per variant, edited on the product row) | store doc `agent/cs-config.json`, edited on **AI Agent** | the next call |
+| Free shipping, promos, gifts (gifts per variant, edited on the product row) | store doc `agent/cs-config.json`, edited on **AI Agent** | the next call |
+| **Discount vouchers** | Shopify's own code discounts, read-only (`discountNodes`, scope `read_discounts`); listed and searchable under **AI Agent > Discount voucher**, never created there | within a minute |
 | Fallback when the store is empty, unreadable or invalid | `config/cs_config.default.json` (`config_source: "fallback"`) | — |
 
 Only the 17 rows in `VARIANT_MAP` (`src/agent/catalog.js`) count: pinned variant id first, title
@@ -17,7 +18,7 @@ never read. A row that cannot be found is sent as `available: false`, `price_tex
 dashboard shows a warning.
 
 Dates are WITA (Asia/Makassar). An offer is sent while `starts_at <= today <= ends_at`; `null`
-means no limit, and `ends_at` counts: a voucher ending 30 Nov is offered all of 30 Nov.
+means no limit, and `ends_at` counts: a promo ending 30 Nov is offered all of 30 Nov. Vouchers follow Shopify's own status instead: `vouchers` holds the codes Shopify calls active that have not run out of uses; `vouchers_status` is `ok`, or `unavailable` when they could not be read (no `read_discounts` scope, or Shopify down) - then `vouchers` is empty and the bot must say it cannot check codes right now, not that none exist.
 
 ## Env (`/etc/treelogy/env` on the VPS, never committed)
 

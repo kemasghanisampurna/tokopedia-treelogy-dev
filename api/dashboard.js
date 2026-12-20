@@ -15,6 +15,7 @@ import { renderAgent } from '../src/pages/agent.js';
 import { loadCatalog, forgetStorefront } from '../src/agent/service.js';
 import { revealKeys, keyStatus } from '../src/agent/reveal-keys.js';
 import { isKlikResiConfigured } from '../src/shipments/klikresi.js';
+import { loadDiscounts, forgetDiscounts } from '../src/agent/discounts.js';
 import { loadAgentConfig, saveShipping, saveItem, deleteItem } from '../src/agent/config-store.js';
 import { KINDS as AGENT_KINDS, witaToday, rupiahText as agentRupiah } from '../src/agent/catalog.js';
 import { findUser, can, canView, homeView, listUsers, inviteUser, renewInvite, updateUser, removeUser, touchLogin, ROLES, STATUS } from '../src/users.js';
@@ -2579,12 +2580,16 @@ export default async function handler(req, res) {
 
     if (view === 'agent') {
       // "Ambil harga" drops the cached storefront read, so the preview is treelogy.com now.
-      if (url.searchParams.has('fresh')) forgetStorefront();
+      if (url.searchParams.has('fresh')) { forgetStorefront(); forgetDiscounts(); }
       const meta = await loadAgentConfig();
-      const catalog = await loadCatalog({ config: async () => meta });
+      // Shopify's discount codes, read once and shared with the catalog below (one cached read).
+      const discounts = await loadDiscounts();
+      const catalog = await loadCatalog({ config: async () => meta, discounts: async () => discounts });
+      const shop = loadShopifyConfig().domain.replace(/\.myshopify\.com$/, '');
       console.log(`dashboard/agent: katalog ${catalog.status}, config ${meta.source}`);
       send(200, renderAgent({
         catalog, meta, endpoint: `${publicBaseUrl()}/api/catalog`, keyed: Boolean(process.env.CATALOG_API_KEY), keys: keyStatus(), klikresi: isKlikResiConfigured(),
+        discounts, shopAdminUrl: shop ? `https://admin.shopify.com/store/${shop}/discounts` : '',
         today: catalog.today ?? witaToday(), user, csrf, flash, range, errors: {}, shopeeShop: null, generatedAt: Date.now(),
       }));
       return;
