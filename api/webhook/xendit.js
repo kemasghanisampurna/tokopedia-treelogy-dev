@@ -33,7 +33,7 @@ export default async function handler(req, res, deps = {}) {
   if (!ref) return reply(200, { ok: true, ignored: true });
 
   try {
-    const out = await settleFromXendit(ref, { fetchImpl: deps.fetchImpl, hintPaidAt: payload?.paid_at ?? null, ensure: deps.ensure ?? null });
+    const out = await settleFromXendit(ref, { fetchImpl: deps.fetchImpl, hintPaidAt: payload?.paid_at ?? null, ensure: deps.ensure ?? null, notify: deps.notify ?? null });
     return reply(200, { ok: true, ignored: !out.found, status: out.status ?? null });
   } catch (error) {
     console.error(`webhook/xendit: ${ref} - ${error.message}`);

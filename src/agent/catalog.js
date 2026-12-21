@@ -178,34 +178,13 @@ export function cleanShipping(raw) {
   return { min_amount: amount, scope };
 }
 
-/** What the shop says about itself. A field nobody has filled in stays null, and the bot is told it is missing rather than left to guess. */
-export const STORE_FIELDS = {
-  address: { label: 'Address', max: 300 },
-  maps_url: { label: 'Maps link', max: 300 },
-  open_hours: { label: 'Store opening hours', max: 200 },
-  cs_hours: { label: 'Customer service hours', max: 200 },
-  packing_hours: { label: 'Packing hours', max: 200 },
-  sales_phone: { label: 'Sales phone', max: 40 },
-};
-
-export function cleanStore(raw) {
-  const store = {};
-  for (const [field, { label, max }] of Object.entries(STORE_FIELDS)) {
-    const value = text(raw?.[field], max);
-    if (value === null) throw new Error(`${label} is too long, ${max} characters at most`);
-    store[field] = value || null;
-  }
-  if (store.maps_url && !/^https:\/\/[^\s]+$/.test(store.maps_url)) throw new Error('the maps link must start with https://');
-  return store;
-}
-
 /**
  * The whole config, cleaned, or a throw. Used both on save and to decide whether what is
  * stored can be trusted at all - anything that fails here is replaced by the defaults.
  */
 export function validateConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('config is not a JSON object');
-  const config = { free_shipping: cleanShipping(raw.free_shipping), store: cleanStore(raw.store) };
+  const config = { free_shipping: cleanShipping(raw.free_shipping) };
   for (const kind of Object.keys(KINDS)) {
     if (raw[kind] !== undefined && !Array.isArray(raw[kind])) throw new Error(`${kind} must be a list`);
     const items = (raw[kind] ?? []).map((item) => cleanItem(kind, item));
@@ -290,13 +269,6 @@ const forBot = {
   gifts: ({ id, name, detail, applies_to, url, chat, ends_at }) => ({ id, name, detail, applies_to, applies_to_chat: chat !== false, url, ends_at }),
 };
 
-/** The shop's details as the bot reads them; `missing` names what nobody has filled in, so the bot hands over instead of guessing. */
-export function storeForBot(store = {}) {
-  const out = {};
-  for (const field of Object.keys(STORE_FIELDS)) out[field] = store?.[field] ?? null;
-  return { ...out, missing: Object.keys(STORE_FIELDS).filter((field) => !out[field]) };
-}
-
 /** The variant key a Shopify variant gid belongs to, or null. */
 export const keyOfVariant = (variantId) => VARIANT_MAP.find((row) => `gid://shopify/ProductVariant/${row.id}` === variantId)?.key ?? null;
 
@@ -370,7 +342,6 @@ export function buildCatalog({ storefrontProducts, config, configSource, now = n
         rule_text: `Gratis ongkir untuk belanja minimal ${rupiahText(config.free_shipping.min_amount)} (belanja tepat ${rupiahText(config.free_shipping.min_amount)} sudah gratis)`,
         scope: config.free_shipping.scope,
       },
-      store: storeForBot(config.store),
       products,
       promos: offers.promos,
       vouchers: offers.vouchers,

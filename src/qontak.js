@@ -33,7 +33,9 @@ export function waNumber(raw) {
  * Resolves {ok, status, id} and never throws, so a failed message cannot break the caller.
  */
 // The direct-send endpoint wants the short code ("en", "id"), although the template itself is listed as en_US.
-export async function sendTemplate({ to, name, templateId, params = [], language = 'en' }, { env = process.env, fetchImpl = fetch, now = () => new Date() } = {}) {
+// `names` label the variables in Qontak's log (v1, v2... when not given); `timeoutMs` ends a call that never answers, and the
+// answer then says so (`timeout: true`) because a message that timed out may still have been delivered.
+export async function sendTemplate({ to, name, templateId, params = [], names = [], language = 'en', timeoutMs = 0 }, { env = process.env, fetchImpl = fetch, now = () => new Date() } = {}) {
   const number = waNumber(to);
   if (!number) return { ok: false, error: 'not a phone number' };
   if (!qontakConfigured(env)) return { ok: false, error: 'Qontak is not configured' };
@@ -42,6 +44,7 @@ export async function sendTemplate({ to, name, templateId, params = [], language
   try {
     const response = await fetchImpl(HOST + path, {
       method: 'POST',
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
       headers: {
         Authorization: signRequest({ method: 'POST', path, date, clientId: env.QONTAK_CLIENT_ID, clientSecret: env.QONTAK_CLIENT_SECRET }),
         Date: date, Accept: 'application/json', 'Content-Type': 'application/json',
@@ -53,13 +56,13 @@ export async function sendTemplate({ to, name, templateId, params = [], language
         channel_integration_id: env.QONTAK_CHANNEL_INTEGRATION_ID,
         language: { code: language },
         // An empty body list is required even for a template without variables.
-        parameters: { body: params.map((value, i) => ({ key: String(i + 1), value: `v${i + 1}`, value_text: String(value) })) },
+        parameters: { body: params.map((value, i) => ({ key: String(i + 1), value: names[i] || `v${i + 1}`, value_text: String(value) })) },
       }),
     });
     const json = await response.json().catch(() => null);
     if (!response.ok) return { ok: false, status: response.status, error: json?.error?.messages?.join('; ') ?? `HTTP ${response.status}` };
     return { ok: true, status: response.status, id: json?.data?.id ?? null };
   } catch (error) {
-    return { ok: false, error: error.message };
+    return { ok: false, error: error.message, ...(error?.name === 'TimeoutError' || error?.name === 'AbortError' ? { timeout: true } : {}) };
   }
 }

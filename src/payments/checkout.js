@@ -9,6 +9,8 @@ import { publicBaseUrl } from '../config.js';
 import { VARIANT_MAP, basketGifts, normalizeTitle, witaToday } from '../agent/catalog.js';
 import { loadAgentConfig } from '../agent/config-store.js';
 import { ensureOrder } from './order.js';
+import { notifyPaid } from './paid-notify.js';
+import { pickTemplate } from './paid-notify-core.js';
 
 /**
  * Turning a basket of variants into a Xendit payment link, and remembering it.
@@ -363,7 +365,7 @@ const PAID = new Set(['PAID', 'SETTLED']);
  *
  * @returns {Promise<{found: boolean, status?: string, changed?: boolean}>}
  */
-export async function settleFromXendit(ref, { fetchImpl, hintPaidAt = null, ensure = null, orderHooks = {} } = {}) {
+export async function settleFromXendit(ref, { fetchImpl, hintPaidAt = null, ensure = null, orderHooks = {}, notify = null } = {}) {
   const record = await getPayment(ref);
   if (!record) return { found: false };
   const invoice = await getInvoice(record.xendit_id, { secretKey: xenditConfig().secretKey, fetchImpl });
@@ -376,9 +378,18 @@ export async function settleFromXendit(ref, { fetchImpl, hintPaidAt = null, ensu
     changed = false; // fn can run again after a lost race: last run wins
     if (!doc || doc.status === 'PAID' || doc.status === next) return doc;
     changed = true;
-    return { ...doc, status: next, paid_at: next === 'PAID' ? (invoice.paid_at ?? hintPaidAt ?? new Date().toISOString()) : doc.paid_at };
+    const paidAt = next === 'PAID' ? (invoice.paid_at ?? hintPaidAt ?? new Date().toISOString()) : doc.paid_at;
+    // The promise made to the buyer (shipped today or the next business day) is fixed the moment the money lands, and not worked out again later.
+    let shipPromise = doc.ship_promise;
+    if (next === 'PAID' && !shipPromise) { try { shipPromise = pickTemplate(paidAt).ship_promise; } catch { /* unreadable time: left for the notifier */ } }
+    return { ...doc, status: next, paid_at: paidAt, ...(shipPromise ? { ship_promise: shipPromise } : {}) };
   });
   // The money is in: the goods are owed, so the order is written now (and again on a later check if it could not be).
   const orderId = (updated ?? record).status === 'PAID' ? (await (ensure ?? ensureOrder)(ref, { hooks: orderHooks })).order_id : null;
+  // Then the WhatsApp "payment received" template, in the background: the callback is answered without waiting for it,
+  // and it can never undo the order. It sends at most once per payment however often this runs (src/payments/paid-notify.js).
+  if ((updated ?? record).status === 'PAID' && (notify || !process.env.NODE_TEST_CONTEXT)) {
+    void Promise.resolve((notify ?? notifyPaid)(ref)).catch((error) => console.warn(`paid-notify: ${ref} - ${error.message}`));
+  }
   return { found: true, status: (updated ?? record).status, changed, order_id: orderId };
 }

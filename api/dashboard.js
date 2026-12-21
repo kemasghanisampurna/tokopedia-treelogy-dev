@@ -17,7 +17,7 @@ import { revealKeys, keyStatus } from '../src/agent/reveal-keys.js';
 import { isKlikResiConfigured } from '../src/shipments/klikresi.js';
 import { loadDiscounts, forgetDiscounts } from '../src/agent/discounts.js';
 import { loadPicks, addPicks, removePick } from '../src/agent/discount-picks.js';
-import { loadAgentConfig, saveShipping, saveStore, saveItem, deleteItem } from '../src/agent/config-store.js';
+import { loadAgentConfig, saveShipping, saveItem, deleteItem } from '../src/agent/config-store.js';
 import { KINDS as AGENT_KINDS, witaToday, rupiahText as agentRupiah } from '../src/agent/catalog.js';
 import { findUser, can, canView, homeView, listUsers, inviteUser, renewInvite, updateUser, removeUser, touchLogin, ROLES, STATUS } from '../src/users.js';
 import { recordActivity, readActivity, actorsIn, MENUS } from '../src/audit.js';
@@ -490,7 +490,7 @@ const ACTION_MENU = {
   mass_arrange: 'process', fulfil: 'process', manual_invoice: 'manual',
   label_printed: 'labels', label_assign: 'labels', label_unassign: 'labels', reviews_sync: 'reviews', refresh_order: 'orders', refund_order: 'orders', gift_add: 'orders', gift_remove: 'orders', discard_manual: 'manual',
   manual_update: 'manual',
-  agent_shipping: 'agent', agent_store: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent', agent_discount_add: 'agent', agent_discount_remove: 'agent',
+  agent_shipping: 'agent', agent_item_save: 'agent', agent_item_delete: 'agent', agent_discount_add: 'agent', agent_discount_remove: 'agent',
   user_invite: 'users', user_resend: 'users', user_role: 'users', user_status: 'users', user_delete: 'users',
   mcp_disconnect: 'users', mcp_revoke_user: 'users', mcp_send_link: 'users',
 };
@@ -642,17 +642,6 @@ async function handleAgentWrite(action, form, user) {
     };
   }
 
-  if (action === 'agent_store') {
-    const fields = ['address', 'maps_url', 'open_hours', 'cs_hours', 'packing_hours', 'sales_phone'];
-    const out = await saveStore(Object.fromEntries(fields.map((f) => [f, form.get(f)])), by);
-    if (!out.changed) return { view: 'agent', message: 'Store info unchanged' };
-    const changes = fields.filter((f) => (out.before[f] ?? null) !== (out.after[f] ?? null)).map((f) => ({ field: f.replace(/_/g, ' '), from: out.before[f] ?? '—', to: out.after[f] ?? '—' }));
-    return {
-      view: 'agent', message: 'Store info saved',
-      audit: { menu: 'agent', verb: 'edit', target: 'store info', summary: 'Changed the shop details the bot answers (address, hours, phone)', changes },
-    };
-  }
-
   // Which of Shopify's discount codes the AI agent may offer. The codes themselves are Shopify's.
   if (action === 'agent_discount_add') {
     const { added } = await addPicks(form.getAll('id'), by);
@@ -728,7 +717,7 @@ export async function handleWrite(form, ip, user, csrf) {
     throw new Error(`the ${ROLES[user.role]?.label ?? user.role} role can only view, not change`);
   }
 
-  if (['agent_shipping', 'agent_store', 'agent_item_save', 'agent_item_delete', 'agent_discount_add', 'agent_discount_remove'].includes(action)) {
+  if (['agent_shipping', 'agent_item_save', 'agent_item_delete', 'agent_discount_add', 'agent_discount_remove'].includes(action)) {
     return handleAgentWrite(action, form, user);
   }
 

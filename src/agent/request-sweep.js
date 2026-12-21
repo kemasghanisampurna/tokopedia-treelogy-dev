@@ -1,6 +1,7 @@
 import { listDocs, readDoc, updateDoc } from '../store/index.js';
 import { findOrderExact, describeOrder, isChangeable } from '../order-status.js';
 import { flushOutbox, sha, DAY } from './request-core.js';
+import { resumeNotifications, dailySummary } from '../payments/paid-notify.js';
 
 /**
  * Closing what the team has finished, without the team having to say so.
@@ -42,6 +43,9 @@ export async function sweepRequests({ now = Date.now(), orders, notify } = {}) {
   }
 
   closed.resent = await flushOutbox({ notify, now });
+  // The payment-received WhatsApp: close a send cut off by a restart, pick up a retry nobody is waiting on, and the evening summary.
+  await resumeNotifications({ now: () => now, notify }).catch((error) => console.warn(`paid-notify: sapuan - ${error.message}`));
+  await dailySummary({ now: () => now, notify }).catch(() => {});
   return closed;
 }
 

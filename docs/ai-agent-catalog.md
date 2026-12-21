@@ -22,8 +22,7 @@ means no limit, and `ends_at` counts: a promo ending 30 Nov is offered all of 30
 
 ## Toko dan filter (putaran 3)
 
-- `store`: alamat, link maps, jam buka toko, jam CS, jam pengemasan, nomor sales. Diisi di menu **AI Agent > Store info**. Kolom
-  yang kosong dikirim `null` dan dicantumkan di `store.missing`; bot diminta meneruskan pertanyaannya, bukan menebak.
+- Data toko (alamat, jam buka, jam CS, nomor sales) **tidak** dikirim API: diatur langsung di Qontak, jadi katalog tidak punya blok `store`.
   **Belum diisi apa pun**: jam buka toko dan data lain menunggu pemilik.
 - `gifts[].applies_to_chat`: kotak centang di editor hadiah ("Given on WhatsApp chat orders"). Hadiah yang hanya berlaku lewat
   halaman promo dikosongkan; hadiah itu tidak ikut baris produk (`products[].gift`) maupun quote.

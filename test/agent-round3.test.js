@@ -21,7 +21,7 @@ const { getPayment } = await import('../src/payments/checkout.js');
 const { ensureOrder, orderFromPayment, orderCodeFor } = await import('../src/payments/order.js');
 const { FAILURES, serveAgent, AgentFailure, resetOutcomes } = await import('../src/agent-api.js');
 const { TECHNICAL_WORDS, witaText, shippingLabel } = await import('../src/agent-text.js');
-const { buildCatalog, filterCatalog, basketGifts, cleanItem, cleanStore } = await import('../src/agent/catalog.js');
+const { buildCatalog, filterCatalog, basketGifts, cleanItem } = await import('../src/agent/catalog.js');
 const { defaultConfig } = await import('../src/agent/config-store.js');
 const { cleanTrackerMessage, resetTrackerState } = await import('../src/order-status.js');
 
@@ -271,18 +271,14 @@ test('a delivered parcel says when and to whom, cleaned of the courier\'s own wo
 
 const storefront = () => [{ handle: 'organic-moringa-capsules', variants: [{ id: 44527085617340, title: '90 Moringa Capsules', price: '455000.00', compare_at_price: null, available: true }] }];
 
-test('the catalog carries the shop\'s details, says what is missing, and flags gifts that do not apply in chat', () => {
-  const cfg = { ...defaultConfig(), gifts: [GIFT, { ...GIFT, id: 'promo_only', name: 'Pouch', applies_to: ['kapsul_180'], chat: false }], store: cleanStore({ address: 'Jl. Contoh 1, Makassar', cs_hours: 'Senin-Jumat 09.00-17.00 WITA' }) };
+test('the catalog has no store block (shop details live in Qontak) and flags gifts that do not apply in chat', () => {
+  const cfg = { ...defaultConfig(), gifts: [GIFT, { ...GIFT, id: 'promo_only', name: 'Pouch', applies_to: ['kapsul_180'], chat: false }] };
   const { body } = buildCatalog({ storefrontProducts: storefront(), config: cfg, configSource: 'dashboard', now: new Date('2026-12-20T00:00:00Z') });
-  assert.equal(body.store.address, 'Jl. Contoh 1, Makassar');
-  assert.equal(body.store.open_hours, null);
-  assert.deepEqual(body.store.missing, ['maps_url', 'open_hours', 'packing_hours', 'sales_phone']);
+  assert.equal('store' in body, false);
   assert.equal(body.gifts.find((g) => g.id === 'hadiah_kapsul_90').applies_to_chat, true);
   assert.equal(body.gifts.find((g) => g.id === 'promo_only').applies_to_chat, false);
   assert.equal(body.products.find((p) => p.key === 'kapsul_180').gift, null, 'a promo-page gift is not the row\'s gift on a chat');
   assert.equal(body.products.find((p) => p.key === 'kapsul_90').gift, 'Moringa Seed Oil 3 ml');
-  assert.throws(() => cleanStore({ maps_url: 'javascript:alert(1)' }), /https/);
-  assert.throws(() => cleanItem('gifts', { id: 'g1', name: 'G', detail: 'x', chat: 'maybe' }) && cleanStore({ address: 'x'.repeat(301) }), /too long/);
 });
 
 test('?keys= and ?q= return only some products, and an unknown key is named rather than dropped', async () => {

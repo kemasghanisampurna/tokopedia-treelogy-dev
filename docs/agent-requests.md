@@ -146,3 +146,9 @@ Bot membaca `customer_message` apa adanya dan mengikuti `next_step`:
 Dua action di atas, deskripsi singkat: "Panggil kalau pelanggan minta ganti alamat atau isi pesanan yang belum dikirim" dan
 "Panggil untuk keluhan produk rusak, salah kirim, kurang, paket hilang atau terlambat, refund, atau keluhan setelah memakai
 produk". `check_payment` boleh dipanggil dengan `?phone=` bila customer tidak punya kode TLG.
+
+## Template WhatsApp setelah bayar
+
+Server mengirim sendiri template "pembayaran berhasil" begitu Xendit mengonfirmasi lunas; bot tidak mengirimnya. Detail, env, aturan 15.00 WITA
+dan hasil tes: `docs/paid-notify.md`. `check_payment` (PAID) sekarang membawa `customer_notified` dan `ship_promise`, dan `next_step`
+`SEND_MESSAGE_ONLY` (atau `SEND_MESSAGE_THEN_HANDOVER` bila pesanan belum terbentuk).

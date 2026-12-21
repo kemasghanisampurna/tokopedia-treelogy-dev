@@ -1,6 +1,6 @@
 import { serveAgent, AgentFailure } from '../src/agent-api.js';
 import { createPaymentLink, getPayment, findPaymentByPhone, settleFromXendit, cleanBasket, cleanCheckout, cleanIdempotencyKey } from '../src/payments/checkout.js';
-import { linkMessage, statusMessage } from '../src/payments/messages.js';
+import { linkMessage, statusMessage, customerNotified, shipPromiseOf } from '../src/payments/messages.js';
 import { witaText } from '../src/agent-text.js';
 import { xenditConfig } from '../src/payments/xendit.js';
 
@@ -55,7 +55,7 @@ export default function handler(req, res, deps = {}) {
         const needsLook = (p.status === 'PENDING' && xenditConfig().secretKey) || (p.status === 'PAID' && !p.order_id);
         if (needsLook) {
           try {
-            await settleFromXendit(p.ref, { fetchImpl: deps.fetchImpl, ensure: deps.ensure ?? null });
+            await settleFromXendit(p.ref, { fetchImpl: deps.fetchImpl, ensure: deps.ensure ?? null, notify: deps.notify ?? null });
             p = (await getPayment(p.ref)) ?? p;
           } catch (error) {
             console.warn(`payment-link: ${p.ref} belum bisa dicek ulang ke Xendit - ${error.message}`);
@@ -65,6 +65,7 @@ export default function handler(req, res, deps = {}) {
         return { body: {
           ok: true, ref: p.ref, status: p.status, paid: p.status === 'PAID', paid_at: p.paid_at, total: p.total, payment_url: p.payment_url,
           expires_at: p.expires_at, expires_at_text: witaText(p.expires_at), order_id: p.order_id ?? null,
+          ...(p.status === 'PAID' ? { customer_notified: customerNotified(p), ship_promise: shipPromiseOf(p) } : {}),
           ...said, matched_by: byPhone ? 'phone' : 'ref',
           subtotal: p.subtotal, items: p.items, gifts: p.gifts ?? [], shipping: p.shipping, voucher_code: p.voucher_code, discount: p.discount,
           // Whose address and number are on it goes only to a caller who named the payment itself.

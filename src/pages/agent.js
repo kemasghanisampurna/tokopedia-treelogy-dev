@@ -242,32 +242,6 @@ function discountSection({ discounts = { status: 'not_configured', items: [] }, 
 
 
 /** The shop's own details, as the bot answers "where are you" and "when are you open". A blank field is told to the bot as missing. */
-const STORE_ROWS = [
-  ['address', 'Address', 'text', 300], ['maps_url', 'Maps link', 'url', 300],
-  ['open_hours', 'Store opening hours', 'text', 200], ['cs_hours', 'Customer service hours', 'text', 200],
-  ['packing_hours', 'Packing hours', 'text', 200], ['sales_phone', 'Sales phone', 'text', 40],
-];
-
-function storeCard({ store, csrf, editable }) {
-  const value = (field) => store?.[field] ?? '';
-  const missing = STORE_ROWS.filter(([field]) => !value(field)).length;
-  return `<section class="panel ag-sec ag-store" aria-labelledby="ag-h-store">
-    <header class="ag-sec__head">
-      <span class="ag-sec__ico" aria-hidden="true">${ico('truck')}</span>
-      <div class="ag-sec__t">
-        <h3 id="ag-h-store">Store info</h3>
-        <p>Address, hours and phone the bot answers with. A blank field is sent as missing, and the bot passes the question to the team instead of guessing.</p>
-      </div>
-      <span class="ag-ship__now mono">${missing ? `${missing} blank` : 'complete'}</span>
-    </header>
-    ${editable ? `<form method="post" class="ag-store__form" id="ag-store" data-confirm="Save the store info? The WhatsApp bot uses it in its next answer.">
-      ${hidden(csrf, 'agent_store')}
-      ${STORE_ROWS.map(([field, label, type, max]) => `<div class="fld"><label for="ag-s-${field}">${label}</label><input id="ag-s-${field}" name="${field}" type="${type}" maxlength="${max}" value="${escape(value(field))}"></div>`).join('')}
-      <button class="ag-go" type="submit">${svg('check')}<span>Save</span></button>
-    </form>` : `<p class="ag-empty">${missing ? `${missing} fields blank` : 'All filled in'}</p>`}
-  </section>`;
-}
-
 function shippingCard({ shipping, csrf, editable }) {
   return `<section class="panel ag-sec ag-ship" aria-labelledby="ag-h-ship">
     <header class="ag-sec__head">
@@ -667,8 +641,9 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikres
   const products = catalog.status === 200 ? catalog.body.products : [];
   const available = products.filter((p) => p.available).length;
 
+  // Healthy is silent; only the fallback to the repo defaults is worth a chip.
   const sourceChip = meta.source === 'dashboard'
-    ? `<span class="ag-chip ag-chip--good">${svg('check2')}<span>Data from the dashboard${meta.updatedBy?.name ? ` &middot; ${escape(meta.updatedBy.name)}, ${escape(when(meta.updatedAt))}` : ''}</span></span>`
+    ? ''
     : `<span class="ag-chip ag-chip--warn" title="${escape(meta.problem ?? '')}">${svg('warn')}<span>Using repo defaults &middot; ${escape(meta.problem ?? 'not saved yet')}</span></span>`;
 
   const kpis = `<section class="strip ag-strip" aria-label="Bot data summary">
@@ -686,7 +661,6 @@ export function renderAgent({ catalog, meta, endpoint, keyed, keys = [], klikres
   const body = `${readOnly}<div class="ag">
     <div class="ag__main">
       ${shippingCard({ shipping: config.free_shipping, csrf, editable })}
-      ${storeCard({ store: config.store, csrf, editable })}
       ${kindSection({ kind: 'promos', items: config.promos, today, csrf, editable })}
       ${discountSection({ discounts, picks, shopAdminUrl, csrf, editable })}
     </div>
@@ -726,9 +700,6 @@ const STYLE = `
 .ag-empty{margin:1rem 0 0; padding:1rem; font-size:.84rem; line-height:1.5; color:var(--muted); border:1px dashed var(--line); border-radius:var(--radius-s); text-align:center}
 
 .ag-ship__now{font-size:1.15rem; font-weight:600; color:var(--fg); white-space:nowrap; align-self:center}
-.ag-store__form{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem; align-items:end; margin-top:1rem}
-.ag-store__form .ag-go{grid-column:1/-1; justify-self:start}
-@media (max-width:640px){ .ag-store__form{grid-template-columns:minmax(0,1fr)} }
 .ag-ship__form{display:grid; grid-template-columns:minmax(150px,200px) minmax(0,1fr) auto; gap:.75rem; align-items:end; margin-top:1rem}
 @media (max-width:640px){ .ag-ship__form{grid-template-columns:minmax(0,1fr)} }
 .ag-rp{display:flex; align-items:stretch; border:1px solid var(--line); border-radius:8px; background:var(--panel-2); overflow:hidden}

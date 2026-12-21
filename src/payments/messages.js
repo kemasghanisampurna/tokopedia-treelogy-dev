@@ -1,4 +1,5 @@
 import { rp, witaText } from '../agent-text.js';
+import { pickTemplate, SHIP_TODAY } from './paid-notify-core.js';
 
 /**
  * What the buyer is told about a payment, written once per situation so the bot repeats it
@@ -23,16 +24,35 @@ export function linkMessage(p) {
   };
 }
 
+/** True once the WhatsApp "payment received" template is known to have gone out (an unconfirmed send does not count). */
+export const customerNotified = (p) => p.notify_status === 'sent';
+
+/** Today or the next business day: the promise fixed when the money landed, worked out from the paid time only for older payments. */
+export function shipPromiseOf(p) {
+  if (p.ship_promise) return p.ship_promise;
+  try { return pickTemplate(p.paid_at ?? Date.now()).ship_promise; } catch { return null; }
+}
+
 /** The message for asking "has it been paid?", by what the payment says now. */
 export function statusMessage(p) {
   const until = witaText(p.expires_at);
   if (p.status === 'PAID') {
-    return p.order_id ? {
-      customer_message: `Terima kasih, Kak, pembayarannya sudah kami terima. Pesanan Kakak ${p.order_id} sedang kami proses, dan nomor resinya menyusul setelah paket dikirim.`,
-      next_step: 'Pembayaran sudah diterima dan pesanan sudah tercatat; jangan handover. Kirim customer_message. Kalau pelanggan menanyakan posisi paket, panggil get_order_status dengan order_id ini.',
-    } : {
-      customer_message: 'Terima kasih, Kak, pembayarannya sudah kami terima dan pesanan Kakak sedang kami proses.',
-      next_step: 'Pembayaran sudah diterima; jangan meminta bukti transfer dan jangan handover. Nomor pesanan akan muncul sebentar lagi: kalau pelanggan menanyakannya, panggil check_payment lagi.',
+    const promise = shipPromiseOf(p);
+    const when = promise === SHIP_TODAY ? 'hari ini' : 'di hari kerja berikutnya';
+    if (!p.order_id) {
+      return {
+        customer_message: `Terima kasih, Kak, pembayarannya sudah kami terima. Pesanan Kakak sedang kami proses dan kami kirim ${when}.`,
+        next_step: 'SEND_MESSAGE_THEN_HANDOVER',
+        hint: 'Pembayaran sudah diterima tapi nomor pesanan belum terbentuk; tim sudah diberi tahu. Kirim customer_message lalu serahkan ke tim, dan jangan meminta bukti transfer.',
+      };
+    }
+    // The buyer was already sent the template with everything in it, so a short answer is enough; if it was not sent, the answer carries it all.
+    return {
+      customer_message: customerNotified(p)
+        ? `Iya Kak, pembayarannya sudah kami terima dan pesanan ${p.order_id} sedang kami siapkan. Pesanannya kami kirim ${when} ya.`
+        : `Terima kasih, Kak, pembayarannya sudah kami terima. Pesanan Kakak ${p.order_id} sedang kami siapkan dan kami kirim ${when}. Nomor resinya kami kirim di chat ini begitu paket diserahkan ke kurir.`,
+      next_step: 'SEND_MESSAGE_ONLY',
+      hint: 'Pembayaran sudah diterima dan pesanan tercatat. Kirim customer_message. Kalau pelanggan menanyakan posisi paket, panggil get_order_status dengan order_id ini.',
     };
   }
   if (p.status === 'EXPIRED') {
