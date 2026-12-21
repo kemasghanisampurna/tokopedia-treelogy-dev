@@ -10,7 +10,7 @@ import { xenditConfig } from '../../src/payments/xendit.js';
  * The body is only used to find the payment: whether it was really paid is read back
  * from Xendit over our own authenticated call, the same way the Shopify webhook only
  * trusts an order id. A failed read answers 500 so Xendit retries. Once the money is confirmed the
- * order is written on the dashboard (src/payments/order.js); that never fails the callback.
+ * the Shopify draft order made for the link is completed as paid (src/payments/shopify-order.js), and Shopify's own orders/paid push brings it to the dashboard; none of that fails the callback.
  */
 export default async function handler(req, res, deps = {}) {
   const reply = (status, body) => {

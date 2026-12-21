@@ -4,19 +4,26 @@ Brief putaran 3 (20 Des 2026): selama bot hanya bisa membaca, setiap perubahan d
 menutup celah itu. Semua memakai `x-api-key` yang sama dan bentuk jawaban `src/agent-api.js` (selalu 200 untuk kegagalan yang
 bisa ditindaklanjuti, `request_id`, `customer_message`, `next_step`).
 
-## A1. Lunas menjadi pesanan
+## A1. Link pembayaran = draft order Shopify, lunas = pesanan Shopify
 
-`src/payments/order.js`. Saat Xendit mengonfirmasi PAID (webhook, atau pengecekan `GET /api/payment-link`), server menulis
-pesanan di dashboard: sumber **DP** (WhatsApp / direct sales), kode `DP-<ref>` (mis. `DP-TLG-MXVR1Y85-545C83`), tahap `to_ship`.
-Isinya: barang (SKU dari katalog), alamat dan penerima, ongkir, diskon, hadiah (di catatan: `HADIAH: ...`), dan ref pembayaran.
-Gudang dan pengikut stok diberi tahu seperti pesanan lain.
+`src/payments/shopify-order.js` (diubah 21 Des 2026; sebelumnya server menulis pesanan `DP-` sendiri di dashboard, itu dihapus).
 
-- Idempotent: kodenya turunan ref, jadi webhook dobel atau pengecekan ulang hanya menghasilkan satu pesanan.
-- Gagal menulis? Pembayaran tetap PAID, `order_error` tercatat, tim dapat alert Telegram ("sudah LUNAS tapi pesanan belum
-  terbuat, buat manual dengan kode ..."), dan pengecekan berikutnya mencoba lagi.
-- `GET /api/payment-link?ref=` mengembalikan `order_id` setelah ada; `get_order_status` dengan kode itu langsung bisa dipakai.
-- Diskon dibagi ke baris per unit dalam rupiah utuh; sisa pembulatan (kurang dari jumlah unit, rupiah) tidak dibukukan. Catatan
-  pesanan memuat ref sehingga selisih bisa ditelusuri.
+- **Link dibuat** -> `draftOrderCreate` di latar (pembeli tidak menunggu): barang, alamat, ongkir, diskon/voucher, catatan, hadiah
+  (di catatan `HADIAH: ...` dan atribut `Hadiah`), tag **`AI agent`**, `xendit`, dan ref pembayaran. Tag ikut ke pesanan.
+- **Xendit PAID** (webhook, atau pengecekan `GET /api/payment-link`) -> `draftOrderComplete` tanpa argumen tambahan, yang menandai
+  pesanan **lunas** (default Shopify). Draft yang belum ada (gagal dibuat tadi, atau dihapus di admin) dibuat dulu, atau ditemukan
+  lewat tag ref, lalu diselesaikan.
+- Shopify lalu mengirim `orders/paid`; webhook Shopify yang sudah ada menarik pesanan itu ke dashboard seperti pesanan Shopify lain,
+  dengan nomor Shopify-nya (`#17271`). Tidak ada lagi tulis ke daftar pesanan dashboard dari sisi pembayaran.
+- **Link kedaluwarsa** (EXPIRED) -> draft yang belum dibayar dihapus (`draftOrderDelete`); draft yang sudah jadi pesanan tidak pernah disentuh.
+- `order_id` di catatan pembayaran = nama pesanan Shopify (`#17271`); itulah yang dilihat pembeli dan dipakai `get_order_status`.
+  Indeks `payments-order/<nama>` -> ref dipakai permintaan ubah pesanan untuk menghitung selisih harga dari alamat dan ongkir yang dibayar.
+- Idempotent: satu kunci kunci per pembayaran (satu proses, satu antrean), cek status draft sebelum menyelesaikan, dan pencarian lewat
+  tag bila id draft tidak sempat tersimpan. Webhook dobel, pengecekan ulang, dan balapan antara draft dan pembayaran tetap menghasilkan satu draft dan satu pesanan.
+- Gagal (mis. stok tidak cukup)? Pembayaran tetap PAID, `order_error` tercatat, tim dapat alert Telegram ("sudah LUNAS tapi pesanan
+  belum terbuat", dengan nama draft untuk diselesaikan manual), dan pengecekan berikutnya mencoba lagi.
+- Total di Shopify dibandingkan dengan yang dibayar; selisih (harga berubah antara penawaran dan bayar) dikabari ke tim, pesanan tetap dibuat.
+- Divalidasi ke schema Admin API 2026-07; `draftOrderCalculate` dengan isi draft yang sama diuji ke toko asli tanpa membuat apa pun.
 
 ## `GET /api/payment-link`
 

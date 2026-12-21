@@ -8,7 +8,7 @@ import { AgentFailure } from '../agent-api.js';
 import { publicBaseUrl } from '../config.js';
 import { VARIANT_MAP, basketGifts, normalizeTitle, witaToday } from '../agent/catalog.js';
 import { loadAgentConfig } from '../agent/config-store.js';
-import { ensureOrder } from './order.js';
+import { ensureShopifyOrder, ensureDraft, dropDraft } from './shopify-order.js';
 import { notifyPaid } from './paid-notify.js';
 import { pickTemplate } from './paid-notify-core.js';
 
@@ -285,7 +285,7 @@ export async function createPaymentLink({ lines, checkout, idempotencyKey = '' }
   }
 }
 
-async function createLink({ lines, checkout }, { variants = fetchVariants, shipping, fetchImpl, now = () => new Date(), config } = {}) {
+async function createLink({ lines, checkout }, { variants = fetchVariants, shipping, fetchImpl, now = () => new Date(), config, draft } = {}) {
   const { customer, shipping_address, voucher_code, discount, note } = checkout;
   const quote = await quoteBasket({ lines, address: shipping_address, choice: checkout.shipping, discount }, { variants, ...(shipping ? { shipping } : {}) });
   const { items, subtotal, total } = quote;
@@ -325,6 +325,8 @@ async function createLink({ lines, checkout }, { variants = fetchVariants, shipp
     paid_at: null,
   };
   await writeDoc(docKey(ref), record);
+  // The same basket as a Shopify draft order, tagged "AI agent", in the background: the buyer does not wait for it, and if it cannot be made now it is made when the money lands.
+  void Promise.resolve((draft ?? ensureDraft)(ref)).catch(() => {});
   await indexByPhone(customer.phone, ref).catch((error) => console.warn(`checkout: indeks nomor HP gagal - ${error.message}`));
   return record;
 }
@@ -384,8 +386,9 @@ export async function settleFromXendit(ref, { fetchImpl, hintPaidAt = null, ensu
     if (next === 'PAID' && !shipPromise) { try { shipPromise = pickTemplate(paidAt).ship_promise; } catch { /* unreadable time: left for the notifier */ } }
     return { ...doc, status: next, paid_at: paidAt, ...(shipPromise ? { ship_promise: shipPromise } : {}) };
   });
+  if (changed && next === 'EXPIRED') void dropDraft(ref, orderHooks).catch(() => {}); // nobody will pay: the draft is cleared away
   // The money is in: the goods are owed, so the order is written now (and again on a later check if it could not be).
-  const orderId = (updated ?? record).status === 'PAID' ? (await (ensure ?? ensureOrder)(ref, { hooks: orderHooks })).order_id : null;
+  const orderId = (updated ?? record).status === 'PAID' ? (await (ensure ?? ((r) => ensureShopifyOrder(r, orderHooks)))(ref)).order_id : null;
   // Then the WhatsApp "payment received" template, in the background: the callback is answered without waiting for it,
   // and it can never undo the order. It sends at most once per payment however often this runs (src/payments/paid-notify.js).
   if ((updated ?? record).status === 'PAID' && (notify || !process.env.NODE_TEST_CONTEXT)) {

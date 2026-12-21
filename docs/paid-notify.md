@@ -4,7 +4,7 @@ Saat Xendit mengonfirmasi pembayaran dari link chat sudah lunas, server mengirim
 pembeli lewat Qontak. AI agent tidak mengirimnya; ia hanya membaca hasilnya dari `GET /api/payment-link`.
 
 ```
-Xendit webhook (PAID)  ->  tandai PAID  ->  buat pesanan DP-<ref>  ->  jawab 200 ke Xendit
+Xendit webhook (PAID)  ->  tandai PAID  ->  draft order Shopify diselesaikan (lunas), pesanan #17271  ->  jawab 200 ke Xendit
                                                                   \->  (latar) pilih template -> kirim ke Qontak -> catat hasil
 ```
 
@@ -21,7 +21,7 @@ Tes: `test/paid-notify.test.js` (kasus 1-26 dari guide + tambahan).
 
 Variabel (sama untuk keduanya), label di log Qontak `nama, pesanan, total, isi`:
 `{{1}}` kata pertama nama pembeli (huruf awal kapital, maks 30; kosong/tanpa huruf jadi `Treelogy` + peringatan di log),
-`{{2}}` kode pesanan `DP-...` (atau `ref` TLG-... kalau pesanan gagal dibuat), `{{3}}` total `Rp 385.000`,
+`{{2}}` nomor pesanan Shopify `#17271` (atau `ref` TLG-... kalau pesanan gagal dibuat), `{{3}}` total `Rp 385.000`,
 `{{4}}` `1x Moringa Powder 45 gr, ..., bonus Moringa Seed Oil 3 ml` (satu baris, maks 200 karakter, dipotong dengan
 `dan lainnya`). Nilai dibersihkan: tanpa baris baru/tab, spasi beruntun jadi satu.
 
@@ -93,13 +93,13 @@ Proses mati saat mengirim: penyapu (`src/agent/request-sweep.js`) menutup status
 ## `GET /api/payment-link` untuk PAID
 
 ```json
-{ "status": "PAID", "paid": true, "order_id": "DP-TLG-MXWB10DU", "customer_notified": true, "ship_promise": "today",
-  "customer_message": "Iya Kak, pembayarannya sudah kami terima dan pesanan DP-TLG-MXWB10DU sedang kami siapkan. Pesanannya kami kirim hari ini ya.",
+{ "status": "PAID", "paid": true, "order_id": "#17271", "customer_notified": true, "ship_promise": "today",
+  "customer_message": "Iya Kak, pembayarannya sudah kami terima dan pesanan #17271 sedang kami siapkan. Pesanannya kami kirim hari ini ya.",
   "next_step": "SEND_MESSAGE_ONLY", "hint": "..." }
 ```
 
 `customer_notified: false` (belum terkirim, dimatikan, gagal, atau `sent_unconfirmed`) -> `customer_message` lengkap:
-`Terima kasih, Kak, pembayarannya sudah kami terima. Pesanan Kakak DP-... sedang kami siapkan dan kami kirim hari ini.
+`Terima kasih, Kak, pembayarannya sudah kami terima. Pesanan Kakak #17271 sedang kami siapkan dan kami kirim hari ini.
 Nomor resinya kami kirim di chat ini begitu paket diserahkan ke kurir.` Kalimat terakhir pendek mengikuti `ship_promise`
 (`hari ini` / `di hari kerja berikutnya`). Tanpa `order_id`: `next_step: SEND_MESSAGE_THEN_HANDOVER`.
 `hint` hanyalah catatan untuk bot; yang diikuti tetap `next_step`.

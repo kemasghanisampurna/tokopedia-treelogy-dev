@@ -291,6 +291,16 @@ test('an item change is priced here with the quote\'s own functions, and the bot
   assert.match(notes[0].html, /Selisih: .*termasuk ongkir/);
 });
 
+test('an order a paid link became in Shopify (#17228) is priced from its payment too, found by the order name', async () => {
+  await writeDoc('payments/TLG-SHP-1', { ref: 'TLG-SHP-1', total: 922_000, discount: 0, shipping: { cost: 12_000 }, shipping_address: { address1: 'Jl. Melati', city: 'Bandung', province: 'Jawa Barat', zip: '40132', country: 'ID' }, items: [], order_id: '#17228' });
+  await writeDoc('payments-order/_17228', { ref: 'TLG-SHP-1' });
+  const r = await change({ order_id: '#17228', type: 'items', phone_last4: '7890', new_items: JSON.stringify([{ name: 'kapsul 180', quantity: '1' }]) });
+  shape(r, { result: 'accepted' });
+  const saved = await readDoc(`change-requests/${r.json.data.change_request_id}`);
+  assert.equal(saved.price_diff.basis, 'full_quote');
+  assert.equal(saved.price_diff.new_total, 830_000 + 12_000);
+});
+
 test('the sixth request for one order inside an hour is handed to the team', async () => {
   for (let i = 0; i < 5; i += 1) await change({ ...ADDR, address1: `Jl Mawar no ${i + 1}` });
   shape(await change({ ...ADDR, address1: 'Jl Mawar no 99' }), { result: 'rejected', error_code: 'too_many_requests', next_step: 'SEND_MESSAGE_THEN_HANDOVER' });

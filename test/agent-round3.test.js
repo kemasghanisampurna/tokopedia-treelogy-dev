@@ -18,7 +18,7 @@ const { default: statusApi } = await import('../api/order-status.js');
 const { default: catalogApi } = await import('../api/catalog.js');
 const { closeStore, resetStore, readDoc } = await import('../src/store/index.js');
 const { getPayment } = await import('../src/payments/checkout.js');
-const { ensureOrder, orderFromPayment, orderCodeFor } = await import('../src/payments/order.js');
+const { ensureShopifyOrder } = await import('../src/payments/shopify-order.js');
 const { FAILURES, serveAgent, AgentFailure, resetOutcomes } = await import('../src/agent-api.js');
 const { TECHNICAL_WORDS, witaText, shippingLabel } = await import('../src/agent-text.js');
 const { buildCatalog, filterCatalog, basketGifts, cleanItem } = await import('../src/agent/catalog.js');
@@ -100,6 +100,31 @@ test('a gift that is only for promo-page buyers is not given on a chat order', (
   assert.deepEqual(basketGifts([{ variant_id: KAPSUL_90 }], [{ ...GIFT, ends_at: '2026-12-19' }], '2026-12-20'), [], 'an ended gift is not given');
 });
 
+/** Shopify's Admin API as far as a payment can see it: a draft per ref, completed into order #17271. */
+function fakeShopify({ total = null } = {}) {
+  const drafts = new Map();
+  const calls = [];
+  const graphql = async (query, variables) => {
+    const op = /\b(draftOrder(?:Create|Complete|Delete|s)?)\s*\(/.exec(query)?.[1];
+    calls.push({ op, variables });
+    if (op === 'draftOrders') return { draftOrders: { nodes: [...drafts.values()].filter((d) => d.input.tags.includes(variables.query.replace('tag:', ''))).map(({ id, name, status, order }) => ({ id, name, status, order })).slice(0, 1) } };
+    if (op === 'draftOrderCreate') {
+      const id = `gid://shopify/DraftOrder/${drafts.size + 1}`;
+      drafts.set(id, { id, name: `#D${drafts.size + 9}`, status: 'OPEN', order: null, input: variables.input });
+      return { draftOrderCreate: { draftOrder: { id, name: drafts.get(id).name, totalPriceSet: { shopMoney: { amount: String(total ?? 0), currencyCode: 'IDR' } } }, userErrors: [] } };
+    }
+    if (op === 'draftOrder') return { draftOrder: drafts.get(variables.id) ?? null };
+    if (op === 'draftOrderComplete') {
+      const d = drafts.get(variables.id);
+      d.status = 'COMPLETED'; d.order = { id: 'gid://shopify/Order/9', name: '#17271' };
+      return { draftOrderComplete: { draftOrder: { id: d.id, name: d.name, status: d.status, order: d.order }, userErrors: [] } };
+    }
+    if (op === 'draftOrderDelete') { drafts.delete(variables.input.id); return { draftOrderDelete: { deletedId: variables.input.id, userErrors: [] } }; }
+    throw new Error(`unexpected Shopify call: ${op}`);
+  };
+  return { graphql, drafts, calls };
+}
+
 // ---------------------------------------------------------------- B2/B3: the link and its status
 
 async function makeLink(xendit, extra = {}) {
@@ -124,7 +149,8 @@ test('asking about a pending payment asks Xendit again, so a missed callback doe
   const xendit = fakeXendit();
   const made = await makeLink(xendit);
   const hooksSeen = [];
-  const ensure = async (ref) => { hooksSeen.push(ref); return ensureOrder(ref, { hooks: fakeOrderHooks() }); };
+  const shopify = fakeShopify();
+  const ensure = async (ref) => { hooksSeen.push(ref); return ensureShopifyOrder(ref, { graphql: shopify.graphql, alert: async () => {} }); };
 
   const pending = await call(paymentLink, { method: 'GET', url: `/api/payment-link?ref=${made.json.ref}` }, { fetchImpl: xendit.fetchImpl, ensure });
   assert.equal(pending.json.status, 'PENDING');
@@ -136,7 +162,7 @@ test('asking about a pending payment asks Xendit again, so a missed callback doe
   const paid = await call(paymentLink, { method: 'GET', url: `/api/payment-link?ref=${made.json.ref}` }, { fetchImpl: xendit.fetchImpl, ensure });
   assert.equal(paid.json.status, 'PAID');
   assert.equal(paid.json.paid, true);
-  assert.equal(paid.json.order_id, orderCodeFor(made.json.ref));
+  assert.equal(paid.json.order_id, '#17271');
   assert.match(paid.json.customer_message, new RegExp(`^Terima kasih, Kak, pembayarannya sudah kami terima\\. Pesanan Kakak ${paid.json.order_id}`));
 });
 
@@ -161,70 +187,6 @@ test('"I already paid" in a new chat: found by phone number, without a code - an
   assert.equal(none.json.ok, false);
   assert.equal(none.json.error_code, 'not_found');
   assert.match(none.json.customer_message, /kode pembayarannya \(TLG-/);
-});
-
-// ---------------------------------------------------------------- A1: paid becomes an order
-
-function fakeOrderHooks({ failSave = false } = {}) {
-  const saved = new Map();
-  const alerts = [];
-  return {
-    saved, alerts,
-    exists: async (o) => saved.has(o.id),
-    save: async (o) => { if (failSave) throw new Error('database mati'); saved.set(o.id, o); return { written: 1, rejected: [] }; },
-    after: async () => {},
-    alert: async (text) => { alerts.push(text); },
-  };
-}
-
-test('a paid link becomes a WhatsApp order with goods, address, shipping, gift and reference - once', async () => {
-  const xendit = fakeXendit({ status: 'PAID' });
-  const made = await makeLink(xendit, { voucher_code: 'hemat', discount: 10000, note: 'tolong bubble wrap' });
-  assert.equal(made.status, 201);
-  const hooks = fakeOrderHooks();
-
-  const first = await ensureOrder(made.json.ref, { hooks });
-  assert.equal(first.created, true);
-  const again = await ensureOrder(made.json.ref, { hooks });
-  assert.equal(again.created, false);
-  assert.equal(hooks.saved.size, 1, 'the second look writes nothing');
-
-  const order = hooks.saved.get(first.order_id);
-  assert.equal(order.channel, 'manual');
-  assert.equal(order.source, 'DP');
-  assert.equal(order.id, `DP-${made.json.ref}`);
-  assert.equal(order.stage, 'to_ship');
-  assert.deepEqual(order.lines.map((l) => [l.sku, l.qty]), [['OMC-90-001', 2]]);
-  assert.equal(order.finance.shipping, 12000);
-  assert.equal(order.total, 455000 * 2 - 10000 + 12000, 'what the buyer paid');
-  assert.match(order.note, new RegExp(made.json.ref));
-  assert.match(order.note, /HADIAH: Moringa Seed Oil 3 ml/);
-  assert.match(order.note, /voucher HEMAT/);
-  assert.match(order.shipTo, /Jl\. Melati No\. 5, Bandung, Jawa Barat 40132/);
-  assert.equal(order.buyerPhone, '081234567890');
-  assert.equal((await getPayment(made.json.ref)).order_id, order.id);
-});
-
-test('when the order cannot be written the team is told, the payment stays paid, and a later check tries again', async () => {
-  const xendit = fakeXendit({ status: 'PAID' });
-  const made = await makeLink(xendit);
-  const broken = fakeOrderHooks({ failSave: true });
-  const out = await ensureOrder(made.json.ref, { hooks: broken });
-  assert.equal(out.order_id, null);
-  assert.match(out.error, /database mati/);
-  assert.equal(broken.alerts.length, 1);
-  assert.match(broken.alerts[0], new RegExp(`${made.json.ref}.*LUNAS|LUNAS.*${made.json.ref}`));
-  const record = await getPayment(made.json.ref);
-  assert.match(record.order_error, /database mati/);
-
-  const healed = fakeOrderHooks();
-  const retry = await ensureOrder(made.json.ref, { hooks: healed });
-  assert.equal(retry.created, true);
-  assert.equal((await getPayment(made.json.ref)).order_error, null);
-});
-
-test('goods the catalog cannot place are named, not silently dropped', () => {
-  assert.throws(() => orderFromPayment({ ref: 'TLG-X-1', items: [{ variant_id: 'gid://shopify/ProductVariant/1', quantity: 1, price: 1000 }], customer: { phone: '081234567890' }, shipping_address: ADDRESS, shipping: { cost: 0 } }), /tanpa SKU/);
 });
 
 // ---------------------------------------------------------------- B4: order status

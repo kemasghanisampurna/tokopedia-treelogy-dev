@@ -76,7 +76,7 @@ export function itemsLine(record) {
 
 /**
  * The four variables of both templates: name, order number, total, what was ordered.
- * `orderId` is the dashboard code (DP-...); when the order could not be written it is the payment reference.
+ * `orderId` is the Shopify order name (#17271); when the order could not be made it is the payment reference.
  */
 export function buildVariables(record, orderId) {
   const name = firstName(record.customer?.name);

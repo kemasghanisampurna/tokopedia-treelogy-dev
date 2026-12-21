@@ -32,7 +32,7 @@ Dokumen terkait: `docs/xendit-payment-link.md` (kontrak endpoint), `docs/ai-agen
 | Action di Qontak (`check_shipping`, `create_payment_link`, `check_payment`) | **Belum dibuat/diperbarui** (dikerjakan di Qontak) |
 | IP allowlist Xendit | **Belum diisi** (IP VPS: `203.145.35.26`) |
 | Pesan terima kasih otomatis setelah bayar | **Belum ada** (butuh template WhatsApp) |
-| Pembayaran lunas menjadi order di dashboard | **Belum ada** (data checkout sudah lengkap tersimpan untuk itu) |
+| Pembayaran lunas menjadi order | **Ada**: link = draft order Shopify (tag `AI agent`), lunas = draft diselesaikan sebagai paid, masuk dashboard lewat webhook Shopify (docs/agent-requests.md, A1) |
 
 ## 3. Diagram urutan
 
@@ -361,5 +361,5 @@ akan error (aplikasi membacanya dengan benar). Baca variabel dengan `grep`, buka
 
 Lihat `docs/agent-requests.md`. Ringkasnya: `POST /api/checkout-quote` dan `POST /api/payment-link` mengembalikan `gifts`,
 `customer_message`, dan `next_step`; link berisi `expires_at_text` (WITA); `GET /api/payment-link` membaca ulang Xendit saat
-PENDING, bisa dicari dengan `?phone=`, dan memuat `order_id` setelah PAID karena pesanan dashboard (sumber DP) dibuat otomatis.
+PENDING, bisa dicari dengan `?phone=`, dan memuat `order_id` setelah PAID karena pesanan Shopify dibuat otomatis dari draft saat lunas.
 `items[]` boleh memakai `name` ("kapsul 90") selain `key` dan `variant_id`.

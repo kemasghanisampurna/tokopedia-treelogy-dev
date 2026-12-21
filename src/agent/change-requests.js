@@ -1,6 +1,7 @@
 import { readDoc, writeDoc, updateDoc } from '../store/index.js';
 import { findOrderExact, describeOrder, isChangeable, CHANNEL_LABEL } from '../order-status.js';
 import { findByName, quoteBasket, priceBasket, BasketError, getPayment } from '../payments/checkout.js';
+import { paymentRefForOrder } from '../payments/shopify-order.js';
 import { fetchShippingRates, ShippingError } from '../payments/shipping.js';
 import { VARIANT_MAP, basketGifts, keyOfVariant } from './catalog.js';
 import { loadAgentConfig } from './config-store.js';
@@ -169,7 +170,9 @@ async function priceDiff(order, items, deps) {
   const unsellable = (error) => error instanceof BasketError && /stok|tidak dijual|tidak ditemukan|tidak punya harga/i.test(error.message);
   try {
     // A WhatsApp order keeps its address and shipping on the payment it came from, so the whole quote can be redone.
-    const payment = String(order.id).startsWith('DP-') ? await getPayment(String(order.id).slice(3)) : null;
+    const id = String(order.id);
+    const ref = id.startsWith('DP-') ? id.slice(3) : await paymentRefForOrder(id);
+    const payment = ref ? await getPayment(ref) : null;
     if (payment?.shipping_address) {
       try {
         const quote = await withTimeout(quoteBasket({ lines, address: payment.shipping_address, choice: {}, discount: 0 }, { variants: deps.variants, ...(deps.shipping ? { shipping: deps.shipping } : {}) }), 4_000);
